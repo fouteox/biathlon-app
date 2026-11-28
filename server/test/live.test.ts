@@ -1170,13 +1170,15 @@ describe("pruning", () => {
       .bind(RACE_ID)
       .run();
     answer(() => Response.json([]));
-    const run = (time: string) =>
-      worker.scheduled(createScheduledController({ scheduledTime: Date.parse(time), cron: "* * * * *" }), env);
+    const run = (scheduledTime: number) =>
+      worker.scheduled(createScheduledController({ scheduledTime, cron: "* * * * *" }), env);
+    // 03:00 UTC on the July 1 that starts a season after the race's.
+    const pruning = Date.UTC(new Date(START).getUTCFullYear() + 1, 6, 1, 3);
 
-    await run("2027-07-01T02:59:00Z");
+    await run(pruning - MINUTE);
     expect((await env.DB.prepare("SELECT id FROM races").all()).results).toEqual([{ id: RACE_ID }]);
 
-    await run("2027-07-01T03:00:00Z");
+    await run(pruning);
     expect(await channels(env)).toEqual([]);
     expect((await env.DB.prepare("SELECT id FROM races").all()).results).toEqual([]);
   });
