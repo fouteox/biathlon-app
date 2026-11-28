@@ -11,6 +11,7 @@ import fixture from "../../Packages/BiathlonKit/Tests/BiathlonKitTests/Fixtures/
 import worker from "../src/index";
 import { snapshot, type IBUCompetition, type RaceSnapshot } from "../src/ibu";
 import {
+  ACTIVITY_LIFETIME_MS,
   givenTokens,
   liveState,
   pruneChannels,
@@ -44,17 +45,34 @@ describe("Live Activity state shared with the app", () => {
 });
 
 const [live, relay] = cases as [(typeof cases)[number], (typeof cases)[number]];
-/** The relay's final state on the calendar of `race()`, which decides the start time. */
-const relayFinal = { ...(relay.state as object), startTime: (live.state as { startTime: number }).startTime };
 const RACE_ID = "BT2627SWRLCP01SMIN";
-const NOW = Date.parse("2026-11-26T15:30:00Z");
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+/**
+ * The start of `race()`, on the hour a day ahead of the clock: the runtime runs at once an
+ * alarm set to a time it has passed, so the alarms the objects set from the tests' times
+ * stay ahead of its clock, which no test can fake.
+ */
+const START = Math.ceil(Date.now() / HOUR) * HOUR + DAY;
+const NOW = START + 15 * MINUTE;
+/** A time as D1 stores it and the IBU API writes it. */
+const iso = (time: number) => new Date(time).toISOString();
+/** The day of a time, as the IBU API writes an event's dates. */
+const day = (time: number) => iso(time).slice(0, 10);
+/** A time in seconds since 2001-01-01, as ActivityKit decodes a `Date`. */
+const referenceSeconds = (time: number) => (time - Date.parse("2001-01-01T00:00:00Z")) / 1000;
+/** The fixture's live state on the calendar of `race()`, which decides the start time. */
+const liveRaceState = { ...(live.state as object), startTime: referenceSeconds(START) };
+/** The relay's final state on the calendar of `race()`. */
+const relayFinal = { ...(relay.state as object), startTime: referenceSeconds(START) };
 
 const race = (overrides: Partial<IBUCompetition> = {}): RaceSnapshot =>
   snapshot({
     RaceId: RACE_ID,
     catId: "SM",
     ShortDescription: "Men's 20km Individual",
-    StartTime: "2026-11-26T15:15:00Z",
+    StartTime: iso(START),
     StatusId: 1,
     ScheduleStatus: "SCHEDULED",
     ...overrides,
@@ -138,9 +156,9 @@ async function makeEnv(): Promise<Env> {
   const env = { ...testEnv };
   // The watcher stores each race before its channels reference it.
   await env.DB.prepare(
-    "INSERT INTO races (id, category, name, start_time, status, updated_at) VALUES (?1, 'SM', 'Men''s 20km Individual', '2026-11-26T15:15:00.000Z', 'scheduled', 0)",
+    "INSERT INTO races (id, category, name, start_time, status, updated_at) VALUES (?1, 'SM', 'Men''s 20km Individual', ?2, 'scheduled', 0)",
   )
-    .bind(RACE_ID)
+    .bind(RACE_ID, iso(START))
     .run();
   return env;
 }
@@ -294,7 +312,7 @@ describe("Live Activity channels", () => {
       "apns-expiration": "0",
     });
     expect(updates[0]?.body).toEqual({
-      aps: { timestamp: NOW / 1000, event: "update", "relevance-score": 1, "content-state": live.state },
+      aps: { timestamp: NOW / 1000, event: "update", "relevance-score": 1, "content-state": liveRaceState },
     });
   });
 
@@ -304,13 +322,13 @@ describe("Live Activity channels", () => {
     await sync(env, [race()], NOW);
 
     const sent = stubNetwork();
-    await sync(env, [race({ StartTime: "2026-11-26T15:45:00Z" })], NOW);
+    await sync(env, [race({ StartTime: iso(START + 30 * MINUTE) })], NOW);
 
     expect(
       broadcasts(sent).map((request) => (request.body as { aps: { "content-state": unknown } }).aps["content-state"]),
     ).toEqual([
-      { phase: "scheduled", startTime: 817400700, leaders: [] },
-      { phase: "scheduled", startTime: 817400700, leaders: [] },
+      { phase: "scheduled", startTime: referenceSeconds(START + 30 * MINUTE), leaders: [] },
+      { phase: "scheduled", startTime: referenceSeconds(START + 30 * MINUTE), leaders: [] },
     ]);
     // Upcoming races need no results.
     expect(sent.some((request) => request.url.includes("biathlonresults.com"))).toBe(false);
@@ -387,7 +405,7 @@ describe("Live Activity channels", () => {
           timestamp: NOW / 1000 + 60,
           event: "end",
           "relevance-score": 0,
-          "content-state": { ...(live.state as object), phase: "finished" },
+          "content-state": { ...liveRaceState, phase: "finished" },
           "dismissal-date": NOW / 1000 + 60 + 30 * 60,
         },
       },
@@ -396,7 +414,7 @@ describe("Live Activity channels", () => {
           timestamp: NOW / 1000 + 60,
           event: "end",
           "relevance-score": 0,
-          "content-state": { ...(live.state as object), phase: "finished" },
+          "content-state": { ...liveRaceState, phase: "finished" },
           "dismissal-date": NOW / 1000 + 60 + 30 * 60,
         },
       },
@@ -414,8 +432,8 @@ describe("Live Activity channels", () => {
     expect(
       broadcasts(sent).map((request) => (request.body as { aps: { "content-state": unknown } }).aps["content-state"]),
     ).toEqual([
-      { ...(live.state as object), phase: "finished" },
-      { ...(live.state as object), phase: "finished" },
+      { ...liveRaceState, phase: "finished" },
+      { ...liveRaceState, phase: "finished" },
     ]);
   });
 
@@ -436,8 +454,8 @@ describe("Live Activity channels", () => {
     expect(
       broadcasts(sent).map((request) => (request.body as { aps: { "content-state": unknown } }).aps["content-state"]),
     ).toEqual([
-      { ...(live.state as object), phase: "finished" },
-      { ...(live.state as object), phase: "finished" },
+      { ...liveRaceState, phase: "finished" },
+      { ...liveRaceState, phase: "finished" },
     ]);
   });
 
@@ -577,7 +595,7 @@ describe("Live Activity channels", () => {
     await sync(env, [race({ IsLive: true })], NOW);
 
     const sent = stubNetwork();
-    await sync(env, [race({ StartTime: "2026-11-27T15:15:00Z" })], NOW + 60_000);
+    await sync(env, [race({ StartTime: iso(START + DAY) })], NOW + 60_000);
 
     const states = broadcasts(sent).map(
       (request) => (request.body as { aps: { "content-state": { leaders: unknown[] } } }).aps["content-state"],
@@ -593,14 +611,14 @@ describe("Live Activity channels", () => {
     await sync(env, [race({ IsLive: true })], NOW);
 
     const sent = stubNetwork({ resultsStatus: 503 });
-    await sync(env, [race({ IsLive: true, StartTime: "2026-11-26T16:15:00Z" })], NOW + 60_000);
+    await sync(env, [race({ IsLive: true, StartTime: iso(START + HOUR) })], NOW + 60_000);
 
     const states = broadcasts(sent).map(
       (request) => (request.body as { aps: { "content-state": { startTime: number } } }).aps["content-state"],
     );
     expect(states).toEqual([
-      { ...(live.state as { startTime: number }), startTime: (live.state as { startTime: number }).startTime + 3600 },
-      { ...(live.state as { startTime: number }), startTime: (live.state as { startTime: number }).startTime + 3600 },
+      { ...liveRaceState, startTime: referenceSeconds(START + HOUR) },
+      { ...liveRaceState, startTime: referenceSeconds(START + HOUR) },
     ]);
   });
 
@@ -618,8 +636,8 @@ describe("Live Activity channels", () => {
     expect(creations.length).toBe(2);
     // Opened with the leaders the update looked up.
     expect((await channels(env)).map(({ channelId, state }) => [channelId, JSON.parse(state)])).toEqual([
-      ["channel-1", live.state],
-      ["channel-2", live.state],
+      ["channel-1", liveRaceState],
+      ["channel-2", liveRaceState],
     ]);
     const { results } = await env.DB.prepare(
       "SELECT deleted_at AS deletedAt FROM live_channels WHERE environment <> 'fcm'",
@@ -729,12 +747,12 @@ describe("Live Activity channels", () => {
     const events = (sent: Sent[]) =>
       broadcasts(sent).map((request) => (request.body as { aps: { event: string } }).aps.event);
     // Its alarm ends it, the calendar no longer calling its object.
-    expect(await alarmOf()).toBe(Date.parse("2026-11-27T03:15:00Z"));
+    expect(await alarmOf()).toBe(START + ACTIVITY_LIFETIME_MS);
 
     const meanwhile = stubNetwork();
     await update(env, NOW + 60_000);
     const later = stubNetwork();
-    await update(env, Date.parse("2026-11-27T03:15:00Z"));
+    await update(env, START + ACTIVITY_LIFETIME_MS);
 
     expect([events(meanwhile), events(later)]).toEqual([[], ["end", "end"]]);
   });
@@ -745,8 +763,8 @@ describe("Live Activity channels", () => {
     await sync(env, [race()], NOW);
 
     const sent = stubNetwork();
-    await sync(env, [race()], Date.parse("2026-11-27T03:15:00Z"));
-    await sync(env, [race()], Date.parse("2026-11-27T03:16:00Z"));
+    await sync(env, [race()], START + ACTIVITY_LIFETIME_MS);
+    await sync(env, [race()], START + ACTIVITY_LIFETIME_MS + MINUTE);
 
     expect(broadcasts(sent).map((request) => (request.body as { aps: { event: string } }).aps.event)).toEqual([
       "end",
@@ -914,7 +932,8 @@ describe("Live Activity channels", () => {
 
 describe("Live Update topics", () => {
   /** The race of `race()`, an hour later: its Live Update isn't due yet at `NOW`. */
-  const later = (overrides: Partial<IBUCompetition> = {}) => race({ StartTime: "2026-11-26T16:30:00Z", ...overrides });
+  const later = (overrides: Partial<IBUCompetition> = {}) =>
+    race({ StartTime: iso(START + HOUR + 15 * MINUTE), ...overrides });
   /** The messages sent to FCM, their state parsed: its keys come in no set order. */
   const toTopic = (sent: Sent[]) =>
     sent
@@ -929,7 +948,7 @@ describe("Live Update topics", () => {
     ).first<{ channelId: string; state: string; deletedAt: number | null }>();
   const get = (env: Env, path: string) =>
     worker.fetch(new Request(`https://server.test${path}`), env, createExecutionContext());
-  const upcoming = { phase: "scheduled", startTime: 817403400, leaders: [] };
+  const upcoming = { phase: "scheduled", startTime: referenceSeconds(START + HOUR + 15 * MINUTE), leaders: [] };
 
   it("opens the race's topic 30 minutes before the start, its first message starting the Live Update", async () => {
     const env = await makeEnv();
@@ -973,7 +992,7 @@ describe("Live Update topics", () => {
     await sync(env, [race({ IsLive: true })], NOW + 60_000);
 
     expect(toTopic(sent).map((message) => message.data)).toEqual([
-      { raceId: RACE_ID, event: "update", state: live.state, timestamp: String(NOW / 1000) },
+      { raceId: RACE_ID, event: "update", state: liveRaceState, timestamp: String(NOW / 1000) },
     ]);
   });
 
@@ -1177,7 +1196,7 @@ describe("GET /v1/races/:id/channels/:environment", () => {
     const response = await get(env, `/v1/races/${RACE_ID}/channels/sandbox`);
     expect(response.status).toBe(200);
     const { aps } = broadcasts(sent)[0]!.body as { aps: { timestamp: number } };
-    expect(await response.json()).toEqual({ channelId: "channel-2", state: live.state, timestamp: aps.timestamp });
+    expect(await response.json()).toEqual({ channelId: "channel-2", state: liveRaceState, timestamp: aps.timestamp });
   });
 
   it("dates the state a channel opens with from its opening, older than any broadcast on it", async () => {
@@ -1283,9 +1302,9 @@ describe("alerts", () => {
   async function queue(env: Env, tokens: string[], kind = "cancelled") {
     for (const token of tokens) {
       await env.DB.prepare(
-        "INSERT INTO outbox (token, platform, environment, kind, race_id, race_name, start_time, locale, time_zone, created_at) VALUES (?1, 'ios', 'sandbox', ?2, ?3, 'x', '2026-11-26T15:15:00.000Z', 'fr', 'Europe/Paris', ?4)",
+        "INSERT INTO outbox (token, platform, environment, kind, race_id, race_name, start_time, locale, time_zone, created_at) VALUES (?1, 'ios', 'sandbox', ?2, ?3, 'x', ?4, 'fr', 'Europe/Paris', ?5)",
       )
-        .bind(token, kind, RACE_ID, NOW)
+        .bind(token, kind, RACE_ID, iso(START), NOW)
         .run();
     }
   }
@@ -1337,13 +1356,15 @@ describe("alerts", () => {
     expect(stored).toEqual({ categories: '["SW","SM"]' });
     answer(({ url }) =>
       url.includes("/Events")
-        ? Response.json([{ EventId: RACE_ID.slice(0, 14), StartDate: "2026-11-23", EndDate: "2026-11-29" }])
+        ? Response.json([
+            { EventId: RACE_ID.slice(0, 14), StartDate: day(START - 3 * DAY), EndDate: day(START + 3 * DAY) },
+          ])
         : Response.json([
             {
               RaceId: RACE_ID,
               catId: "SM",
               ShortDescription: "Men's 20km Individual",
-              StartTime: "2026-11-26T15:15:00Z",
+              StartTime: iso(START),
               StatusId: 6,
             },
           ]),
@@ -1381,7 +1402,7 @@ describe("alerts", () => {
 
   it("runs the cron once per scheduled minute, though Cloudflare sometimes fires it twice", async () => {
     const env = await makeEnv();
-    const minute = Date.parse("2026-11-26T14:45:00Z");
+    const minute = START - 30 * MINUTE;
 
     expect(await claimCronRun(env.DB, minute)).toBe(true);
     // Fired again for the same minute, at once or a little later.
@@ -1528,7 +1549,7 @@ describe("alerts", () => {
         kind: "rescheduled",
         raceId: RACE_ID,
         raceName: "x",
-        startTime: "2026-11-26T15:15:00.000Z",
+        startTime: iso(START),
         locale: "fr",
         timeZone: "Europe/Paris",
       }),
@@ -1577,7 +1598,6 @@ describe("alerts", () => {
 });
 
 describe("Live Activities started for favorites and followed races", () => {
-  const START = Date.parse("2026-11-26T15:15:00Z");
   const DUE = START - 30 * 60_000;
   const PERROT = "BTFRA00000000001";
   const KEY = "key";
@@ -1903,7 +1923,7 @@ describe("Live Activities started for favorites and followed races", () => {
     await sync(env, [race({ IsLive: true })], START + 60_000);
     expect(
       (startOn(sent, "https://api.push.apple.com")!.body as { aps: { "content-state": unknown } }).aps["content-state"],
-    ).toEqual(live.state);
+    ).toEqual(liveRaceState);
   });
 
   it("forgets the checks of races two days after their start", async () => {
