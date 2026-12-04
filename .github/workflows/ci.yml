@@ -9,30 +9,34 @@ jobs:
   kit-linux:
     name: BiathlonKit (Linux)
     runs-on: ubuntu-24.04
-    container: swift:6.4
     steps:
       - uses: actions/checkout@v7
-      - run: swift test
-        working-directory: Packages/BiathlonKit
+      # In the swift image, as on any machine with Docker.
+      - run: scripts/swift.sh test --package-path Packages/BiathlonKit
 
   format:
     name: Swift format
     runs-on: ubuntu-24.04
-    container: swift:6.4
     steps:
       - uses: actions/checkout@v7
-      - run: swift format lint --strict --recursive App Shared Widgets BiathlonTests BiathlonUITests Packages/BiathlonKit/Package.swift Packages/BiathlonKit/Sources Packages/BiathlonKit/Tests
+      - run: scripts/swift.sh format lint --strict --recursive App Shared Widgets BiathlonTests BiathlonUITests Packages/BiathlonKit/Package.swift Packages/BiathlonKit/Sources Packages/BiathlonKit/Tests
 
   server:
     name: Server (Cloudflare Worker)
     runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: server
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/server-setup
-      - run: npm run check
+      # npm's downloads, which the container keeps in this directory.
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/npm
+          key: server-npm-${{ hashFiles('server/package-lock.json', 'server/Dockerfile') }}
+          restore-keys: server-npm-
+      # In the container of server/Dockerfile, as on any machine with Docker: the generated types,
+      # format, lint, type check and the tests.
+      - run: scripts/server.sh run check
+        env:
+          SERVER_NPM_HOME: ${{ runner.temp }}/npm
 
   android:
     name: App (Android)

@@ -16,6 +16,14 @@ Tests de `BiathlonKit` (sans Xcode) :
 cd Packages/BiathlonKit && swift test
 ```
 
+Sans Swift sur la machine, les mêmes tests tournent dans un conteneur, avec Docker seul :
+
+```sh
+scripts/swift.sh
+```
+
+Le script lance `swift` dans l'image de la CI, depuis la racine du dépôt et sous l'utilisateur de la machine. La CI passe par lui, et d'autres arguments se passent tels quels, par exemple `scripts/swift.sh format lint --strict --recursive App`.
+
 Tests de l'app (cible `BiathlonTests`, Swift Testing, hébergée par l'app) et de `BiathlonKit` sur le simulateur : Product > Test (⌘U) dans Xcode, ou `xcodebuild test -scheme Biathlon -destination 'platform=iOS Simulator,name=<iPhone>'`. Le transport HTTP, App Attest et le centre de notifications y sont remplacés par des doublures : tout se teste sans serveur ni course.
 
 Tests d'interface (cible `BiathlonUITests`, XCTest) dans le même schéma : ils parcourent les listes de l'app et vérifient que VoiceOver lit chaque ligne d'un seul tenant, avec l'audit d'accessibilité de Xcode (`performAccessibilityAudit`). Ils lancent l'app avec `--sample-data` : en Debug, elle lit alors une Coupe du monde fictive placée autour de la date du jour (`IBUClient.sample`, dans BiathlonKit), sans serveur ni réseau. Aucune course n'est nécessaire, et les données de l'IBU ne sont pas recopiées dans le dépôt.
