@@ -8,11 +8,19 @@ updates:
     directory: /android
     schedule:
       interval: weekly
-  # The JDK image the Android app is built and tested in.
+  # The images the Android app and the server are built and tested in.
   - package-ecosystem: docker
-    directory: /android
+    directories:
+      - /android
+      - /server
     schedule:
       interval: weekly
+    # Node.js changes its major version by hand, together with the deploy workflow's
+    # (.github/actions/server-setup).
+    ignore:
+      - dependency-name: node
+        update-types:
+          - version-update:semver-major
   - package-ecosystem: github-actions
     # The workflows, and the composite actions they share.
     directories:

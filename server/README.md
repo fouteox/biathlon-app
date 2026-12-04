@@ -77,8 +77,16 @@ Once a day, at 03:00 UTC, the cron deletes the data nothing reads any more: Live
 ## Develop
 
 ```sh
+../scripts/server.sh             # as in CI: generated types, format, lint, type check (vp check), tests
+../scripts/server.sh run types   # any other npm arguments, here after editing `wrangler.jsonc`
+```
+
+The script runs npm in a container: Node.js comes from `Dockerfile`, and the machine only needs Docker. The dependencies go to a volume, not to `node_modules` here.
+
+The local server and the other tools run on the machine's own Node.js 26:
+
+```sh
 npm ci
-npm run check        # as in CI: generated types, format, lint, type check (vp check), tests
 npx vp check --fix   # format and apply the lint fixes
 npx vp test          # the tests alone; `npx vp test watch` reruns them on each change
 npx wrangler d1 migrations apply biathlon --local

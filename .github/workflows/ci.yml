@@ -26,13 +26,19 @@ jobs:
   server:
     name: Server (Cloudflare Worker)
     runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: server
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/server-setup
-      - run: npm run check
+      # npm's downloads, which the container keeps in this directory.
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/npm
+          key: server-npm-${{ hashFiles('server/package-lock.json', 'server/Dockerfile') }}
+          restore-keys: server-npm-
+      # In the container of server/Dockerfile, as on any machine with Docker: the generated types,
+      # format, lint, type check and the tests.
+      - run: scripts/server.sh run check
+        env:
+          SERVER_NPM_HOME: ${{ runner.temp }}/npm
 
   android:
     name: App (Android)
