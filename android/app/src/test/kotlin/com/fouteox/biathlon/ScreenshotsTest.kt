@@ -51,9 +51,9 @@ class ScreenshotsTest {
     /** The screen as it is drawn, under the build type's name: the debug build has its developer rows. */
     private fun capture(name: String) {
         compose.waitForIdle()
-        val file = File("build/outputs/screenshots/${BuildConfig.BUILD_TYPE}/$name.png")
-        file.parentFile.mkdirs()
-        file.outputStream().use { compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val directory = File("build/outputs/screenshots/${BuildConfig.BUILD_TYPE}")
+        directory.mkdirs()
+        File(directory, "$name.png").outputStream().use { compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test

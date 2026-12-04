@@ -41,10 +41,20 @@ jobs:
       - uses: actions/checkout@v7
       # The Gradle Wrapper's checksum.
       - uses: gradle/actions/wrapper-validation@v6
+      # Gradle's and Robolectric's downloads, which the container keeps in this directory. Without
+      # them every run asks Maven Central for each dependency, and Maven Central refuses some
+      # (429 Too Many Requests).
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/gradle
+          key: android-gradle-${{ hashFiles('android/gradle/**', 'android/**/*.gradle.kts', 'android/Dockerfile') }}
+          restore-keys: android-gradle-
       # In the container of android/Dockerfile, as on any machine with Docker: lint (warnings as
       # errors), the tests of the models and clients (kit) and the app's Robolectric tests, and
       # the release bundle, minified as it would ship.
       - run: scripts/android.sh check :app:bundleRelease
+        env:
+          ANDROID_GRADLE_HOME: ${{ runner.temp }}/gradle
       # The screens as ScreenshotsTest drew them, to look at what a change does to them.
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
