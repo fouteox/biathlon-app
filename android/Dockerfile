@@ -1,7 +1,7 @@
 # The JDK and the Android SDK the Android app is built and tested with, for scripts/android.sh:
 # the same in CI and on any machine with Docker, with nothing taken from the host. Built for
 # linux/amd64, the only Linux the SDK's build tools are released for.
-FROM eclipse-temurin:25.0.5_8-jdk-noble@sha256:3c35c595580ae3342eb34e5832e8e516ded8e767efa4a5fe61b8644d44847b8e AS jdk
+FROM eclipse-temurin:26.0.2.1_1-jdk-noble@sha256:9c0e8eddecccc0d5679b317b0c90fa7103ad25cae33df1c00280675eb681c7f8 AS jdk
 
 FROM jdk AS sdk
 
