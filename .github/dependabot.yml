@@ -8,6 +8,11 @@ updates:
     directory: /android
     schedule:
       interval: weekly
+  # The JDK image the Android app is built and tested in.
+  - package-ecosystem: docker
+    directory: /android
+    schedule:
+      interval: weekly
   - package-ecosystem: github-actions
     # The workflows, and the composite actions they share.
     directories:
