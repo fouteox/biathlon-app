@@ -1,7 +1,6 @@
 package com.fouteox.biathlon
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -173,18 +172,16 @@ private fun FavoriteRow(favorite: Favorite, standings: FavoriteStandings?, open:
         },
     ) {
         ListItem(
-            modifier = Modifier
-                .clickable { open(route) }
-                .semantics { customActions = listOf(CustomAccessibilityAction(removeLabel) { remove(); true }) },
+            onClick = { open(route) },
+            modifier = Modifier.semantics { customActions = listOf(CustomAccessibilityAction(removeLabel) { remove(); true }) },
             leadingContent = { NationMark(favorite.nation ?: favorite.key) },
-            headlineContent = { Text(favorite.title) },
             supportingContent = if (favorite.isDeceased) {
                 { Text(stringResource(if (favorite.gender == Gender.WOMAN) R.string.deceased_woman else R.string.deceased)) }
             } else {
                 null
             },
             trailingContent = standings?.let { { Text(standing(favorite, it), style = MaterialTheme.typography.bodyMedium) } },
-        )
+        ) { Text(favorite.title) }
     }
 }
 

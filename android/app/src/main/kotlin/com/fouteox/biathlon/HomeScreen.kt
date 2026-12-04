@@ -44,7 +44,7 @@ fun HomeScreen(feed: LoadViewModel<HomeFeed>, open: (Route) -> Unit) {
             // The next race keeps its section while another is live.
             if (live != null && next != null) {
                 item { SectionHeader(stringResource(R.string.next_race)) }
-                item { RaceRow(next, Modifier.clickable { open(Route.Race(next)) }) }
+                item { RaceRow(next, onClick = { open(Route.Race(next)) }) }
             }
             val latest = feed.latestResults
             val finished = feed.latestFinished
@@ -61,7 +61,7 @@ private fun LazyListScope.featured(feed: HomeFeed, favorites: FavoriteSet, open:
     val race = feed.live ?: feed.next
     val event = feed.event
     if (race == null && event != null) item { SectionHeader(stringResource(R.string.event)) }
-    if (event != null) item { EventRow(event, Modifier.clickable { open(Route.Event(event)) }) }
+    if (event != null) item { EventRow(event, onClick = { open(Route.Event(event)) }) }
     if (race == null) return
     item { RaceHeading(race, Modifier.clickable { open(Route.Race(race)) }) }
     val results = feed.liveResults
@@ -76,10 +76,7 @@ private fun LazyListScope.latestResult(feed: HomeFeed, race: Competition, result
     // Keyed apart from the live race's rows, where the same athletes can rank.
     topResults(results, PODIUM, favorites, "latest")
     item {
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.all_results)) },
-            modifier = Modifier.clickable { open(Route.Race(race)) },
-        )
+        ListItem(onClick = { open(Route.Race(race)) }) { Text(stringResource(R.string.all_results)) }
     }
     item {
         // Between two events, where: its event is then not the one at the top.

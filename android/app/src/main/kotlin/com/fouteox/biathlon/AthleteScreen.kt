@@ -1,6 +1,5 @@
 package com.fouteox.biathlon
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -83,18 +82,14 @@ fun AthleteScreen(athleteId: String, name: String, open: (Route) -> Unit, onBack
             profile.nation?.let { nation ->
                 // The nation opens on the athlete's standings, the men's when the IBU gives no gender.
                 item {
-                    ListItem(
-                        headlineContent = { Text(Nation.namedTitle(nation)) },
-                        modifier = Modifier.clickable { open(Route.Nation(nation, profile.gender?.category ?: RaceCategory.MEN)) },
-                    )
+                    ListItem(onClick = { open(Route.Nation(nation, profile.gender?.category ?: RaceCategory.MEN)) }) {
+                        Text(Nation.namedTitle(nation))
+                    }
                 }
             }
             article?.let { url ->
                 item {
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.wikipedia)) },
-                        modifier = Modifier.clickable { uriHandler.openUri(url.toString()) },
-                    )
+                    ListItem(onClick = { uriHandler.openUri(url.toString()) }) { Text(stringResource(R.string.wikipedia)) }
                 }
             }
             if (athleteHistory != null && season != null) history(athleteHistory, season, loadedStanding, open)
@@ -127,7 +122,6 @@ private fun Profile(bio: AthleteBio) {
                 AsyncImage(bio.photoUrl?.toString(), contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
         },
-        headlineContent = { Text(bio.fullName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
         supportingContent = {
             Column {
                 if (bio.isDeceased) Text(stringResource(if (bio.gender == Gender.WOMAN) R.string.deceased_woman else R.string.deceased))
@@ -139,7 +133,7 @@ private fun Profile(bio: AthleteBio) {
                 }
             }
         },
-    )
+    ) { Text(bio.fullName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
 }
 
 private fun LazyListScope.history(history: AthleteHistory, season: SeasonId, standing: Loadable<CupRow?>?, open: (Route) -> Unit) {
@@ -157,10 +151,9 @@ private fun seasonTitle(season: SeasonId) = stringResource(R.string.season_arg, 
 /** The athlete's place in the season's World Cup overall standings, with their points. */
 @Composable
 private fun OverallStanding(row: CupRow?) {
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.overall)) },
-        trailingContent = { Text(row?.let { rankAndPoints(it) } ?: stringResource(R.string.not_ranked)) },
-    )
+    ListItem(trailingContent = { Text(row?.let { rankAndPoints(it) } ?: stringResource(R.string.not_ranked)) }) {
+        Text(stringResource(R.string.overall))
+    }
 }
 
 /** The standing in a phrase, "7 · 612 points". */
@@ -177,10 +170,9 @@ fun rankAndPoints(row: CupRow): String {
 private fun ResultSummary(result: AthleteResult, open: (Route) -> Unit) {
     val title = result.kind?.let { stringResource(it.title) } ?: result.competition.orEmpty()
     val raceId = result.raceId
-    ListItem(
-        modifier = if (raceId != null) Modifier.clickable { open(Route.RaceById(raceId, title)) } else Modifier,
-        headlineContent = { Text(title) },
+    ListRow(
+        onClick = raceId?.let { { open(Route.RaceById(it, title)) } },
         supportingContent = result.place?.let { { Text(it) } },
         trailingContent = result.rank?.let { { Text(it, style = MaterialTheme.typography.titleMedium) } },
-    )
+    ) { Text(title) }
 }
