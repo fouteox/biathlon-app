@@ -3,7 +3,6 @@ package com.fouteox.biathlon
 import android.content.res.Resources
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +23,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemColors
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -284,18 +285,57 @@ fun RowName(name: String, highlighted: Boolean) {
     }
 }
 
+/**
+ * Material's list item, which handles the click itself when the row has one: the row then has
+ * the pressed, focused and hovered states of the platform's lists.
+ */
+@Composable
+fun ListRow(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
+    overlineContent: (@Composable () -> Unit)? = null,
+    supportingContent: (@Composable () -> Unit)? = null,
+    colors: ListItemColors = ListItemDefaults.colors(),
+    content: @Composable () -> Unit,
+) {
+    if (onClick == null) {
+        ListItem(
+            modifier = modifier,
+            leadingContent = leadingContent,
+            trailingContent = trailingContent,
+            overlineContent = overlineContent,
+            supportingContent = supportingContent,
+            colors = colors,
+            content = content,
+        )
+    } else {
+        ListItem(
+            onClick = onClick,
+            modifier = modifier,
+            leadingContent = leadingContent,
+            trailingContent = trailingContent,
+            overlineContent = overlineContent,
+            supportingContent = supportingContent,
+            colors = colors,
+            content = content,
+        )
+    }
+}
+
 /** An athlete's or a team's result: rank or status (DNF…), flag, name, shootings, time and gap. */
 @Composable
-fun ResultLine(row: ResultRow, highlighted: Boolean, modifier: Modifier = Modifier) {
-    ListItem(
+fun ResultLine(row: ResultRow, highlighted: Boolean, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    ListRow(
         modifier = modifier,
+        onClick = onClick,
         leadingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(row.irm ?: row.rank.orEmpty(), Modifier.width(40.dp), style = MaterialTheme.typography.titleMedium)
                 NationMark(row.nation)
             }
         },
-        headlineContent = { RowName(row.shortName ?: row.name, highlighted) },
         supportingContent = row.shootings?.let { { Text(it) } },
         trailingContent = {
             Column(horizontalAlignment = Alignment.End) {
@@ -303,14 +343,14 @@ fun ResultLine(row: ResultRow, highlighted: Boolean, modifier: Modifier = Modifi
                 row.behind?.takeIf { it != "0.0" }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
         },
-    )
+    ) { RowName(row.shortName ?: row.name, highlighted) }
 }
 
 /** A result row leading to its athlete, when it has one. */
 @Composable
 fun ResultLink(row: ResultRow, highlighted: Boolean, open: (Route) -> Unit, modifier: Modifier = Modifier) {
     val id = row.athleteId
-    ResultLine(row, highlighted, if (id != null) modifier.clickable { open(Route.Athlete(id, row.name)) } else modifier)
+    ResultLine(row, highlighted, modifier, onClick = id?.let { { open(Route.Athlete(it, row.name)) } })
 }
 
 /** How much of a race's start a row says: all of it, or the time alone under a header that gives the day. */
@@ -320,11 +360,11 @@ enum class StartDetail(val skeleton: DateSkeleton) {
 }
 
 @Composable
-fun RaceRow(race: Competition, modifier: Modifier = Modifier, start: StartDetail = StartDetail.FULL) {
-    ListItem(
+fun RaceRow(race: Competition, modifier: Modifier = Modifier, start: StartDetail = StartDetail.FULL, onClick: (() -> Unit)? = null) {
+    ListRow(
         modifier = modifier,
-        headlineContent = { Text(race.title(), fontWeight = FontWeight.SemiBold) },
+        onClick = onClick,
         supportingContent = { Text(formatted(race.startTime, start.skeleton)) },
         trailingContent = { StateBadge(race.state) },
-    )
+    ) { Text(race.title(), fontWeight = FontWeight.SemiBold) }
 }

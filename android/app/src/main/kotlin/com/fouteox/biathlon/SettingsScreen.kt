@@ -13,7 +13,6 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -62,25 +61,18 @@ fun SettingsScreen(onBack: () -> Unit) {
             item { SectionHeader(stringResource(R.string.about)) }
             item {
                 ListItem(
-                    modifier = Modifier.clickable { uriHandler.openUri("https://www.biathlonresults.com") },
-                    headlineContent = { Text(stringResource(R.string.data)) },
+                    onClick = { uriHandler.openUri("https://www.biathlonresults.com") },
                     trailingContent = { Text("IBU Datacenter") },
-                )
+                ) { Text(stringResource(R.string.data)) }
             }
             // The link stays hidden until the policy has its page.
             BuildConfig.PRIVACY_POLICY_URL.takeIf { it.isNotEmpty() }?.let { privacyPolicy ->
                 item {
-                    ListItem(
-                        modifier = Modifier.clickable { uriHandler.openUri(privacyPolicy) },
-                        headlineContent = { Text(stringResource(R.string.privacy_policy)) },
-                    )
+                    ListItem(onClick = { uriHandler.openUri(privacyPolicy) }) { Text(stringResource(R.string.privacy_policy)) }
                 }
             }
             item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.version)) },
-                    trailingContent = { Text(BuildConfig.VERSION_NAME) },
-                )
+                ListItem(trailingContent = { Text(BuildConfig.VERSION_NAME) }) { Text(stringResource(R.string.version)) }
             }
         }
     }
@@ -192,13 +184,12 @@ private fun LazyListScope.notificationItems(controls: NotificationControls, pref
         item {
             val format = MeasureFormat.getInstance(LocalConfiguration.current.locales[0], MeasureFormat.FormatWidth.SHORT)
             ListItem(
-                headlineContent = { Text(stringResource(R.string.notify_me)) },
                 trailingContent = {
                     MenuPicker(preferences.reminderMinutes, NotificationPreferences.REMINDER_CHOICES, { format.format(Measure(it, MeasureUnit.MINUTE)) }) { minutes ->
                         controls.change { it.copy(reminderMinutes = minutes) }
                     }
                 },
-            )
+            ) { Text(stringResource(R.string.notify_me)) }
         }
         if (!controls.exactAlarmsAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             item { SectionFooter(stringResource(R.string.allow_alarms_and_reminders_so_that_reminders_arrive_on_time)) }
@@ -224,10 +215,10 @@ private fun LazyListScope.notificationItems(controls: NotificationControls, pref
     // Not translated, as the iOS app's developer screen.
     if (BuildConfig.DEBUG) {
         item { SectionHeader("Developer") }
-        item { ListItem(modifier = Modifier.clickable(onClick = controls::showSampleAlert), headlineContent = { Text("Show a sample alert") }) }
-        item { ListItem(modifier = Modifier.clickable(onClick = controls::showSampleReminder), headlineContent = { Text("Show a sample reminder") }) }
-        item { ListItem(modifier = Modifier.clickable(onClick = controls::showLiveUpdateDemo), headlineContent = { Text("Show the next live update demo state") }) }
-        item { ListItem(modifier = Modifier.clickable(onClick = controls::endLiveUpdateDemo), headlineContent = { Text("End the live update demo") }) }
+        item { ListItem(onClick = controls::showSampleAlert) { Text("Show a sample alert") } }
+        item { ListItem(onClick = controls::showSampleReminder) { Text("Show a sample reminder") } }
+        item { ListItem(onClick = controls::showLiveUpdateDemo) { Text("Show the next live update demo state") } }
+        item { ListItem(onClick = controls::endLiveUpdateDemo) { Text("End the live update demo") } }
     }
 }
 
@@ -244,7 +235,6 @@ private val DEMO_LEAD = Duration.ofMinutes(10)
 private fun SwitchRow(text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     ListItem(
         modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
-        headlineContent = { Text(text) },
         trailingContent = { Switch(checked = checked, onCheckedChange = null) },
-    )
+    ) { Text(text) }
 }
