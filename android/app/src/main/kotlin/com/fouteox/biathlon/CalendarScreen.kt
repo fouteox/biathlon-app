@@ -1,11 +1,9 @@
 package com.fouteox.biathlon
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -73,7 +71,7 @@ private fun LazyListScope.calendar(events: List<BiathlonEvent>, zone: ZoneId, op
     for (month in events.groupedByMonth(zone)) {
         item(key = month.period.toString()) { SectionHeader(formatted(month.period)) }
         items(month.items, key = { it.id }) { event ->
-            EventRow(event, Modifier.clickable { open(Route.Event(event)) }, event.phase(now, zone))
+            EventRow(event, phase = event.phase(now, zone), onClick = { open(Route.Event(event)) })
         }
     }
 }
@@ -102,7 +100,7 @@ fun EventScreen(event: BiathlonEvent, open: (Route) -> Unit, onBack: () -> Unit)
             for (day in list.groupedByDay(zone)) {
                 item(key = day.period.toString()) { SectionHeader(formatted(day.period, DateSkeleton.DAY)) }
                 items(day.items, key = { it.id }) { race ->
-                    RaceRow(race, Modifier.clickable { open(Route.Race(race)) }, StartDetail.TIME_ONLY)
+                    RaceRow(race, start = StartDetail.TIME_ONLY, onClick = { open(Route.Race(race)) })
                 }
             }
         }
@@ -114,18 +112,18 @@ fun EventScreen(event: BiathlonEvent, open: (Route) -> Unit, onBack: () -> Unit)
  * Over a whole season, past events recede and the one underway says so.
  */
 @Composable
-fun EventRow(event: BiathlonEvent, modifier: Modifier = Modifier, phase: BiathlonEvent.Phase? = null) {
+fun EventRow(event: BiathlonEvent, modifier: Modifier = Modifier, phase: BiathlonEvent.Phase? = null, onClick: (() -> Unit)? = null) {
     val past = phase == BiathlonEvent.Phase.PAST
     val colors = if (past) {
-        ListItemDefaults.colors(headlineColor = MaterialTheme.colorScheme.onSurfaceVariant, supportingColor = MaterialTheme.colorScheme.outline)
+        ListItemDefaults.colors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant, supportingContentColor = MaterialTheme.colorScheme.outline)
     } else {
         ListItemDefaults.colors()
     }
-    ListItem(
+    ListRow(
         modifier = modifier,
+        onClick = onClick,
         colors = colors,
         leadingContent = { Text(Nation.flag(event.nation) ?: event.nation.orEmpty(), style = MaterialTheme.typography.headlineSmall) },
-        headlineContent = { Text(event.shortDescription, fontWeight = FontWeight.SemiBold) },
         supportingContent = {
             Column {
                 Text(formattedDays(event.startDate, event.endDate))
@@ -142,5 +140,5 @@ fun EventRow(event: BiathlonEvent, modifier: Modifier = Modifier, phase: Biathlo
         } else {
             null
         },
-    )
+    ) { Text(event.shortDescription, fontWeight = FontWeight.SemiBold) }
 }

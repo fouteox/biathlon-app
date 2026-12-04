@@ -1,7 +1,6 @@
 package com.fouteox.biathlon
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -138,20 +137,11 @@ fun StandingRow(row: CupRow, category: RaceCategory, open: (Route) -> Unit, high
     val nation = if (row.isNation) row.nation ?: row.name else row.nation
     val route = row.athleteId?.let { Route.Athlete(it, row.name) } ?: Route.Nation(nation.orEmpty(), category)
     ListItem(
-        modifier = Modifier.clickable { open(route) },
+        onClick = { open(route) },
         leadingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(row.rank.orEmpty(), Modifier.width(40.dp), style = MaterialTheme.typography.titleMedium)
                 NationMark(nation)
-            }
-        },
-        headlineContent = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RowName(if (row.isNation) Nation.localizedName(nation.orEmpty()) else row.shortName ?: row.name, highlighted)
-                if ("yellow" in row.bibColors) {
-                    // The leader's bib is yellow: here the color is the information.
-                    Icon(painterResource(R.drawable.ic_apparel), stringResource(R.string.yellow_bib), Modifier.size(18.dp), tint = YELLOW_BIB)
-                }
             }
         },
         trailingContent = {
@@ -163,7 +153,15 @@ fun StandingRow(row: CupRow, category: RaceCategory, open: (Route) -> Unit, high
                 }
             }
         },
-    )
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RowName(if (row.isNation) Nation.localizedName(nation.orEmpty()) else row.shortName ?: row.name, highlighted)
+            if ("yellow" in row.bibColors) {
+                // The leader's bib is yellow: here the color is the information.
+                Icon(painterResource(R.drawable.ic_apparel), stringResource(R.string.yellow_bib), Modifier.size(18.dp), tint = YELLOW_BIB)
+            }
+        }
+    }
 }
 
 /** Places gained (negative) or lost since the last race. */

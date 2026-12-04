@@ -1,7 +1,6 @@
 package com.fouteox.biathlon
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -159,32 +158,34 @@ private fun FavoriteRow(favorite: Favorite, standings: FavoriteStandings?, open:
         Favorite.Kind.ATHLETE -> Route.Athlete(favorite.key, favorite.name)
         Favorite.Kind.NATION -> Route.Nation(favorite.key, RaceCategory.MEN)
     }
+    val swipe = rememberSwipeToDismissBoxState()
     SwipeToDismissBox(
-        state = rememberSwipeToDismissBoxState(),
+        state = swipe,
         enableDismissFromStartToEnd = false,
         onDismiss = { remove() },
         backgroundContent = {
-            Box(
-                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 24.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Icon(painterResource(R.drawable.ic_delete), contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+            // Only behind a row being swiped: at rest it would show at the row's rounded corners.
+            if (swipe.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
+                Box(
+                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Icon(painterResource(R.drawable.ic_delete), contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                }
             }
         },
     ) {
         ListItem(
-            modifier = Modifier
-                .clickable { open(route) }
-                .semantics { customActions = listOf(CustomAccessibilityAction(removeLabel) { remove(); true }) },
+            onClick = { open(route) },
+            modifier = Modifier.semantics { customActions = listOf(CustomAccessibilityAction(removeLabel) { remove(); true }) },
             leadingContent = { NationMark(favorite.nation ?: favorite.key) },
-            headlineContent = { Text(favorite.title) },
             supportingContent = if (favorite.isDeceased) {
                 { Text(stringResource(if (favorite.gender == Gender.WOMAN) R.string.deceased_woman else R.string.deceased)) }
             } else {
                 null
             },
             trailingContent = standings?.let { { Text(standing(favorite, it), style = MaterialTheme.typography.bodyMedium) } },
-        )
+        ) { Text(favorite.title) }
     }
 }
 
