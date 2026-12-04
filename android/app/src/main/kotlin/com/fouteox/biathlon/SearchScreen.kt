@@ -1,11 +1,11 @@
 package com.fouteox.biathlon
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.AppBarWithSearch
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExpandedFullScreenSearchBar
 import androidx.compose.material3.Icon
@@ -13,7 +13,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopSearchBar
 import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -116,7 +115,7 @@ fun SearchScreen(open: (Route) -> Unit) {
     // Tapping the bar opens the full-screen search; the results stay below it once it closes.
     val suggestions = rememberFavorites().orEmpty().filter { it.kind == Favorite.Kind.ATHLETE }
     val content = @Composable { modifier: Modifier -> SearchResults(results, suggestions, search::retry, openCollapsed, modifier) }
-    Scaffold(topBar = { TopSearchBar(state = searchBar, inputField = inputField) }) { padding ->
+    Scaffold(topBar = { AppBarWithSearch(state = searchBar, inputField = inputField) }) { padding ->
         content(Modifier.fillMaxSize().padding(padding))
     }
     ExpandedFullScreenSearchBar(state = searchBar, inputField = inputField) { content(Modifier.fillMaxSize()) }
@@ -135,10 +134,9 @@ private fun SearchResults(
         null if suggestions.isNotEmpty() -> LazyColumn(modifier) {
             items(suggestions, key = { it.key }) { favorite ->
                 ListItem(
-                    modifier = Modifier.clickable { open(Route.Athlete(favorite.key, favorite.name)) },
+                    onClick = { open(Route.Athlete(favorite.key, favorite.name)) },
                     leadingContent = { NationMark(favorite.nation) },
-                    headlineContent = { Text(favorite.title) },
-                )
+                ) { Text(favorite.title) }
             }
         }
         null -> Prompt(R.drawable.ic_search, stringResource(R.string.search_for_a_biathlete), stringResource(R.string.type_the_start_of_a_first_or_last_name), modifier)
@@ -150,10 +148,9 @@ private fun SearchResults(
             LazyColumn(modifier) {
                 items(athletes.value, key = { it.id }) { athlete ->
                     ListItem(
-                        modifier = Modifier.clickable { open(Route.Athlete(athlete.id, athlete.name)) },
+                        onClick = { open(Route.Athlete(athlete.id, athlete.name)) },
                         leadingContent = { NationMark(athlete.nation) },
-                        headlineContent = { Text(athlete.name) },
-                    )
+                    ) { Text(athlete.name) }
                 }
             }
         }

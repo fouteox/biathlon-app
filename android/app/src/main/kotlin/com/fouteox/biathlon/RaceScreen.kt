@@ -6,7 +6,6 @@ import android.os.Build
 import android.provider.CalendarContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -226,10 +225,10 @@ private fun LazyListScope.tvCoverage(listings: TvGuide.Listings, showsOthers: Bo
         item {
             val state = stringResource(if (showsOthers) R.string.expanded else R.string.collapsed)
             ListItem(
-                modifier = Modifier.clickable(onClick = toggleOthers).semantics { stateDescription = state },
-                headlineContent = { Text(stringResource(R.string.other_countries)) },
+                onClick = toggleOthers,
+                modifier = Modifier.semantics { stateDescription = state },
                 trailingContent = { Icon(painterResource(if (showsOthers) R.drawable.ic_expand_less else R.drawable.ic_expand_more), contentDescription = null) },
-            )
+            ) { Text(stringResource(R.string.other_countries)) }
         }
         if (showsOthers) listings.others.forEach { broadcasters(it) }
     }
@@ -241,10 +240,9 @@ private fun LazyListScope.broadcasters(listing: TvGuide.Listing) {
         val uriHandler = LocalUriHandler.current
         val country = Nation.titledByRegion(Locale.Builder().setRegion(listing.country).build().displayCountry, listing.country)
         ListItem(
-            modifier = Modifier.clickable { uriHandler.openUri(coverage.url.toString()) },
+            onClick = { uriHandler.openUri(coverage.url.toString()) },
             overlineContent = { Text(country) },
-            headlineContent = { Text(coverage.broadcaster) },
-        )
+        ) { Text(coverage.broadcaster) }
     }
 }
 
@@ -253,9 +251,8 @@ private fun LazyListScope.broadcasters(listing: TvGuide.Listing) {
 private fun RaceSummary(race: Competition, results: RaceResults) {
     ListItem(
         overlineContent = results.event?.let { event -> { Text(Nation.titled(event.shortDescription, event.nation)) } },
-        headlineContent = { Text(formatted(race.startTime, DateSkeleton.START)) },
         trailingContent = { StateBadge(race.state) },
-    )
+    ) { Text(formatted(race.startTime, DateSkeleton.START)) }
 }
 
 private fun LazyListScope.rows(
@@ -276,7 +273,7 @@ private fun LazyListScope.rows(
         val isExpanded = team.id in expanded
         item(key = team.id) {
             val state = stringResource(if (isExpanded) R.string.expanded else R.string.collapsed)
-            ResultLine(team, isFavorite(team), Modifier.clickable { toggle(team.id) }.semantics { stateDescription = state })
+            ResultLine(team, isFavorite(team), Modifier.semantics { stateDescription = state }, onClick = { toggle(team.id) })
         }
         if (isExpanded) items(results.legs(team), key = { it.id }) { ResultLink(it, isFavorite(it), open, Modifier.padding(start = 24.dp)) }
     }
