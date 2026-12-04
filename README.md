@@ -16,11 +16,13 @@ Tests de `BiathlonKit` (sans Xcode) :
 cd Packages/BiathlonKit && swift test
 ```
 
-Sans Swift sur la machine, les mêmes tests tournent dans l'image de la CI, avec Docker seul :
+Sans Swift sur la machine, les mêmes tests tournent dans un conteneur, avec Docker seul :
 
 ```sh
-docker run --rm --volume "$PWD:/work" --workdir /work/Packages/BiathlonKit swift:6.4 swift test
+scripts/swift.sh
 ```
+
+Le script lance `swift` dans l'image de la CI, depuis la racine du dépôt et sous l'utilisateur de la machine. La CI passe par lui, et d'autres arguments se passent tels quels, par exemple `scripts/swift.sh format lint --strict --recursive App`.
 
 Tests de l'app (cible `BiathlonTests`, Swift Testing, hébergée par l'app) et de `BiathlonKit` sur le simulateur : Product > Test (⌘U) dans Xcode, ou `xcodebuild test -scheme Biathlon -destination 'platform=iOS Simulator,name=<iPhone>'`. Le transport HTTP, App Attest et le centre de notifications y sont remplacés par des doublures : tout se teste sans serveur ni course.
 

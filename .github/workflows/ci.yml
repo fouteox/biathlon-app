@@ -9,19 +9,17 @@ jobs:
   kit-linux:
     name: BiathlonKit (Linux)
     runs-on: ubuntu-24.04
-    container: swift:6.4
     steps:
       - uses: actions/checkout@v7
-      - run: swift test
-        working-directory: Packages/BiathlonKit
+      # In the swift image, as on any machine with Docker.
+      - run: scripts/swift.sh test --package-path Packages/BiathlonKit
 
   format:
     name: Swift format
     runs-on: ubuntu-24.04
-    container: swift:6.4
     steps:
       - uses: actions/checkout@v7
-      - run: swift format lint --strict --recursive App Shared Widgets BiathlonTests BiathlonUITests Packages/BiathlonKit/Package.swift Packages/BiathlonKit/Sources Packages/BiathlonKit/Tests
+      - run: scripts/swift.sh format lint --strict --recursive App Shared Widgets BiathlonTests BiathlonUITests Packages/BiathlonKit/Package.swift Packages/BiathlonKit/Sources Packages/BiathlonKit/Tests
 
   server:
     name: Server (Cloudflare Worker)
