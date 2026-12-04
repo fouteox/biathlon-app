@@ -158,16 +158,20 @@ private fun FavoriteRow(favorite: Favorite, standings: FavoriteStandings?, open:
         Favorite.Kind.ATHLETE -> Route.Athlete(favorite.key, favorite.name)
         Favorite.Kind.NATION -> Route.Nation(favorite.key, RaceCategory.MEN)
     }
+    val swipe = rememberSwipeToDismissBoxState()
     SwipeToDismissBox(
-        state = rememberSwipeToDismissBoxState(),
+        state = swipe,
         enableDismissFromStartToEnd = false,
         onDismiss = { remove() },
         backgroundContent = {
-            Box(
-                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 24.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Icon(painterResource(R.drawable.ic_delete), contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+            // Only behind a row being swiped: at rest it would show at the row's rounded corners.
+            if (swipe.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
+                Box(
+                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Icon(painterResource(R.drawable.ic_delete), contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                }
             }
         },
     ) {

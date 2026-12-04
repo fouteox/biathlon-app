@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -109,6 +110,8 @@ private fun rememberStanding(athleteId: String, category: RaceCategory, season: 
 @Composable
 private fun Profile(bio: AthleteBio) {
     ListItem(
+        // Beside the photo: Material aligns a row this tall on its top.
+        verticalAlignment = Alignment.CenterVertically,
         leadingContent = {
             // The photo over a placeholder, which shows while it loads, or without one.
             Box(Modifier.size(72.dp).clip(CircleShape)) {
