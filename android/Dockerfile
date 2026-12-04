@@ -10,9 +10,9 @@ FROM jdk AS sdk
 ADD --checksum=sha256:0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8 \
     https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip /tmp/tools.zip
 
-# The platform the app compiles against (compileSdk and compileSdkMinor in gradle/libs.versions.toml) and the build
-# tools of the Android Gradle plugin's version. The JDK's jar unpacks the archive, without its
-# file modes.
+# The platform the app compiles against (compileSdk and compileSdkMinor in
+# gradle/libs.versions.toml) and the build tools of the Android Gradle plugin's version. The JDK's
+# jar unpacks the archive, without its file modes.
 RUN mkdir --parents /opt/android-sdk/cmdline-tools \
     && cd /opt/android-sdk/cmdline-tools \
     && jar xf /tmp/tools.zip \
