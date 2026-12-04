@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import com.fouteox.biathlon.kit.IbuClient
+import com.fouteox.biathlon.kit.sample
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.flow.flowOf
