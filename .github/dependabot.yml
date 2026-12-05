@@ -21,6 +21,12 @@ updates:
       - dependency-name: node
         update-types:
           - version-update:semver-major
+      # Java stays on its long-term support release, which the release workflow sets up too
+      # (.github/workflows/release-android.yml): the releases in between are only maintained for
+      # six months.
+      - dependency-name: eclipse-temurin
+        update-types:
+          - version-update:semver-major
   - package-ecosystem: github-actions
     # The workflows, and the composite actions they share.
     directories:
