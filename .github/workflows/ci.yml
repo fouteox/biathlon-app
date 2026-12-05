@@ -5,9 +5,49 @@ on:
   push:
     branches: [main]
 
+# A pull request's new commit cancels the run of the one before. On main every run finishes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Which jobs the change can affect (scripts/ci-jobs.sh): a pull request that only updates the
+  # server's or the Android app's dependencies leaves out the 25 minutes of the iOS tests. Main
+  # runs every job.
+  #
+  # The jobs below run unless this one answers "false": if it fails, or answers nothing, they
+  # all run. One that is left out is reported as skipped, which the ruleset's required checks
+  # accept; a `paths` filter on the workflow would leave them waiting forever.
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-24.04
+    outputs:
+      kit: ${{ steps.jobs.outputs.kit }}
+      ios: ${{ steps.jobs.outputs.ios }}
+      android: ${{ steps.jobs.outputs.android }}
+      server: ${{ steps.jobs.outputs.server }}
+    steps:
+      # A pull request is checked out as its merge into main, a commit whose first parent is the
+      # commit of main it is tested on: the two differ by the pull request's changes, whatever
+      # main gained since the branch left it.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: jobs
+        shell: bash
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git rev-parse --quiet --verify 'HEAD^2' > /dev/null; then
+            git -c core.quotePath=false diff --name-only --no-renames 'HEAD^1' HEAD > "$RUNNER_TEMP/paths"
+            cat "$RUNNER_TEMP/paths"
+            scripts/ci-jobs.sh < "$RUNNER_TEMP/paths" | tee -a "$GITHUB_OUTPUT"
+          else
+            scripts/ci-jobs.sh --all | tee -a "$GITHUB_OUTPUT"
+          fi
+
   kit-linux:
     name: BiathlonKit (Linux)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.kit != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -23,6 +63,8 @@ jobs:
 
   server:
     name: Server (Cloudflare Worker)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.server != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -40,6 +82,8 @@ jobs:
 
   android:
     name: App (Android)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.android != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -69,6 +113,8 @@ jobs:
 
   app-ios:
     name: App (iOS Simulator)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ios != 'false' }}
     # Xcode 27 (Swift 6.4), the version the app is developed with.
     runs-on: xcode-27
     steps:
