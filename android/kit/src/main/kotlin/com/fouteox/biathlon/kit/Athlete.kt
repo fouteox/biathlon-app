@@ -82,9 +82,9 @@ data class AthleteResult(
     /** The season of `Season`, which reads "25/26" (`SeasonId` comes empty). */
     val seasonId: SeasonId?
         get() = season?.takeIf { SEASON.matches(it) }?.let { SeasonId(it.replace("/", "")) }
-
-    private companion object {
-        val WORLD_CUP_LEVELS = setOf("WC", "WCH", "OWG")
-        val SEASON = Regex("""\d\d/\d\d""")
-    }
 }
+
+// AthleteResult's constants, outside it: a private companion would hide the serializer the
+// serialization plugin generates in it.
+private val WORLD_CUP_LEVELS = setOf("WC", "WCH", "OWG")
+private val SEASON = Regex("""\d\d/\d\d""")
