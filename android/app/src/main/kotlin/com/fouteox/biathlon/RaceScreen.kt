@@ -147,7 +147,7 @@ private fun LiveUpdateToggle(liveUpdates: LiveUpdates, race: Competition, canBeF
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var isOver by rememberSaveable { mutableStateOf(false) }
-    val follow = {
+    fun follow() {
         scope.launch {
             try {
                 liveUpdates.follow(race.id, race.shortDescription, race.startTime)

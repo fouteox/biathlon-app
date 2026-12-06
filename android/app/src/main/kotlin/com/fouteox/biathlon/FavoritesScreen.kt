@@ -152,7 +152,9 @@ private fun LazyListScope.section(
 private fun FavoriteRow(favorite: Favorite, standings: FavoriteStandings?, open: (Route) -> Unit) {
     val favorites = LocalFavorites.current
     val scope = rememberCoroutineScope()
-    val remove = { scope.launch { favorites.remove(favorite) } }
+    fun remove() {
+        scope.launch { favorites.remove(favorite) }
+    }
     val removeLabel = stringResource(R.string.remove_from_favorites)
     val route = when (favorite.kind) {
         Favorite.Kind.ATHLETE -> Route.Athlete(favorite.key, favorite.name)
