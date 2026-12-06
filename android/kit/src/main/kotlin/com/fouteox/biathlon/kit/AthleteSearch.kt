@@ -25,11 +25,11 @@ data class AthleteMatch(
     /** The search also finds the IBU's officials, who have no results. */
     internal val isAthlete: Boolean
         get() = functions.orEmpty().split(",").map { it.trim() }.any { it in ATHLETE_ROLES }
-
-    private companion object {
-        val ATHLETE_ROLES = setOf("Athlete", "Not active", "Deceased")
-    }
 }
+
+// Outside AthleteMatch: a private companion would hide the serializer the serialization plugin
+// generates in it.
+private val ATHLETE_ROLES = setOf("Athlete", "Not active", "Deceased")
 
 /** What the app sends to the IBU's search for the text someone types. */
 internal object AthleteSearch {
