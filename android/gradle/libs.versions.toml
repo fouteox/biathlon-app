@@ -7,7 +7,7 @@ compileSdkMinor = "1"
 targetSdk = "37"
 # java.time without desugaring.
 minSdk = "26"
-composeBom = "2026.11.01"
+composeBom = "2026.12.00"
 activityCompose = "1.13.0"
 # Lifecycle 2.9, which Activity 1.13 brings, ships lint checks that AGP 9.5's lint can no longer load.
 lifecycle = "2.11.0"
