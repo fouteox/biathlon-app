@@ -1,7 +1,9 @@
 import {
+  applyD1Migrations,
   createExecutionContext,
   createScheduledController,
   listDurableObjectIds,
+  reset,
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
@@ -761,29 +763,6 @@ describe("Live Activity channels", () => {
     expect(await alarmOf()).toBeNull();
   });
 
-  it("leaves alone the race's FCM topic that the versions with the Android app recorded", async () => {
-    const env = await makeEnv();
-    stubNetwork();
-    await sync(env, [race()], NOW);
-    const topic = { phase: "scheduled", startTime: referenceSeconds(START), leaders: [] };
-    await env.DB.prepare(
-      "INSERT INTO live_channels (race_id, environment, channel_id, state, published_at, created_at) VALUES (?1, 'fcm', ?2, ?3, ?4, ?4)",
-    )
-      .bind(RACE_ID, `race-${RACE_ID}`, JSON.stringify(topic), NOW)
-      .run();
-    const finished = [race({ StatusId: 11, ScheduleStatus: "FINISHED" })];
-    stubNetwork({ results: relay.results });
-
-    await sync(env, finished, NOW);
-    await update(env, NOW + 60 * 60_000);
-
-    expect(await alarmOf()).toBeNull();
-    const row = await env.DB.prepare(
-      "SELECT state, ended_at AS endedAt FROM live_channels WHERE environment = 'fcm'",
-    ).first();
-    expect(row).toEqual({ state: JSON.stringify(topic), endedAt: null });
-  });
-
   it("sends the end again from its alarm", async () => {
     const env = await makeEnv();
     stubNetwork();
@@ -1114,27 +1093,6 @@ describe("alerts", () => {
 
   const devicePushes = (sent: Sent[]) => sent.filter((request) => request.url.includes("/3/device/"));
 
-  /** The IBU calendar of an event under way, `RACE_ID` cancelled. */
-  const answerCancelled = () =>
-    answer(({ url }) =>
-      url.includes("/Events")
-        ? Response.json([
-            { EventId: RACE_ID.slice(0, 14), StartDate: day(START - 3 * DAY), EndDate: day(START + 3 * DAY) },
-          ])
-        : Response.json([
-            {
-              RaceId: RACE_ID,
-              catId: "SM",
-              ShortDescription: "Men's 20km Individual",
-              StartTime: iso(START),
-              StatusId: 6,
-            },
-          ]),
-    );
-
-  /** An Android device, as the versions with the Android app registered it: no APNs environment. */
-  const ANDROID_INSTALLATION = "android-installation";
-
   it("sends a run's alerts in lots of 50 Durable Object calls, more than the run's own subrequests", async () => {
     const env = await makeEnv();
     const lots = recordLots();
@@ -1178,46 +1136,26 @@ describe("alerts", () => {
       .bind("aa".repeat(32))
       .first();
     expect(stored).toEqual({ categories: '["SW","SM"]' });
-    answerCancelled();
+    answer(({ url }) =>
+      url.includes("/Events")
+        ? Response.json([
+            { EventId: RACE_ID.slice(0, 14), StartDate: day(START - 3 * DAY), EndDate: day(START + 3 * DAY) },
+          ])
+        : Response.json([
+            {
+              RaceId: RACE_ID,
+              catId: "SM",
+              ShortDescription: "Men's 20km Individual",
+              StartTime: iso(START),
+              StatusId: 6,
+            },
+          ]),
+    );
 
     await pollRaces(env, NOW);
 
     const queued = await env.DB.prepare("SELECT token, kind FROM outbox ORDER BY token").all();
     expect(queued.results).toEqual([{ token: "aa".repeat(32), kind: "cancelled" }]);
-  });
-
-  it("alerts none of the Android devices that the versions with the Android app registered", async () => {
-    const env = await makeEnv();
-    await env.DB.prepare(
-      "INSERT INTO devices (token, platform, environment, categories, cancellation, rescheduling, locale, time_zone, updated_at) VALUES (?1, 'ios', 'sandbox', '[\"SM\"]', 1, 1, 'fr', 'Europe/Paris', 0), (?2, 'android', NULL, '[\"SM\"]', 1, 1, 'fr', 'Europe/Paris', 0)",
-    )
-      .bind("aa".repeat(32), ANDROID_INSTALLATION)
-      .run();
-    answerCancelled();
-
-    await pollRaces(env, NOW);
-
-    const queued = await env.DB.prepare("SELECT token FROM outbox").all();
-    expect(queued.results).toEqual([{ token: "aa".repeat(32) }]);
-  });
-
-  it("sends none of the alerts that the versions with the Android app queued for Android devices", async () => {
-    const env = await makeEnv();
-    await queue(env, ["aa".repeat(32)]);
-    await env.DB.prepare(
-      "INSERT INTO outbox (token, platform, environment, kind, race_id, race_name, start_time, locale, time_zone, created_at) VALUES (?1, 'android', NULL, 'cancelled', ?2, 'x', ?3, 'fr', 'Europe/Paris', ?4)",
-    )
-      .bind(ANDROID_INSTALLATION, RACE_ID, iso(START), NOW)
-      .run();
-    const sent = stubNetwork();
-
-    await drainOutbox(env, NOW);
-
-    expect(devicePushes(sent).map((request) => request.url)).toEqual([
-      `https://api.sandbox.push.apple.com/3/device/${"aa".repeat(32)}`,
-    ]);
-    // Left to the age limit of the queue, untried.
-    expect((await env.DB.prepare(PERSISTED).all()).results).toEqual([{ token: ANDROID_INSTALLATION, attempts: 0 }]);
   });
 
   it("converts the categories written comma-separated before they were JSON", async () => {
@@ -1242,6 +1180,83 @@ describe("alerts", () => {
       { categories: "[]" },
       { categories: '["SM"]' },
     ]);
+  });
+
+  it("deletes what the Android app left, and keeps the iPhones' devices, alerts and channels", async () => {
+    // The database as migration 0010 left it, with the rows of both apps.
+    await reset();
+    await applyD1Migrations(
+      testEnv.DB,
+      testEnv.TEST_MIGRATIONS.filter(({ name }) => name < "0011"),
+    );
+    const env = await makeEnv();
+    const iPhone = "aa".repeat(32);
+    const android = "android-installation";
+    const device = env.DB.prepare(
+      "INSERT INTO devices (token, platform, environment, categories, cancellation, rescheduling, locale, time_zone, updated_at) VALUES (?1, ?2, ?3, '[\"SM\"]', 1, 1, 'fr', 'Europe/Paris', 0)",
+    );
+    const alert = env.DB.prepare(
+      "INSERT INTO outbox (token, platform, environment, kind, race_id, race_name, start_time, locale, time_zone, created_at) VALUES (?1, ?2, ?3, 'cancelled', ?4, 'x', ?5, 'fr', 'Europe/Paris', 0)",
+    );
+    const channel = env.DB.prepare(
+      "INSERT INTO live_channels (race_id, environment, channel_id, state, published_at, created_at) VALUES (?1, ?2, ?3, '{}', 0, 0)",
+    );
+    const setting = env.DB.prepare("INSERT INTO settings (key, value, updated_at) VALUES (?1, 'x', 0)");
+    await env.DB.batch([
+      device.bind(iPhone, "ios", "sandbox"),
+      device.bind(android, "android", null),
+      alert.bind(iPhone, "ios", "sandbox", RACE_ID, iso(START)),
+      alert.bind(android, "android", null, RACE_ID, iso(START)),
+      channel.bind(RACE_ID, "sandbox", "channel"),
+      channel.bind(RACE_ID, "fcm", `race-${RACE_ID}`),
+      setting.bind("apns_token_sandbox"),
+      setting.bind("google_access_token"),
+    ]);
+
+    await applyD1Migrations(env.DB, testEnv.TEST_MIGRATIONS);
+
+    const rows = async (query: string) => (await env.DB.prepare(query).all()).results;
+    expect(await rows("SELECT * FROM devices")).toEqual([
+      {
+        token: iPhone,
+        environment: "sandbox",
+        categories: '["SM"]',
+        cancellation: 1,
+        rescheduling: 1,
+        locale: "fr",
+        time_zone: "Europe/Paris",
+        updated_at: 0,
+        app_attest_key_id: null,
+      },
+    ]);
+    expect(await rows("SELECT * FROM outbox")).toEqual([
+      {
+        id: 1,
+        token: iPhone,
+        environment: "sandbox",
+        kind: "cancelled",
+        race_id: RACE_ID,
+        race_name: "x",
+        start_time: iso(START),
+        locale: "fr",
+        time_zone: "Europe/Paris",
+        attempts: 0,
+        created_at: 0,
+      },
+    ]);
+    expect(await rows("SELECT environment, channel_id AS channelId FROM live_channels")).toEqual([
+      { environment: "sandbox", channelId: "channel" },
+    ]);
+    expect(await rows("SELECT key FROM settings ORDER BY key")).toEqual([{ key: "apns_token_sandbox" }]);
+    // The constraints refuse them again.
+    await expect(
+      env.DB.prepare(
+        "INSERT INTO devices (token, categories, cancellation, rescheduling, locale, time_zone, updated_at) VALUES (?1, '[]', 1, 1, 'fr', 'UTC', 0)",
+      )
+        .bind(android)
+        .run(),
+    ).rejects.toThrow(/NOT NULL/);
+    await expect(channel.bind(RACE_ID, "fcm", `race-${RACE_ID}`).run()).rejects.toThrow(/CHECK/);
   });
 
   it("runs the cron once per scheduled minute, though Cloudflare sometimes fires it twice", async () => {
