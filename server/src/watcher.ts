@@ -21,12 +21,6 @@ import { SubrequestBudget } from "./subrequests";
 const EVENTS_TTL_MS = 6 * 60 * 60 * 1000;
 /** An alert older than this is no longer useful. */
 const OUTBOX_MAX_AGE_MS = 30 * 60 * 1000;
-/**
- * Leaves out the Android devices and their queued alerts, which have no APNs environment: the
- * versions with the Android app may record them until this one is deployed, and a later migration
- * deletes them.
- */
-const APNS_ONLY = "environment IS NOT NULL";
 
 /**
  * Whether the run scheduled at `scheduledTime` is the first for its minute, and records it.
@@ -141,7 +135,7 @@ function enqueue(db: D1Database, change: RaceChange, now: number): D1PreparedSta
     .prepare(
       `INSERT INTO outbox (token, environment, kind, race_id, race_name, start_time, locale, time_zone, created_at)
        SELECT token, environment, ?1, ?2, ?3, ?4, locale, time_zone, ?5 FROM devices
-       WHERE ${APNS_ONLY} AND ${preference} = 1 AND ?6 IN (SELECT value FROM json_each(categories))`,
+       WHERE ${preference} = 1 AND ?6 IN (SELECT value FROM json_each(categories))`,
     )
     .bind(change.kind, change.race.id, change.race.name, change.race.startTime, now, change.race.category);
 }
@@ -165,9 +159,7 @@ export async function drainOutbox(
   now: number,
   lots = new PushLots(env, new ProviderTokens(env, now, new SubrequestBudget())),
 ): Promise<void> {
-  const { results: rows } = await env.DB.prepare(
-    `SELECT * FROM outbox WHERE created_at >= ?1 AND ${APNS_ONLY} ORDER BY id LIMIT ?2`,
-  )
+  const { results: rows } = await env.DB.prepare("SELECT * FROM outbox WHERE created_at >= ?1 ORDER BY id LIMIT ?2")
     .bind(now - OUTBOX_MAX_AGE_MS, lots.room)
     .all<OutboxRow>();
 
