@@ -75,12 +75,12 @@ export async function pollRaces(
   now: number,
   budget = new SubrequestBudget(),
 ): Promise<{ changes: RaceChange[]; races: RaceSnapshot[] }> {
-  const events = activeEvents(await worldCupEvents(env.DB, now, budget), now);
+  const events = activeEvents(await worldCupEvents(env, now, budget), now);
   if (events.length === 0) return { changes: [], races: [] };
 
   const current: RaceSnapshot[] = [];
   for (const event of events) {
-    const races = await fetchIBU<IBUCompetition[]>("Competitions", { EventId: event.EventId }, budget);
+    const races = await fetchIBU<IBUCompetition[]>(env, "Competitions", { EventId: event.EventId }, budget);
     current.push(...races.map(snapshot));
   }
 
@@ -226,22 +226,21 @@ function alertPush(env: Env, row: OutboxRow): LotPush {
 }
 
 /** World Cup events (Level=1) of the current season, cached in D1. */
-async function worldCupEvents(db: D1Database, now: number, budget: SubrequestBudget): Promise<IBUEvent[]> {
+async function worldCupEvents(env: Env, now: number, budget: SubrequestBudget): Promise<IBUEvent[]> {
   const season = seasonId(new Date(now));
   const key = `events_${season}`;
-  const cached = await db.prepare("SELECT value, updated_at FROM settings WHERE key = ?1").bind(key).first<{
+  const cached = await env.DB.prepare("SELECT value, updated_at FROM settings WHERE key = ?1").bind(key).first<{
     value: string;
     updated_at: number;
   }>();
   if (cached && now - cached.updated_at < EVENTS_TTL_MS) return JSON.parse(cached.value) as IBUEvent[];
 
-  const events = await fetchIBU<IBUEvent[]>("Events", { SeasonId: season, Level: "1" }, budget);
+  const events = await fetchIBU<IBUEvent[]>(env, "Events", { SeasonId: season, Level: "1" }, budget);
   const slim = events.map(({ EventId, StartDate, EndDate }) => ({ EventId, StartDate, EndDate }));
-  await db
-    .prepare(
-      `INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
-       ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    )
+  await env.DB.prepare(
+    `INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+  )
     .bind(key, JSON.stringify(slim), now)
     .run();
   return slim;

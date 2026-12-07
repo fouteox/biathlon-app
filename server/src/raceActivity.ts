@@ -133,7 +133,7 @@ export async function syncRace(
   if (listed && rows.some((row) => Math.max(row.publishedAt, row.endedAt ?? 0) > now)) return;
   const budget = new SubrequestBudget(SUBREQUESTS_PER_RUN, deadline);
   const tokens = new ProviderTokens(env, now, budget, listed?.providerTokens);
-  const results = lazyResults(raceId, budget);
+  const results = lazyResults(env, raceId, budget);
   const race = listed?.race;
   const followed = race && isFollowable(race) && now < parseIBUDate(race.startTime) + ACTIVITY_LIFETIME_MS;
   if (followed) {
@@ -178,9 +178,9 @@ async function readChannels(db: D1Database, raceId: string): Promise<ChannelRow[
 }
 
 /** The race's results, read once per update, if at all. */
-function lazyResults(raceId: string, budget: SubrequestBudget): () => Promise<IBUResults> {
+function lazyResults(env: Env, raceId: string, budget: SubrequestBudget): () => Promise<IBUResults> {
   let results: Promise<IBUResults> | undefined;
-  return () => (results ??= fetchIBU<IBUResults>("Results", { RaceId: raceId }, budget));
+  return () => (results ??= fetchIBU<IBUResults>(env, "Results", { RaceId: raceId }, budget));
 }
 
 /**

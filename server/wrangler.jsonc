@@ -50,6 +50,8 @@
     // APP_ATTEST_APP_ID: "<App ID prefix>.<bundle ID>". APP_ATTEST_SECRET: random key that signs challenges.
     // GOOGLE_SERVICE_ACCOUNT: the JSON key of the Google Cloud service account that sends FCM
     // messages and decodes Play Integrity tokens (src/google.ts).
+    // IBU_API_KEY: the key biathlonresults.com's page sends to its API, the `window.ApiKey` of its
+    // script, read by src/ibu.ts.
     "required": [
       "APNS_TEAM_ID",
       "APNS_SANDBOX_KEY",
@@ -59,6 +61,7 @@
       "APP_ATTEST_APP_ID",
       "APP_ATTEST_SECRET",
       "GOOGLE_SERVICE_ACCOUNT",
+      "IBU_API_KEY",
     ],
   },
 }
