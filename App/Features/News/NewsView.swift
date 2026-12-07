@@ -30,31 +30,44 @@ struct PressList: View {
     let state: Loadable<[Headline]>
     let retry: () async -> Void
     /// On an athlete's screen, the press of their team, above their own: below it, the link would
-    /// come after every article.
+    /// come after every article. It loads on its own: the link stays when the athlete's press fails.
     var team: NewsSubject?
 
+    private static let unavailable: LocalizedStringKey = "The news is temporarily unavailable."
+
     var body: some View {
-        LoadableView(state: state, retry: retry, unavailable: "The news is temporarily unavailable.") { headlines in
+        if case .failed(let error) = state, let team {
             List {
-                if let team {
+                teamLink(team)
+                Section { LoadFailure(error: error, unavailable: Self.unavailable, retry: retry) }
+            }
+        } else {
+            LoadableView(state: state, retry: retry, unavailable: Self.unavailable) { headlines in
+                List {
+                    if let team {
+                        teamLink(team)
+                    }
                     Section {
-                        NavigationLink(value: Route.news(team)) {
-                            Text("Team news · \(team.title)")
+                        ForEach(headlines) { HeadlineRow(headline: $0) }
+                    } footer: {
+                        if !headlines.isEmpty {
+                            Text("Headlines from Google News. Each article opens on its outlet's site.")
                         }
                     }
                 }
-                Section {
-                    ForEach(headlines) { HeadlineRow(headline: $0) }
-                } footer: {
-                    if !headlines.isEmpty {
-                        Text("Headlines from Google News. Each article opens on its outlet's site.")
+                .overlay {
+                    if headlines.isEmpty {
+                        ContentUnavailableView("No articles", systemImage: "newspaper")
                     }
                 }
             }
-            .overlay {
-                if headlines.isEmpty {
-                    ContentUnavailableView("No articles", systemImage: "newspaper")
-                }
+        }
+    }
+
+    private func teamLink(_ team: NewsSubject) -> some View {
+        Section {
+            NavigationLink(value: Route.news(team)) {
+                Text("Team news · \(team.title)")
             }
         }
     }

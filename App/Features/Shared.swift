@@ -142,22 +142,34 @@ struct LoadableView<Value, Content: View>: View {
         case .loading:
             LoadingPlaceholder()
         case .failed(let error):
-            ContentUnavailableView {
-                Label("Unable to load", systemImage: "wifi.exclamationmark")
-            } description: {
-                message(for: error)
-            } actions: {
-                Button("Try again") { Task { await retry() } }
-            }
+            LoadFailure(error: error, unavailable: unavailable, retry: retry)
         case .loaded(let value):
             content(value)
+        }
+    }
+}
+
+/// What a screen shows in place of data that failed to load, with a button to try again.
+struct LoadFailure: View {
+    let error: any Error
+    /// What a failure other than the network's says.
+    let unavailable: LocalizedStringKey
+    let retry: () async -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Unable to load", systemImage: "wifi.exclamationmark")
+        } description: {
+            message
+        } actions: {
+            Button("Try again") { Task { await retry() } }
         }
     }
 
     /// Network errors already carry a plain system message ("The Internet
     /// connection appears to be offline."); the details of any other error
     /// go to the log, not to the screen.
-    private func message(for error: any Error) -> Text {
+    private var message: Text {
         if let error = error as? URLError {
             Text(error.localizedDescription)
         } else {
