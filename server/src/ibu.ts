@@ -4,6 +4,22 @@ import type { SubrequestBudget } from "./subrequests";
 
 export const IBU_BASE_URL = "https://biathlonresults.com/modules/sportapi/api/";
 
+/**
+ * Requests `url` from the IBU API with the `IBU_API_KEY` secret in an `apikey` header, as
+ * biathlonresults.com's own page sends the `window.ApiKey` of its script. The API answers 401 to a
+ * request without it, as observed on 2026-12-07, and a query parameter doesn't replace the header.
+ * A 401 is logged: the IBU changed its key, and the secret needs the new one.
+ */
+export async function requestIBU(env: Pick<Env, "IBU_API_KEY">, url: URL, signal?: AbortSignal): Promise<Response> {
+  const response = await fetch(url, { headers: { apikey: env.IBU_API_KEY }, signal });
+  if (response.status === 401) console.error(IBU_KEY_REFUSED, url.pathname);
+  return response;
+}
+
+/** Logged at each 401: the fix is in the message. */
+export const IBU_KEY_REFUSED =
+  "IBU API refused IBU_API_KEY: put the window.ApiKey of biathlonresults.com's script in the secret";
+
 export interface IBUEvent {
   EventId: string;
   StartDate: string;
@@ -35,11 +51,16 @@ export type RaceStatus = "scheduled" | "live" | "cancelled" | "finished";
 const FIRST_RESULT_STATUS_ID = 10;
 
 /** Spends one subrequest of the run's budget; throws once none is left. */
-export async function fetchIBU<T>(path: string, query: Record<string, string>, budget: SubrequestBudget): Promise<T> {
+export async function fetchIBU<T>(
+  env: Pick<Env, "IBU_API_KEY">,
+  path: string,
+  query: Record<string, string>,
+  budget: SubrequestBudget,
+): Promise<T> {
   if (!budget.take()) throw new Error(`IBU ${path}: no subrequest left in this run`);
   const url = new URL(path, IBU_BASE_URL);
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
-  const response = await fetch(url, { signal: budget.signal() });
+  const response = await requestIBU(env, url, budget.signal());
   if (!response.ok) throw new Error(`IBU ${path} answered ${response.status}`);
   return response.json<T>();
 }

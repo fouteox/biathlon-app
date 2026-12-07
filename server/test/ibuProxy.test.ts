@@ -1,7 +1,9 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { fetchIBU, IBU_KEY_REFUSED } from "../src/ibu";
 import worker from "../src/index";
+import { SubrequestBudget } from "../src/subrequests";
 import { answer } from "./network";
 
 /** Answers like the IBU API, with `status`, and records the URL of every request. */
@@ -14,11 +16,11 @@ function stubIBU(status = 200): string[] {
   return requested;
 }
 
-async function get(path: string, ip = "192.0.2.1"): Promise<Response> {
+async function get(path: string, ip = "192.0.2.1", workerEnv: Env = env): Promise<Response> {
   const ctx = createExecutionContext();
   const response = await worker.fetch(
     new Request(`https://server.test${path}`, { headers: { "cf-connecting-ip": ip } }),
-    env,
+    workerEnv,
     ctx,
   );
   // The cache is filled once the response is sent.
@@ -39,6 +41,21 @@ describe("GET /ibu/*", () => {
     expect(requested).toEqual(["https://biathlonresults.com/modules/sportapi/api/Results?RaceId=BT2627SWRLCP01SMIN"]);
   });
 
+  it.each([
+    ["the athlete search", "Athletes?FamilyName=simon", 3600],
+    ["a race's analysis", "AnalyticResults?RaceId=BT2526SWRLCP01SMSP&TypeId=CRST", 60],
+  ])("serves %s from its cache", async (_, path, seconds) => {
+    const requested = stubIBU();
+
+    for (const _ of [1, 2]) {
+      const response = await get(`/ibu/${path}`);
+      expect(response.headers.get("cache-control")).toBe(`public, max-age=${seconds}`);
+      await response.json();
+    }
+
+    expect(requested).toEqual([`https://biathlonresults.com/modules/sportapi/api/${path}`]);
+  });
+
   it("passes the IBU API's errors on without caching them", async () => {
     const requested = stubIBU(503);
 
@@ -51,10 +68,30 @@ describe("GET /ibu/*", () => {
     expect(requested.length).toBe(2);
   });
 
+  it("answers 401 for a minute once the IBU API refused the key, without asking it again", async () => {
+    stubIBU();
+    // Each request the IBU API refuses is logged once.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const stale = { ...env, IBU_API_KEY: "stale key" };
+
+    for (const path of ["CupResults?CupId=BT2627SWRLCP__SMTS", "CISBios?IBUId=BTFRA12345"]) {
+      const response = await get(`/ibu/${path}`, undefined, stale);
+      expect(response.status).toBe(401);
+      await response.arrayBuffer();
+    }
+    expect(logged).toHaveBeenCalledTimes(1);
+
+    // Once the secret holds the new key, the IBU API answers at once.
+    const renewed = await get("/ibu/CupResults?CupId=BT2627SWRLCP__SMTS");
+    expect(renewed.status).toBe(200);
+    await renewed.json();
+    expect(logged).toHaveBeenCalledTimes(1);
+  });
+
   it("answers 404 for an endpoint the app doesn't call, without asking the IBU API", async () => {
     const requested = stubIBU();
 
-    const response = await get("/ibu/Athletes?Name=x");
+    const response = await get("/ibu/MedalResults?SeasonId=2627");
 
     expect(response.status).toBe(404);
     await response.text();
@@ -80,5 +117,26 @@ describe("GET /ibu/*", () => {
     // The cache still answers that address, and other addresses still reach the IBU API.
     expect((await get("/ibu/Results?RaceId=1")).status).toBe(200);
     expect((await get("/ibu/Results?RaceId=61", "192.0.2.2")).status).toBe(200);
+  });
+});
+
+describe("fetchIBU", () => {
+  it("sends the IBU API's key", async () => {
+    const requested = stubIBU();
+
+    const events = await fetchIBU(env, "Events", { SeasonId: "2627", Level: "1" }, new SubrequestBudget());
+
+    expect(events).toEqual([{ RaceId: "BT2627SWRLCP01SMIN" }]);
+    expect(requested).toEqual(["https://biathlonresults.com/modules/sportapi/api/Events?SeasonId=2627&Level=1"]);
+  });
+
+  it("logs a key the IBU API refuses, which the secret needs to replace", async () => {
+    stubIBU();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const events = fetchIBU({ IBU_API_KEY: "old key" }, "Events", { SeasonId: "2627" }, new SubrequestBudget());
+
+    await expect(events).rejects.toThrow("IBU Events answered 401");
+    expect(logged).toHaveBeenCalledWith(IBU_KEY_REFUSED, "/modules/sportapi/api/Events");
   });
 });

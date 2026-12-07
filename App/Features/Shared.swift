@@ -7,9 +7,20 @@ enum Route: Hashable {
     case race(Competition)
     /// A race known by its ID alone, such as an athlete's result, with its title.
     case raceID(String, title: String)
+    /// The finished race's rankings of course, range and shooting times.
+    case analysis(Competition)
     case athlete(id: String, name: String)
     /// A nation's athletes in the standings of `category`.
     case nation(code: String, category: RaceCategory)
+}
+
+extension DeepLink {
+    /// Where the link lands: the race, named as the app names it.
+    var route: Route {
+        switch self {
+        case .race(let id, let name): .raceID(id, title: RaceKind.title(ofRace: id, ibuName: name))
+        }
+    }
 }
 
 extension View {
@@ -19,6 +30,7 @@ extension View {
             case .event(let event): EventView(event: event)
             case .race(let race): RaceView(race: race)
             case .raceID(let id, let title): RaceByIDView(raceID: id, title: title)
+            case .analysis(let race): RaceAnalysisView(race: race)
             case .athlete(let id, let name): AthleteView(athleteID: id, name: name)
             case .nation(let code, let category): NationView(nation: code, category: category)
             }
@@ -71,6 +83,34 @@ struct EventPlace: View {
 
     var body: some View {
         Label(Nation.titled(event.shortDescription, nation: event.nation), systemImage: "mappin.and.ellipse")
+    }
+}
+
+/// A name in a list row, bold with a star when it is a favorite's: the same mark on every list.
+struct RowName: View {
+    let name: String
+    let highlighted: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(name).fontWeight(highlighted ? .bold : .regular)
+            if highlighted {
+                Image(systemName: "star.fill")
+                    .font(.caption)
+                    .foregroundStyle(.tint)
+                    .accessibilityLabel("Favorite")
+            }
+        }
+    }
+}
+
+extension CupRow {
+    /// The standing in a phrase, "7 · 612 points", as the athlete's and the favorites' rows say it.
+    var rankAndPoints: Text {
+        let rank = Text(self.rank ?? "–")
+        guard let score else { return rank }
+        let points = Int(score).map { Text("\($0) points") } ?? Text(score)
+        return Text("\(rank) · \(points)")
     }
 }
 
@@ -197,12 +237,14 @@ private struct LoadingPlaceholder: View {
 
 struct RaceRow: View {
     let race: Competition
+    /// How much of the start to say: all of it, or the time alone under a header that gives the day.
+    var start: RaceStart.Detail = .full
 
     var body: some View {
         RowStack { _ in
             VStack(alignment: .leading, spacing: 2) {
                 Text(race.title).font(.headline)
-                RaceStart(race: race)
+                RaceStart(race: race, detail: start)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -217,11 +259,22 @@ struct RaceRow: View {
 /// When a race starts, as every race screen writes it.
 struct RaceStart: View {
     let race: Competition
+    var detail: Detail = .full
 
-    /// With the year, since the calendar goes back to 1957-58.
+    enum Detail {
+        /// Day, date and time, with the year, since the calendar goes back to 1957-58.
+        case full
+        /// The time alone, where a header already gives the day.
+        case timeOnly
+    }
+
     static let format = Date.FormatStyle.dateTime.weekday(.wide).day().month().year().hour().minute()
+    static let timeFormat = Date.FormatStyle.dateTime.hour().minute()
 
     var body: some View {
-        Text(race.startTime, format: Self.format)
+        switch detail {
+        case .full: Text(race.startTime, format: Self.format)
+        case .timeOnly: Text(race.startTime, format: Self.timeFormat)
+        }
     }
 }

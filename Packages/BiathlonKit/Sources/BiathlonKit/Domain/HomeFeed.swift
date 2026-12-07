@@ -21,6 +21,34 @@ public struct HomeFeed: Sendable {
     public var next: Competition? { races.first { $0.state == .scheduled } }
     public var latestFinished: Competition? { races.last { $0.state == .finished } }
 
+    /// The live race, otherwise the next one: what the widget shows and Siri tells.
+    public var upcomingRace: Competition? { live ?? next }
+
+    /// When the widget reloads, within WidgetKit's budget of a reload every 15 to 60 minutes
+    /// or so: every 15 minutes while a race is live, at the next race's start, otherwise every
+    /// hour, which also catches a start moved. Never sooner than WidgetKit's 5 minutes, for a
+    /// start already past that the race hasn't gone live at.
+    public func widgetReloadDate(now: Date) -> Date {
+        if live != nil { return now + Self.widgetLiveInterval }
+        let latest = now + Self.widgetInterval
+        guard let next else { return latest }
+        return min(max(next.startTime, now + Self.widgetMinimumInterval), latest)
+    }
+
+    /// When the app, open before a race with none live, fetches the feed again so the live race
+    /// shows by itself: at the next race's start, then every minute, as the IBU marks a race
+    /// live a little after its start. `nil` while a race is live, which the app polls, and with
+    /// no race ahead.
+    public func nextStartRefreshDate(now: Date) -> Date? {
+        guard live == nil, let next else { return nil }
+        return max(next.startTime, now + Self.lateStartInterval)
+    }
+
+    public static let lateStartInterval: TimeInterval = 60
+    public static let widgetLiveInterval: TimeInterval = 15 * 60
+    public static let widgetInterval: TimeInterval = 60 * 60
+    public static let widgetMinimumInterval: TimeInterval = 5 * 60
+
     /// Event of the featured race.
     public var event: BiathlonEvent? {
         guard let race = live ?? next ?? latestFinished else { return events.last }
@@ -40,7 +68,9 @@ public struct HomeFeed: Sendable {
 }
 
 extension IBUClient {
-    public func homeFeed(now: Date) async throws -> HomeFeed {
+    /// The races of the most recent event already started and of the next one, without
+    /// their results: what the widget needs.
+    public func featuredRaces(now: Date) async throws -> HomeFeed {
         let season = SeasonID.containing(now)
         let events = try await self.events(season: season).sorted { $0.startDate < $1.startDate }
         let upcoming = events.first { $0.startDate > now }
@@ -50,8 +80,12 @@ extension IBUClient {
             started = try await self.events(season: season.previous).max { $0.startDate < $1.startDate }
         }
         let featured = [started, upcoming].compactMap(\.self)
+        return HomeFeed(events: featured, races: try await competitions(of: featured))
+    }
 
-        var feed = HomeFeed(events: featured, races: try await competitions(of: featured))
+    /// The featured races and the results of the live one and of the latest finished one.
+    public func homeFeed(now: Date) async throws -> HomeFeed {
+        var feed = try await featuredRaces(now: now)
         let (live, finished) = (feed.live, feed.latestFinished)
         async let liveResults = results(of: live)
         async let latestResults = results(of: finished)

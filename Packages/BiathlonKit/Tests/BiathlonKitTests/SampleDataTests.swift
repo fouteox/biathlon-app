@@ -88,6 +88,27 @@
         }
 
         /// The calendar's season picker goes back to the 1950s.
+        /// The search finds a fictional athlete whose profile opens.
+        @Test func searchFindsAnAthleteByEitherName() async throws {
+            let client = IBUClient.sample(now: .now)
+            let byFamilyName = try await client.searchAthletes("mart")
+            #expect(byFamilyName.map(\.name) == ["Hugo MARTEL"])
+            #expect(try await client.searchAthletes("Hugo Martel").map(\.id) == byFamilyName.map(\.id))
+            let athlete = try #require(byFamilyName.first)
+            #expect(try await client.athlete(id: athlete.id).fullName == "Hugo MARTEL")
+            #expect(try await client.searchAthletes("zz").isEmpty)
+        }
+
+        /// Asked for, a race is live on any day, with provisional results, and the home shows it.
+        @Test(arguments: dates) func aRaceIsLiveWhenAskedFor(now: Date) async throws {
+            let feed = try await IBUClient.sample(now: now, liveRace: true).homeFeed(now: now)
+            let live = try #require(feed.live)
+            #expect(live.startTime < now)
+            #expect(feed.liveResults?.isResult == true)
+            #expect(feed.liveResults?.rows.count == 10)
+            #expect(try await IBUClient.sample(now: now).homeFeed(now: now).live == nil)
+        }
+
         @Test func oldSeasonsAreInTheirYears() async throws {
             let events = try await IBUClient.sample(now: .now).events(season: SeasonID(rawValue: "9899"))
             #expect(events.first?.startDate == date("1998-12-01T12:00:00Z"))
@@ -101,6 +122,21 @@
             #expect(results.competition?.id == next.id)
             #expect(!results.isResult)
             #expect(results.rows.isEmpty)
+        }
+
+        /// Every ranking of a finished race lists its athletes; races still to come have none.
+        @Test func finishedRacesHaveTheirAnalysis() async throws {
+            let now = date("2027-01-20T12:00:00Z")
+            let client = IBUClient.sample(now: now)
+            let feed = try await client.homeFeed(now: now)
+            let finished = try #require(feed.latestResults?.competition)
+            #expect(finished.hasAnalysisRankings)
+            for analysis in RaceAnalysis.all(shootings: try #require(finished.shootingCount)) {
+                let ranking = try await client.analysis(analysis, raceID: finished.id)
+                #expect(ranking.rows.count == 10, "\(analysis.typeID)")
+            }
+            let next = try #require(feed.next)
+            #expect(!next.hasAnalysisRankings)
         }
 
         @Test func unknownRoutesAreNotFound() async throws {

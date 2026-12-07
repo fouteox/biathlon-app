@@ -1,12 +1,16 @@
-import { isEnvironment, probe } from "./apns";
+import { probe } from "./apns";
 import {
+  deleteAndroidDevice,
   deleteOwnedDevice,
   isDeviceToken,
   ownsDevice,
+  parseAndroidRegistration,
   parseRegistration,
+  saveAndroidDevice,
   saveDevice,
   type DeviceRegistration,
 } from "./devices";
+import { isInstallationId } from "./fcm";
 import {
   deleteOwnedStartToken,
   ownsStartToken,
@@ -15,9 +19,11 @@ import {
   saveStartToken,
   type StartRegistration,
 } from "./liveStarts";
-import { IBU_BASE_URL } from "./ibu";
+import { IBU_BASE_URL, requestIBU } from "./ibu";
 import { isPurpose, issueChallenge } from "./challenges";
 import { authorize, pruneKeys, registerKey } from "./keys";
+import { checkIntegrity } from "./playIntegrity";
+import { isPushService } from "./pushSender";
 import { channelFor, pruneChannels } from "./live";
 import { TV_COVERAGE } from "./tvCoverage";
 import { claimCronRun, pruneRaces, runCron } from "./watcher";
@@ -32,6 +38,9 @@ export default {
       const match = url.pathname.match(pattern);
       if (match) return register(request, env, decodeURIComponent(match[1] ?? "").toLowerCase());
     }
+
+    const androidDevice = url.pathname.match(/^\/v1\/android-devices\/([^/]+)$/);
+    if (androidDevice) return registerAndroidDevice(request, env, decodeURIComponent(androidDevice[1] ?? ""));
 
     if (url.pathname === "/v1/app-attest/challenges" && request.method === "POST") {
       const limited = await rateLimited(env.CHALLENGE_RATE_LIMITER, request);
@@ -48,13 +57,13 @@ export default {
 
     const channel = url.pathname.match(/^\/v1\/races\/([^/]+)\/channels\/([^/]+)$/);
     if (channel && request.method === "GET") {
-      const [, raceId = "", environment = ""] = channel.map(decodeURIComponent);
-      if (!isEnvironment(environment)) return json({ error: "invalid environment" }, 400);
+      const [, raceId = "", service = ""] = channel.map(decodeURIComponent);
+      if (!isPushService(service)) return json({ error: "invalid environment" }, 400);
       // The channel can change at every cron run: no cache may answer for it, 404 and 410 included.
-      const live = await channelFor(env.DB, raceId, environment);
+      const live = await channelFor(env.DB, raceId, service);
       if (!live) return json({ error: "no channel for this race" }, 404, NO_STORE);
       return "ended" in live
-        ? json({ state: live.ended, dismissalDate: live.dismissalDate }, 410, NO_STORE)
+        ? json({ state: live.ended, dismissalDate: live.dismissalDate, timestamp: live.timestamp }, 410, NO_STORE)
         : json(live, 200, NO_STORE);
     }
 
@@ -138,6 +147,24 @@ async function registerToken<Registration>(request: Request, env: Env, token: st
 }
 
 /**
+ * Registers (`PUT`) or unregisters (`DELETE`) an Android device by its Firebase Installation ID,
+ * the request vouched for by its Play Integrity token. Checked last: each check spends Google's quota.
+ */
+async function registerAndroidDevice(request: Request, env: Env, fid: string): Promise<Response> {
+  if (request.method !== "PUT" && request.method !== "DELETE") return new Response(null, { status: 405 });
+  if (!isInstallationId(fid)) return json({ error: "invalid installation ID" }, 400);
+  // Read once: the request hash covers these exact bytes.
+  const body = new Uint8Array(await request.arrayBuffer());
+  const registration = request.method === "PUT" ? parseAndroidRegistration(fid, parseJSON(body)) : undefined;
+  if (typeof registration === "string") return json({ error: registration }, 400);
+  const failure = await checkIntegrity(env, request, body, Date.now());
+  if (failure) return json({ error: failure.error }, failure.status);
+  if (registration !== undefined) await saveAndroidDevice(env.DB, registration, Date.now());
+  else await deleteAndroidDevice(env.DB, fid);
+  return new Response(null, { status: 204 });
+}
+
+/**
  * Read-only cache in front of biathlonresults.com, with the same paths and
  * query strings (`/ibu/Results?RaceId=…`), for the endpoints the app calls.
  * Measured on 2026-10-19: the Cache API works on `*.workers.dev` too
@@ -150,6 +177,10 @@ const CACHE_SECONDS: Record<string, number> = {
   Events: 3600,
   CISBios: 3600,
   AllResults: 3600,
+  // The athlete search, by the start of a name.
+  Athletes: 3600,
+  // A race's rankings of course, range and shooting times, final once its results are.
+  AnalyticResults: 60,
 };
 
 async function proxyIBU(request: Request, url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -161,10 +192,16 @@ async function proxyIBU(request: Request, url: URL, env: Env, ctx: ExecutionCont
   const cacheKey = new Request(url.toString());
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
+  const refusal = await keyRefusal(url, env.IBU_API_KEY);
+  if (await cache.match(refusal)) return new Response(null, { status: 401 });
   const limited = await rateLimited(env.IBU_RATE_LIMITER, request);
   if (limited) return limited;
 
-  const upstream = await fetch(new URL(path + url.search, IBU_BASE_URL));
+  const upstream = await requestIBU(env, new URL(path + url.search, IBU_BASE_URL));
+  if (upstream.status === 401) {
+    const note = new Response(null, { headers: { "cache-control": `public, max-age=${KEY_REFUSAL_SECONDS}` } });
+    ctx.waitUntil(cache.put(refusal, note));
+  }
   if (!upstream.ok) return new Response(upstream.body, { status: upstream.status });
   const response = new Response(upstream.body, {
     headers: {
@@ -174,6 +211,23 @@ async function proxyIBU(request: Request, url: URL, env: Env, ctx: ExecutionCont
   });
   ctx.waitUntil(cache.put(cacheKey, response.clone()));
   return response;
+}
+
+/**
+ * How long the cache answers 401 once the IBU API refused the key, without asking it again or
+ * logging the refusal again: a stale key would otherwise send every request on to the IBU.
+ */
+const KEY_REFUSAL_SECONDS = 60;
+
+/**
+ * Where the cache notes that the IBU API refused `key`, for every endpoint: under its SHA-256,
+ * so that a new key has no note and serves at once.
+ */
+async function keyRefusal(url: URL, key: string): Promise<Request> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)));
+  const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  // No endpoint has this path, which `proxyIBU` answers 404 before reading the cache.
+  return new Request(new URL(`/ibu/refused/${hex}`, url));
 }
 
 /**

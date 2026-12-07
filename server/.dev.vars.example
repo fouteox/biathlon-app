@@ -6,3 +6,4 @@ APNS_PRODUCTION_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----
 APNS_PRODUCTION_KEY_ID="HIJ456KLMN"
 APP_ATTEST_APP_ID="DEF123GHIJ.com.fouteox.biathlon"
 APP_ATTEST_SECRET="any random string"
+IBU_API_KEY="window.ApiKey of biathlonresults.com's script"

@@ -4,6 +4,29 @@ updates:
     directory: /server
     schedule:
       interval: weekly
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+  # The images the Android app and the server are built and tested in.
+  - package-ecosystem: docker
+    directories:
+      - /android
+      - /server
+    schedule:
+      interval: weekly
+    # Node.js changes its major version by hand, together with the deploy workflow's
+    # (.github/actions/server-setup).
+    ignore:
+      - dependency-name: node
+        update-types:
+          - version-update:semver-major
+      # Java stays on its long-term support release, which the release workflow sets up too
+      # (.github/workflows/release-android.yml): the releases in between are only maintained for
+      # six months.
+      - dependency-name: eclipse-temurin
+        update-types:
+          - version-update:semver-major
   - package-ecosystem: github-actions
     # The workflows, and the composite actions they share.
     directories:

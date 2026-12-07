@@ -14,6 +14,7 @@ struct BiathlonApp: App {
                 .environment(appDelegate.settingsPresentation)
                 .environment(appDelegate.liveActivities)
                 .environment(appDelegate.liveActivityStarts)
+                .environment(appDelegate.homeFeed)
                 .environment(\.ibu, appDelegate.client)
                 .environment(\.server, appDelegate.server)
                 .environment(\.wikidata, appDelegate.wikidata)
@@ -44,26 +45,83 @@ extension EnvironmentValues {
 struct RootView: View {
     @Environment(LiveActivityStarts.self) private var liveActivityStarts
     @Environment(SettingsPresentation.self) private var settingsPresentation
+    @Environment(HomeFeedStore.self) private var homeFeed
     @Environment(\.scenePhase) private var scenePhase
     @Query private var favorites: [Favorite]
+    @State private var selectedTab = Screen.home
+    /// The live race opened from the accessory, over whichever tab is selected.
+    @State private var presentedRace: Competition?
+    /// The Home tab's stack, which a link from the widget or the Live Activity opens a race on.
+    @State private var homePath: [Route] = []
+
+    private enum Screen: Hashable {
+        case home, calendar, standings, favorites, search
+    }
 
     var body: some View {
         @Bindable var settingsPresentation = settingsPresentation
-        TabView {
-            Tab("Home", systemImage: "house") {
-                NavigationStack { HomeView().navigationDestinations() }
+        TabView(selection: $selectedTab) {
+            Tab("Home", systemImage: "house", value: Screen.home) {
+                NavigationStack(path: $homePath) { HomeView().navigationDestinations() }
             }
-            Tab("Calendar", systemImage: "calendar") {
+            Tab("Calendar", systemImage: "calendar", value: Screen.calendar) {
                 NavigationStack { CalendarView().navigationDestinations() }
             }
-            Tab("Standings", systemImage: "list.number") {
+            Tab("Standings", systemImage: "list.number", value: Screen.standings) {
                 NavigationStack { StandingsView().navigationDestinations() }
             }
-            Tab("Favorites", systemImage: "star") {
+            Tab("Favorites", systemImage: "star", value: Screen.favorites) {
                 NavigationStack { FavoritesView().navigationDestinations() }
+            }
+            Tab(value: Screen.search, role: .search) {
+                NavigationStack { SearchView().navigationDestinations() }
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        // The race being run, reachable from every tab.
+        .tabViewBottomAccessory(isEnabled: homeFeed.live != nil) {
+            if let live = homeFeed.live {
+                LiveRaceAccessory(race: live.race, results: live.results) { presentedRace = live.race }
+            }
+        }
+        .sheet(item: $presentedRace) { race in
+            NavigationStack {
+                RaceView(race: race)
+                    .navigationDestinations()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(role: .close) { presentedRace = nil }
+                        }
+                    }
+            }
+        }
+        // The feed is the app's, whichever tab is open: the accessory and Home read the same one.
+        // It loads at launch and whenever the app comes back, keeps refreshing while a race is
+        // live, and fetches itself again at the next start, so the race shows live by itself.
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await homeFeed.load()
+        }
+        .refreshingWhileLive(homeFeed.live != nil, action: homeFeed.load)
+        .task(id: homeFeed.awaitedStart) {
+            while let date = homeFeed.nextStartRefreshDate(now: .now) {
+                do {
+                    try await Task.sleep(for: .seconds(date.timeIntervalSinceNow))
+                } catch {
+                    return
+                }
+                await homeFeed.load()
+            }
+        }
+        // From the widget or the Live Activity: the race, on the Home tab the app starts on.
+        .onOpenURL { url in
+            guard let link = DeepLink(url: url) else { return }
+            // Over a sheet left open, the settings or a live race, the race would not show.
+            settingsPresentation.isPresented = false
+            presentedRace = nil
+            selectedTab = .home
+            homePath = [link.route]
+        }
         // Here rather than in Home, so the system can open it whichever tab is selected.
         .sheet(isPresented: $settingsPresentation.isPresented) {
             NavigationStack { SettingsView() }

@@ -7,12 +7,9 @@ struct AthleteView: View {
 
     @Environment(\.ibu) private var ibu
     @Environment(\.wikidata) private var wikidata
-    @Environment(\.news) private var news
     @State private var bio = Loader<AthleteBio>()
     /// Loaded on its own, like the history: the profile goes without the link until it comes, or if it fails.
     @State private var wikipedia = Loader<WikipediaArticles>()
-    /// Loaded on its own too: without them, the screen has no news section.
-    @State private var headlines = Loader<[Headline]>()
     /// Loaded on its own: the profile shows without waiting for it, and without it.
     @State private var history = Loader<AthleteHistory>()
     /// The season picked in the toolbar; until then, the one the history opens on.
@@ -62,43 +59,21 @@ struct AthleteView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .accessibilityElement(children: .combine)
-                }
-                if let nation = bio.nation {
-                    // The nation opens on the athlete's standings, the men's when the IBU gives no gender.
-                    Section {
+                    if let nation = bio.nation {
+                        // The nation opens on the athlete's standings, the men's when the IBU gives no gender.
                         NavigationLink(
                             Nation.namedTitle(nation),
                             value: Route.nation(code: nation, category: bio.gender?.category ?? .men))
-                        FavoriteButton(
-                            kind: .nation, key: nation, name: Nation.localizedName(nation), nation: nation,
-                            subject: Nation.namedTitle(nation))
                     }
-                }
-                if let article = wikipedia.state.value?.article(preferring: Locale.preferredLanguages) {
-                    Section {
+                    if let article = wikipedia.state.value?.article(preferring: Locale.preferredLanguages) {
                         Link("Wikipedia", destination: article)
                     }
                 }
-                if let familyName = bio.familyName, let headlines = headlines.state.value {
-                    HeadlinesSection(headlines: headlines.filter { $0.mentions(familyName: familyName) })
-                }
                 if let history = history.state.value, let season {
-                    if case .loaded(let row) = standing.state {
-                        Section("World Cup standings") {
-                            if let row {
-                                // A labeled row otherwise also exposes its label on its own.
-                                LabeledContent("Overall", value: row.rank ?? "–")
-                                    .accessibilityElement(children: .combine)
-                                if let score = row.score {
-                                    LabeledContent("Points", value: score)
-                                        .accessibilityElement(children: .combine)
-                                }
-                            } else {
-                                Text("Not ranked").foregroundStyle(.secondary)
-                            }
+                    Section {
+                        if case .loaded(let row) = standing.state {
+                            OverallStanding(row: row)
                         }
-                    }
-                    Section("Results") {
                         let results = history.results(in: season)
                         if results.isEmpty {
                             ContentUnavailableView("No World Cup results this season", systemImage: "list.number")
@@ -113,6 +88,10 @@ struct AthleteView: View {
                                 ResultSummary(result: result, title: title)
                             }
                         }
+                    } header: {
+                        Text("Season \(season.displayName)")
+                    } footer: {
+                        Text("World Cup, World Championships and Olympic races.")
                     }
                 }
             }
@@ -125,10 +104,17 @@ struct AthleteView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let history = history.state.value {
-                SeasonPicker(
-                    seasons: history.seasons, selection: Binding(picked: $pickedSeason, opening: history.initialSeason))
+                ToolbarItem {
+                    SeasonPicker(
+                        seasons: history.seasons,
+                        selection: Binding(picked: $pickedSeason, opening: history.initialSeason))
+                }
+                // A text item and a symbol item in groups of their own.
+                ToolbarSpacer(.fixed)
             }
-            FavoriteButton(kind: .athlete, key: athleteID, name: name, nation: bio.state.value?.nation)
+            ToolbarItem {
+                FavoriteButton(kind: .athlete, key: athleteID, name: name, nation: bio.state.value?.nation)
+            }
         }
         .task { await load() }
         // Only a new season shows the standing as loading.
@@ -165,15 +151,12 @@ struct AthleteView: View {
     }()
 
     private func load() async {
-        async let bioLoad: Void = bio.load { try await ibu.athlete(id: athleteID) }
-        async let historyLoad: Void = history.load {
+        async let bioLoad = bio.load { try await ibu.athlete(id: athleteID) }
+        async let historyLoad = history.load {
             AthleteHistory(results: try await ibu.athleteResults(id: athleteID), now: .now)
         }
-        async let wikipediaLoad: Void = wikipedia.load { try await wikidata.wikipediaArticles(ofAthlete: athleteID) }
-        async let headlinesLoad: Void = headlines.load {
-            try await news.headlines(preferring: Locale.preferredLanguages)
-        }
-        _ = await (bioLoad, historyLoad, wikipediaLoad, headlinesLoad)
+        async let wikipediaLoad = wikipedia.load { try await wikidata.wikipediaArticles(ofAthlete: athleteID) }
+        _ = await (bioLoad, historyLoad, wikipediaLoad)
     }
 
     private func loadStanding() async {
@@ -181,6 +164,21 @@ struct AthleteView: View {
         await standing.load {
             try await ibu.worldCupStanding(of: athleteID, category: query.category, season: query.season)
         }
+    }
+}
+
+/// The athlete's place in the season's World Cup overall standings, with their points.
+private struct OverallStanding: View {
+    let row: CupRow?
+
+    var body: some View {
+        LabeledContent("Overall") { value }
+            // A labeled row otherwise also exposes its label on its own.
+            .accessibilityElement(children: .combine)
+    }
+
+    private var value: Text {
+        row?.rankAndPoints ?? Text("Not ranked")
     }
 }
 

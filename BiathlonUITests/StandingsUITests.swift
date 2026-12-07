@@ -30,18 +30,43 @@ final class StandingsUITests: XCTestCase {
         app.openTab("Standings")
         let list = app.collectionViews.firstMatch
         XCTAssertTrue(list.cells.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        XCTAssertTrue(Self.picker("category", in: app, shows: "Men").exists)
-        XCTAssertTrue(Self.picker("discipline", in: app, shows: "Overall").exists)
+        XCTAssertTrue(app.toolbarPicker("category", shows: "Men").exists)
+        XCTAssertTrue(app.toolbarPicker("discipline", shows: "Overall").exists)
 
         app.navigationBars.buttons["category"].tap()
         app.buttons["Women"].tap()
-        XCTAssertTrue(Self.picker("category", in: app, shows: "Women").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.toolbarPicker("category", shows: "Women").waitForExistence(timeout: 5))
 
         app.navigationBars.buttons["discipline"].tap()
         app.buttons["Sprint"].tap()
-        XCTAssertTrue(Self.picker("discipline", in: app, shows: "Sprint").waitForExistence(timeout: 5))
-        XCTAssertTrue(Self.picker("category", in: app, shows: "Women").exists)
+        XCTAssertTrue(app.toolbarPicker("discipline", shows: "Sprint").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.toolbarPicker("category", shows: "Women").exists)
         XCTAssertTrue(list.cells.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
+    }
+
+    /// The reader's favorites head the standings with their rank, and keep their place below,
+    /// starred; without any, the list opens on the standings themselves, named in their header.
+    @MainActor func testFavoritesHeadTheStandingsOnceThereAreSome() {
+        let app = XCUIApplication.launchInEnglish()
+        app.openTab("Standings")
+        let first = app.cells.containing(.button, identifier: nil).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        XCTAssertTrue(app.staticTexts["Men · Overall"].exists)
+        XCTAssertFalse(app.staticTexts["My favorites"].exists)
+        let leader = first.buttons.firstMatch.label
+
+        first.tap()
+        let star = app.navigationBars.buttons["Add to favorites"]
+        XCTAssertTrue(star.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        star.tap()
+        // Back to the standings: the tab's button pops its stack.
+        app.openTab("Standings")
+
+        XCTAssertTrue(app.staticTexts["My favorites"].waitForExistence(timeout: XCUIApplication.dataTimeout))
+        // The same row, starred, now first.
+        let mine = app.cells.containing(.button, identifier: nil).firstMatch.buttons.firstMatch.label
+        XCTAssertTrue(mine.contains("Favorite"), mine)
+        XCTAssertEqual(mine.replacingOccurrences(of: ", Favorite", with: ""), leader)
     }
 
     /// A past season keeps the category. How far back the seasons go is `SeasonID.since`'s, which
@@ -60,16 +85,8 @@ final class StandingsUITests: XCTestCase {
             boundBy: 2)
         let name = past.label
         past.tap()
-        XCTAssertTrue(Self.picker("season", in: app, shows: name).waitForExistence(timeout: 5))
-        XCTAssertTrue(Self.picker("category", in: app, shows: "Women").exists)
+        XCTAssertTrue(app.toolbarPicker("season", shows: name).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.toolbarPicker("category", shows: "Women").exists)
         XCTAssertTrue(list.cells.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
-    }
-
-    /// The toolbar's pop-up button `identifier` once it shows `value`.
-    @MainActor private static func picker(_ identifier: String, in app: XCUIApplication, shows value: String)
-        -> XCUIElement
-    {
-        app.navigationBars.buttons.matching(identifier: identifier)
-            .matching(NSPredicate(format: "label CONTAINS %@", value)).firstMatch
     }
 }

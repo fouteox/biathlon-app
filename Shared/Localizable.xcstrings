@@ -17,6 +17,38 @@
         }
       }
     },
+    "%@: %@ wins, ahead of %@ and %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: Sieg für %2$@ vor %3$@ und %4$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ : victoire de %2$@, devant %3$@ et %4$@."
+          }
+        }
+      }
+    },
+    "%@: %@ wins.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: Sieg für %2$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ : victoire de %2$@."
+          }
+        }
+      }
+    },
     "%lld points": {
       "localizations": {
         "de": {
@@ -166,6 +198,22 @@
         }
       }
     },
+    "Add to Calendar": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Kalender hinzufügen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter au calendrier"
+          }
+        }
+      }
+    },
     "Add to favorites": {
       "localizations": {
         "de": {
@@ -194,6 +242,94 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tous les résultats"
+          }
+        }
+      }
+    },
+    "Allow": {
+      "comment": "Android: the button that opens the system's \"Alarms & reminders\" access for the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlauben"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser"
+          }
+        }
+      }
+    },
+    "Allow alarms and reminders so that reminders arrive on time.": {
+      "comment": "Android: shown in Settings while the reminders are on and the app may not set exact alarms (the system's \"Alarms & reminders\" access).",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlaube Wecker und Erinnerungen, damit die Erinnerungen pünktlich kommen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow alarms and reminders so that reminders arrive on time."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez les alarmes et rappels pour que les rappels arrivent à l'heure."
+          }
+        }
+      }
+    },
+    "Analysis": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analyse"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analyse"
+          }
+        }
+      }
+    },
+    "Back": {
+      "comment": "Android: the top app bar's button back to the previous screen, read by TalkBack.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurück"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retour"
           }
         }
       }
@@ -278,6 +414,87 @@
         }
       }
     },
+    "Check the spelling or try a new search.": {
+      "comment": "Android: under a search that found no athlete, as iOS words it.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Überprüfe die Schreibweise oder versuche es mit einer neuen Suche."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the spelling or try a new search."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez l’orthographe ou lancez une nouvelle recherche."
+          }
+        }
+      }
+    },
+    "Collapsed": {
+      "comment": "Android: a relay team's row whose legs are hidden, read by TalkBack.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eingeklappt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapsed"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réduit"
+          }
+        }
+      }
+    },
+    "Course": {
+      "comment": "Analysis ranking of the skiing times.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laufstrecke"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ski"
+          }
+        }
+      }
+    },
+    "Course, range and shooting times": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lauf-, Schießstand- und Schießzeiten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temps de ski, au pas de tir et de tir"
+          }
+        }
+      }
+    },
     "Data": {
       "localizations": {
         "de": {
@@ -307,6 +524,102 @@
           "stringUnit": {
             "state": "translated",
             "value": "Décédé"
+          }
+        }
+      }
+    },
+    "Live update": {
+      "comment": "Android: the race screen's toggle that follows the race in a Live Update, the notification Android pins while the race runs (the iOS app's Live Activity).",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live-Update"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live update"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mise à jour en direct"
+          }
+        }
+      }
+    },
+    "Live updates": {
+      "comment": "Android: the name of the notification channel of the races followed live, in the system's notification settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live-Updates"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live updates"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mises à jour en direct"
+          }
+        }
+      }
+    },
+    "Race alerts": {
+      "comment": "Android: the notification channel of the server's alerts, a race cancelled or rescheduled, in the system's notification settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rennhinweise"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Race alerts"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alertes des courses"
+          }
+        }
+      }
+    },
+    "Reminders": {
+      "comment": "Android: the notification channel of the reminders before a race's start, in the system's notification settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erinnerungen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rappels"
           }
         }
       }
@@ -378,6 +691,30 @@
           "stringUnit": {
             "state": "translated",
             "value": "Étape"
+          }
+        }
+      }
+    },
+    "Expanded": {
+      "comment": "Android: a relay team's row whose legs are shown, read by TalkBack.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausgeklappt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expanded"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Développé"
           }
         }
       }
@@ -462,6 +799,38 @@
         }
       }
     },
+    "Lap %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runde %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tour %lld"
+          }
+        }
+      }
+    },
+    "Lap or shooting": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runde oder Schießen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tour ou tir"
+          }
+        }
+      }
+    },
     "Latest result": {
       "localizations": {
         "de": {
@@ -490,6 +859,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dernier résultat · %@"
+          }
+        }
+      }
+    },
+    "Leader %@": {
+      "comment": "Under the live race's name at the bottom of the screen: who leads it.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Führend: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En tête : %@"
           }
         }
       }
@@ -558,6 +944,22 @@
         }
       }
     },
+    "Live now: %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jetzt live: %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En direct : %@."
+          }
+        }
+      }
+    },
     "Live on TV or on the broadcaster's stream. Schedules can change.": {
       "localizations": {
         "de": {
@@ -586,6 +988,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mass start"
+          }
+        }
+      }
+    },
+    "Measure": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesure"
           }
         }
       }
@@ -622,6 +1040,22 @@
         }
       }
     },
+    "My favorites": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meine Favoriten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mes favoris"
+          }
+        }
+      }
+    },
     "Nations": {
       "localizations": {
         "de": {
@@ -654,18 +1088,18 @@
         }
       }
     },
-    "News": {
+    "Next race: %@, %@.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nachrichten"
+            "value": "Nächstes Rennen: %1$@, %2$@."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualités"
+            "value": "Prochaine course : %1$@, %2$@."
           }
         }
       }
@@ -702,6 +1136,22 @@
         }
       }
     },
+    "No race scheduled.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Rennen geplant."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune course prévue."
+          }
+        }
+      }
+    },
     "No races": {
       "localizations": {
         "de": {
@@ -714,6 +1164,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aucune course"
+          }
+        }
+      }
+    },
+    "No results for “%@”": {
+      "comment": "Android: a search that found no athlete, with the text searched for, as iOS words it.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Ergebnisse für „%@“"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No results for “%@”"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun résultat pour « %@ »"
+          }
+        }
+      }
+    },
+    "No results yet.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch keine Ergebnisse."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas encore de résultats."
           }
         }
       }
@@ -942,22 +1432,6 @@
         }
       }
     },
-    "Points": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Punkte"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Points"
-          }
-        }
-      }
-    },
     "Privacy Policy": {
       "localizations": {
         "de": {
@@ -1002,6 +1476,55 @@
           "stringUnit": {
             "state": "translated",
             "value": "Course annulée"
+          }
+        }
+      }
+    },
+    "Rank and points in the World Cup overall standings.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Platz und Punkte in der Gesamtwertung des Weltcups."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rang et points au classement général de la Coupe du monde."
+          }
+        }
+      }
+    },
+    "Rank in the Nations Cup, men and women.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Platz im Nationencup, Männer und Frauen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rang à la Coupe des nations, hommes et femmes."
+          }
+        }
+      }
+    },
+    "Range": {
+      "comment": "Analysis ranking of the times on the shooting range.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schießstand"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de tir"
           }
         }
       }
@@ -1102,6 +1625,38 @@
         }
       }
     },
+    "Search": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suchen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher"
+          }
+        }
+      }
+    },
+    "Search for a biathlete": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Biathleten suchen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher un biathlète"
+          }
+        }
+      }
+    },
     "Season": {
       "localizations": {
         "de": {
@@ -1114,6 +1669,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Saison"
+          }
+        }
+      }
+    },
+    "Season %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saison %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saison %@"
           }
         }
       }
@@ -1150,6 +1721,63 @@
         }
       }
     },
+    "Share": {
+      "comment": "Android: the top app bar's button that shares a race's podium, read by TalkBack.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teilen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partager"
+          }
+        }
+      }
+    },
+    "Shooting": {
+      "comment": "Analysis ranking of the times on the shooting mat.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schießen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tir"
+          }
+        }
+      }
+    },
+    "Shooting %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schießen %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tir %lld"
+          }
+        }
+      }
+    },
     "Shows the race on the Lock Screen 30 minutes before the start when a favorite is on the start list.": {
       "localizations": {
         "de": {
@@ -1162,6 +1790,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Affiche la course sur l'écran verrouillé 30 minutes avant le départ quand un favori est sur la liste de départ."
+          }
+        }
+      }
+    },
+    "Skiing time, without the time on the range.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laufzeit, ohne die Zeit am Schießstand."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temps de ski, hors temps au pas de tir."
           }
         }
       }
@@ -1384,6 +2028,38 @@
         }
       }
     },
+    "The live race, otherwise the next one.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das laufende Rennen, sonst das nächste."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La course en direct, sinon la prochaine."
+          }
+        }
+      }
+    },
+    "The podium of the latest finished race.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Podium des letzten beendeten Rennens."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le podium de la dernière course terminée."
+          }
+        }
+      }
+    },
     "This race can't be followed live yet. Try again in a few minutes.": {
       "localizations": {
         "de": {
@@ -1412,6 +2088,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cette course est terminée."
+          }
+        }
+      }
+    },
+    "Time on the range, from entering it to leaving it, shooting included.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeit am Schießstand, vom Betreten bis zum Verlassen, Schießen eingeschlossen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temps au pas de tir, de l'entrée à la sortie, tir compris."
+          }
+        }
+      }
+    },
+    "Time on the shooting mat, part of the time on the range.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeit auf der Schießmatte, Teil der Zeit am Schießstand."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temps sur le tapis de tir, compris dans le temps au pas de tir."
           }
         }
       }
@@ -1464,6 +2172,87 @@
         }
       }
     },
+    "Type the start of a first or last name.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib den Anfang eines Vor- oder Nachnamens ein."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez le début d'un prénom ou d'un nom."
+          }
+        }
+      }
+    },
+    "Unable to start the live update": {
+      "comment": "Android: the title of the message shown when a race can't be followed live.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live-Update kann nicht gestartet werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to start the live update"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de lancer la mise à jour en direct"
+          }
+        }
+      }
+    },
+    "Underway": {
+      "comment": "Badge on an event of the calendar whose days include today.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Läuft"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En cours"
+          }
+        }
+      }
+    },
+    "Unpin": {
+      "comment": "Android: the action of a race's Live Update that stops following the race, which Android asks Live Updates of events the user follows to offer.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht mehr anheften"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unpin"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne plus épingler"
+          }
+        }
+      }
+    },
     "Up": {
       "localizations": {
         "de": {
@@ -1496,6 +2285,22 @@
         }
       }
     },
+    "Updated at %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktualisiert um %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mis à jour à %@"
+          }
+        }
+      }
+    },
     "Version": {
       "localizations": {
         "de": {
@@ -1508,6 +2313,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Version"
+          }
+        }
+      }
+    },
+    "Whole race": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ganzes Rennen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toute la course"
           }
         }
       }
@@ -1560,18 +2381,18 @@
         }
       }
     },
-    "World Cup standings": {
+    "World Cup, World Championships and Olympic races.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Weltcupwertung"
+            "value": "Weltcup, Weltmeisterschaften und Olympische Spiele."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Classement de la Coupe du monde"
+            "value": "Coupe du monde, championnats du monde et Jeux olympiques."
           }
         }
       }
