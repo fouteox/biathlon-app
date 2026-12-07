@@ -91,10 +91,6 @@ function stubNetwork(
     results?: unknown;
     resultsStatus?: number;
     broadcastReason?: string;
-    /** The status FCM answers with, an error; it accepts every message without. */
-    fcmStatus?: number;
-    /** Whether Google's token endpoint is down, which leaves FCM unreachable. */
-    googleUnavailable?: boolean;
     failingHost?: string;
     deviceStatus?: number;
     deviceReason?: string;
@@ -110,19 +106,8 @@ function stubNetwork(
   let channels = 0;
   answer(async (request) => {
     const { method, url } = request;
-    // Google's access token, whose request isn't JSON, for the races' FCM topics.
-    if (url === "https://oauth2.googleapis.com/token") {
-      return options.googleUnavailable
-        ? new Response(null, { status: 503 })
-        : Response.json({ access_token: "google-token", expires_in: 3599, token_type: "Bearer" });
-    }
     const body = await request.text();
     sent.push({ method, url, headers: Object.fromEntries(request.headers), body: body ? JSON.parse(body) : undefined });
-    if (url.startsWith("https://fcm.googleapis.com/")) {
-      return options.fcmStatus
-        ? Response.json({ error: { status: "UNAVAILABLE" } }, { status: options.fcmStatus })
-        : Response.json({ name: "projects/biathlon-test/messages/1" });
-    }
     if (url.includes("biathlonresults.com")) {
       await options.duringResults?.();
       return Response.json(options.results ?? live.results, { status: options.resultsStatus ?? 200 });
@@ -225,11 +210,8 @@ function recordLots(): () => number[] {
 const pushLots = (env: Env, now: number, capacity: number) =>
   new PushLots(env, new ProviderTokens(env, now, new SubrequestBudget()), capacity);
 
-/** The race's APNs channels; its FCM topic has tests of its own. */
 const channels = (env: Env) =>
-  env.DB.prepare(
-    "SELECT environment, channel_id AS channelId, state FROM live_channels WHERE environment <> 'fcm' ORDER BY environment",
-  )
+  env.DB.prepare("SELECT environment, channel_id AS channelId, state FROM live_channels ORDER BY environment")
     .all<{ environment: string; channelId: string; state: string }>()
     .then(({ results }) => results);
 
@@ -262,11 +244,6 @@ const unanswered = (path: string) =>
 const alarmOf = (raceId = RACE_ID) => runInDurableObject(activity(raceId), (_, state) => state.storage.getAlarm());
 
 const broadcasts = (sent: Sent[]) => sent.filter((request) => request.url.includes("/4/broadcasts/"));
-
-const FCM_SEND = "https://fcm.googleapis.com/v1/projects/biathlon-test/messages:send";
-
-/** The requests to APNs and the IBU API, those to FCM aside: the race's topic has tests of its own. */
-const withoutFCM = (sent: Sent[]) => sent.filter((request) => request.url !== FCM_SEND);
 
 describe("Live Activity channels", () => {
   it("opens one channel per APNs environment for an upcoming race, without broadcasting", async () => {
@@ -472,9 +449,7 @@ describe("Live Activity channels", () => {
       { aps: { timestamp: NOW / 1000, event: "update", "relevance-score": 1, "content-state": ahead } },
       { aps: { timestamp: NOW / 1000, event: "update", "relevance-score": 1, "content-state": ahead } },
     ]);
-    expect(
-      withoutFCM(sent).filter((request) => request.method !== "GET" && !request.url.includes("/4/broadcasts/")),
-    ).toEqual([]);
+    expect(sent.filter((request) => request.method !== "GET" && !request.url.includes("/4/broadcasts/"))).toEqual([]);
 
     const ended = stubNetwork({ results: relay.results });
     await sync(env, [race({ StatusId: 11, ScheduleStatus: "FINISHED" })], NOW + 120_000);
@@ -639,9 +614,7 @@ describe("Live Activity channels", () => {
       ["channel-1", liveRaceState],
       ["channel-2", liveRaceState],
     ]);
-    const { results } = await env.DB.prepare(
-      "SELECT deleted_at AS deletedAt FROM live_channels WHERE environment <> 'fcm'",
-    ).all();
+    const { results } = await env.DB.prepare("SELECT deleted_at AS deletedAt FROM live_channels").all();
     expect(results).toEqual([{ deletedAt: null }, { deletedAt: null }]);
   });
 
@@ -669,7 +642,7 @@ describe("Live Activity channels", () => {
     await sync(env, finished, NOW);
 
     const { results } = await env.DB.prepare(
-      "SELECT ended_at AS endedAt, end_sent_at AS endSentAt FROM live_channels WHERE environment <> 'fcm'",
+      "SELECT ended_at AS endedAt, end_sent_at AS endSentAt FROM live_channels",
     ).all();
     expect(results).toEqual([
       { endedAt: NOW, endSentAt: null },
@@ -786,6 +759,29 @@ describe("Live Activity channels", () => {
     expect(await alarmOf()).toBe(NOW + 60 * 60_000);
     await update(env, NOW + 60 * 60_000);
     expect(await alarmOf()).toBeNull();
+  });
+
+  it("leaves alone the race's FCM topic that the versions with the Android app recorded", async () => {
+    const env = await makeEnv();
+    stubNetwork();
+    await sync(env, [race()], NOW);
+    const topic = { phase: "scheduled", startTime: referenceSeconds(START), leaders: [] };
+    await env.DB.prepare(
+      "INSERT INTO live_channels (race_id, environment, channel_id, state, published_at, created_at) VALUES (?1, 'fcm', ?2, ?3, ?4, ?4)",
+    )
+      .bind(RACE_ID, `race-${RACE_ID}`, JSON.stringify(topic), NOW)
+      .run();
+    const finished = [race({ StatusId: 11, ScheduleStatus: "FINISHED" })];
+    stubNetwork({ results: relay.results });
+
+    await sync(env, finished, NOW);
+    await update(env, NOW + 60 * 60_000);
+
+    expect(await alarmOf()).toBeNull();
+    const row = await env.DB.prepare(
+      "SELECT state, ended_at AS endedAt FROM live_channels WHERE environment = 'fcm'",
+    ).first();
+    expect(row).toEqual({ state: JSON.stringify(topic), endedAt: null });
   });
 
   it("sends the end again from its alarm", async () => {
@@ -930,189 +926,6 @@ describe("Live Activity channels", () => {
   });
 });
 
-describe("Live Update topics", () => {
-  /** The race of `race()`, an hour later: its Live Update isn't due yet at `NOW`. */
-  const later = (overrides: Partial<IBUCompetition> = {}) =>
-    race({ StartTime: iso(START + HOUR + 15 * MINUTE), ...overrides });
-  /** The messages sent to FCM, their state parsed: its keys come in no set order. */
-  const toTopic = (sent: Sent[]) =>
-    sent
-      .filter((request) => request.url === FCM_SEND)
-      .map((request) => {
-        const { message } = request.body as { message: { data: { state: string } } };
-        return { ...message, data: { ...message.data, state: JSON.parse(message.data.state) as unknown } };
-      });
-  const topicRow = (env: Env) =>
-    env.DB.prepare(
-      "SELECT channel_id AS channelId, state, deleted_at AS deletedAt FROM live_channels WHERE environment = 'fcm'",
-    ).first<{ channelId: string; state: string; deletedAt: number | null }>();
-  const get = (env: Env, path: string) =>
-    worker.fetch(new Request(`https://server.test${path}`), env, createExecutionContext());
-  const upcoming = { phase: "scheduled", startTime: referenceSeconds(START + HOUR + 15 * MINUTE), leaders: [] };
-
-  it("opens the race's topic 30 minutes before the start, its first message starting the Live Update", async () => {
-    const env = await makeEnv();
-    const early = stubNetwork();
-    await sync(env, [later()], NOW);
-    expect(toTopic(early)).toEqual([]);
-    expect(await topicRow(env)).toBeNull();
-    expect((await get(env, `/v1/races/${RACE_ID}/channels/fcm`)).status).toBe(404);
-
-    const due = stubNetwork();
-    await sync(env, [later()], NOW + 30 * 60_000);
-
-    expect(toTopic(due)).toEqual([
-      {
-        topic: `race-${RACE_ID}`,
-        android: { collapseKey: `race-${RACE_ID}`, priority: "HIGH", ttl: "3600s" },
-        data: {
-          raceId: RACE_ID,
-          event: "update",
-          state: upcoming,
-          timestamp: String((NOW + 30 * 60_000) / 1000),
-        },
-      },
-    ]);
-    expect(due.find((request) => request.url === FCM_SEND)?.headers.authorization).toBe("Bearer google-token");
-    const response = await get(env, `/v1/races/${RACE_ID}/channels/fcm`);
-    expect(await response.json()).toEqual({
-      channelId: `race-${RACE_ID}`,
-      state: upcoming,
-      timestamp: (NOW + 30 * 60_000) / 1000,
-    });
-  });
-
-  it("sends each new state of the race to its topic once", async () => {
-    const env = await makeEnv();
-    stubNetwork();
-    await sync(env, [race()], NOW);
-
-    const sent = stubNetwork();
-    await sync(env, [race({ IsLive: true })], NOW);
-    await sync(env, [race({ IsLive: true })], NOW + 60_000);
-
-    expect(toTopic(sent).map((message) => message.data)).toEqual([
-      { raceId: RACE_ID, event: "update", state: liveRaceState, timestamp: String(NOW / 1000) },
-    ]);
-  });
-
-  it("sends the end once, which FCM keeps for offline devices until its dismissal date", async () => {
-    const env = await makeEnv();
-    stubNetwork();
-    await sync(env, [race()], NOW);
-    const finished = [race({ StatusId: 11, ScheduleStatus: "FINISHED" })];
-
-    const sent = stubNetwork({ results: relay.results });
-    await sync(env, finished, NOW);
-    await sync(env, finished, NOW + 10 * 60_000);
-    await sync(env, finished, NOW + 60 * 60_000);
-
-    const dismissalDate = NOW / 1000 + 30 * 60;
-    expect(toTopic(sent)).toEqual([
-      {
-        topic: `race-${RACE_ID}`,
-        android: { collapseKey: `race-${RACE_ID}`, priority: "HIGH", ttl: "1800s" },
-        data: {
-          raceId: RACE_ID,
-          event: "end",
-          state: relayFinal,
-          timestamp: String(NOW / 1000),
-          dismissalDate: String(dismissalDate),
-        },
-      },
-    ]);
-    expect((await topicRow(env))?.deletedAt).toBe(NOW);
-    const response = await get(env, `/v1/races/${RACE_ID}/channels/fcm`);
-    expect(response.status).toBe(410);
-    expect(await response.json()).toEqual({ state: relayFinal, dismissalDate, timestamp: NOW / 1000 });
-  });
-
-  it("sends the end again at the next run when FCM fails", async () => {
-    const env = await makeEnv();
-    stubNetwork();
-    await sync(env, [race()], NOW);
-    const finished = [race({ StatusId: 11, ScheduleStatus: "FINISHED" })];
-    stubNetwork({ results: relay.results, fcmStatus: 503 });
-    await sync(env, finished, NOW);
-
-    const sent = stubNetwork({ results: relay.results });
-    await sync(env, finished, NOW + 60_000);
-
-    expect(toTopic(sent).map((message) => (message.data as { event?: string }).event)).toEqual(["end"]);
-  });
-
-  it("opens the topic at the next run when FCM fails", async () => {
-    const env = await makeEnv();
-    stubNetwork({ fcmStatus: 503 });
-    await sync(env, [race()], NOW);
-    expect(await topicRow(env)).toBeNull();
-
-    const sent = stubNetwork();
-    await sync(env, [race()], NOW + 60_000);
-
-    expect(toTopic(sent)).toHaveLength(1);
-    expect((await topicRow(env))?.channelId).toBe(`race-${RACE_ID}`);
-  });
-
-  it(
-    "keeps broadcasting on the APNs channels while Google's token endpoint never answers",
-    { timeout: 30_000 },
-    async () => {
-      const env = await makeEnv();
-      stubNetwork({ googleUnavailable: true });
-      await sync(env, [race()], NOW);
-
-      const sent = stubNetwork();
-      unanswered("oauth2.googleapis.com");
-      await sync(env, [race({ IsLive: true })], NOW);
-
-      expect(broadcasts(sent)).toHaveLength(2);
-    },
-  );
-
-  it(
-    "broadcasts on the APNs channels before the topic, whose stalled sends wait 5 seconds at most",
-    { timeout: 30_000 },
-    async () => {
-      const env = await makeEnv();
-      stubNetwork();
-      await sync(env, [race()], NOW);
-
-      const sent = stubNetwork();
-      unanswered("fcm.googleapis.com");
-      const started = Date.now();
-      await update(env, NOW, race({ IsLive: true }), env, Date.now() + 20_000);
-
-      expect(broadcasts(sent)).toHaveLength(2);
-      expect(Date.now() - started).toBeLessThan(10_000);
-    },
-  );
-
-  it("keeps broadcasting on the APNs channels with a broken Google service account", async () => {
-    const env = { ...(await makeEnv()), GOOGLE_SERVICE_ACCOUNT: "{}" };
-    stubNetwork();
-    await update(env, NOW, race());
-
-    const sent = stubNetwork();
-    await update(env, NOW, race({ IsLive: true }));
-
-    expect(broadcasts(sent)).toHaveLength(2);
-    expect(await topicRow(env)).toBeNull();
-  });
-
-  it("keeps broadcasting on the APNs channels while Google's access token can't be had", async () => {
-    const env = await makeEnv();
-    stubNetwork({ googleUnavailable: true });
-    await sync(env, [race()], NOW);
-
-    const sent = stubNetwork({ googleUnavailable: true });
-    await sync(env, [race({ IsLive: true })], NOW);
-
-    expect(broadcasts(sent)).toHaveLength(2);
-    expect(await topicRow(env)).toBeNull();
-  });
-});
-
 describe("pruning", () => {
   const HOUR = 60 * 60_000;
 
@@ -1233,11 +1046,7 @@ describe("GET /v1/races/:id/channels/:environment", () => {
       await sync(env, finished, now);
       const response = await get(env, `/v1/races/${RACE_ID}/channels/sandbox`);
       expect(response.status).toBe(410);
-      expect(await response.json()).toEqual({
-        state: relayFinal,
-        dismissalDate: NOW / 1000 + 30 * 60,
-        timestamp: NOW / 1000,
-      });
+      expect(await response.json()).toEqual({ state: relayFinal, dismissalDate: NOW / 1000 + 30 * 60 });
     }
   });
 
@@ -1254,11 +1063,7 @@ describe("GET /v1/races/:id/channels/:environment", () => {
     expect(later.filter((request) => !request.url.includes("biathlonresults.com"))).toEqual([]);
     const response = await get(env, `/v1/races/${RACE_ID}/channels/sandbox`);
     expect(response.status).toBe(410);
-    expect(await response.json()).toEqual({
-      state: relayFinal,
-      dismissalDate: NOW / 1000 + 30 * 60,
-      timestamp: NOW / 1000,
-    });
+    expect(await response.json()).toEqual({ state: relayFinal, dismissalDate: NOW / 1000 + 30 * 60 });
   });
 
   it("answers 404 for a channel APNs no longer knows, until it is replaced", async () => {
@@ -1281,14 +1086,10 @@ describe("GET /v1/races/:id/channels/:environment", () => {
     const sent = stubNetwork({ results: relay.results });
     await sync(env, [race({ StatusId: 11, ScheduleStatus: "FINISHED" })], NOW + 60_000);
 
-    expect(withoutFCM(sent).filter((request) => !request.url.includes("biathlonresults.com"))).toEqual([]);
+    expect(sent.filter((request) => !request.url.includes("biathlonresults.com"))).toEqual([]);
     const response = await get(env, `/v1/races/${RACE_ID}/channels/sandbox`);
     expect(response.status).toBe(410);
-    expect(await response.json()).toEqual({
-      state: relayFinal,
-      dismissalDate: (NOW + 60_000) / 1000 + 30 * 60,
-      timestamp: (NOW + 60_000) / 1000,
-    });
+    expect(await response.json()).toEqual({ state: relayFinal, dismissalDate: (NOW + 60_000) / 1000 + 30 * 60 });
   });
 
   it("answers 404 for a race without a channel and 400 for an unknown environment", async () => {
@@ -1304,7 +1105,7 @@ describe("alerts", () => {
   async function queue(env: Env, tokens: string[], kind = "cancelled") {
     for (const token of tokens) {
       await env.DB.prepare(
-        "INSERT INTO outbox (token, platform, environment, kind, race_id, race_name, start_time, locale, time_zone, created_at) VALUES (?1, 'ios', 'sandbox', ?2, ?3, 'x', ?4, 'fr', 'Europe/Paris', ?5)",
+        "INSERT INTO outbox (token, environment, kind, race_id, race_name, start_time, locale, time_zone, created_at) VALUES (?1, 'sandbox', ?2, ?3, 'x', ?4, 'fr', 'Europe/Paris', ?5)",
       )
         .bind(token, kind, RACE_ID, iso(START), NOW)
         .run();
@@ -1312,6 +1113,27 @@ describe("alerts", () => {
   }
 
   const devicePushes = (sent: Sent[]) => sent.filter((request) => request.url.includes("/3/device/"));
+
+  /** The IBU calendar of an event under way, `RACE_ID` cancelled. */
+  const answerCancelled = () =>
+    answer(({ url }) =>
+      url.includes("/Events")
+        ? Response.json([
+            { EventId: RACE_ID.slice(0, 14), StartDate: day(START - 3 * DAY), EndDate: day(START + 3 * DAY) },
+          ])
+        : Response.json([
+            {
+              RaceId: RACE_ID,
+              catId: "SM",
+              ShortDescription: "Men's 20km Individual",
+              StartTime: iso(START),
+              StatusId: 6,
+            },
+          ]),
+    );
+
+  /** An Android device, as the versions with the Android app registered it: no APNs environment. */
+  const ANDROID_INSTALLATION = "android-installation";
 
   it("sends a run's alerts in lots of 50 Durable Object calls, more than the run's own subrequests", async () => {
     const env = await makeEnv();
@@ -1356,21 +1178,7 @@ describe("alerts", () => {
       .bind("aa".repeat(32))
       .first();
     expect(stored).toEqual({ categories: '["SW","SM"]' });
-    answer(({ url }) =>
-      url.includes("/Events")
-        ? Response.json([
-            { EventId: RACE_ID.slice(0, 14), StartDate: day(START - 3 * DAY), EndDate: day(START + 3 * DAY) },
-          ])
-        : Response.json([
-            {
-              RaceId: RACE_ID,
-              catId: "SM",
-              ShortDescription: "Men's 20km Individual",
-              StartTime: iso(START),
-              StatusId: 6,
-            },
-          ]),
-    );
+    answerCancelled();
 
     await pollRaces(env, NOW);
 
@@ -1378,10 +1186,44 @@ describe("alerts", () => {
     expect(queued.results).toEqual([{ token: "aa".repeat(32), kind: "cancelled" }]);
   });
 
+  it("alerts none of the Android devices that the versions with the Android app registered", async () => {
+    const env = await makeEnv();
+    await env.DB.prepare(
+      "INSERT INTO devices (token, platform, environment, categories, cancellation, rescheduling, locale, time_zone, updated_at) VALUES (?1, 'ios', 'sandbox', '[\"SM\"]', 1, 1, 'fr', 'Europe/Paris', 0), (?2, 'android', NULL, '[\"SM\"]', 1, 1, 'fr', 'Europe/Paris', 0)",
+    )
+      .bind("aa".repeat(32), ANDROID_INSTALLATION)
+      .run();
+    answerCancelled();
+
+    await pollRaces(env, NOW);
+
+    const queued = await env.DB.prepare("SELECT token FROM outbox").all();
+    expect(queued.results).toEqual([{ token: "aa".repeat(32) }]);
+  });
+
+  it("sends none of the alerts that the versions with the Android app queued for Android devices", async () => {
+    const env = await makeEnv();
+    await queue(env, ["aa".repeat(32)]);
+    await env.DB.prepare(
+      "INSERT INTO outbox (token, platform, environment, kind, race_id, race_name, start_time, locale, time_zone, created_at) VALUES (?1, 'android', NULL, 'cancelled', ?2, 'x', ?3, 'fr', 'Europe/Paris', ?4)",
+    )
+      .bind(ANDROID_INSTALLATION, RACE_ID, iso(START), NOW)
+      .run();
+    const sent = stubNetwork();
+
+    await drainOutbox(env, NOW);
+
+    expect(devicePushes(sent).map((request) => request.url)).toEqual([
+      `https://api.sandbox.push.apple.com/3/device/${"aa".repeat(32)}`,
+    ]);
+    // Left to the age limit of the queue, untried.
+    expect((await env.DB.prepare(PERSISTED).all()).results).toEqual([{ token: ANDROID_INSTALLATION, attempts: 0 }]);
+  });
+
   it("converts the categories written comma-separated before they were JSON", async () => {
     const env = await makeEnv();
     const insert = env.DB.prepare(
-      "INSERT INTO devices (token, platform, environment, categories, cancellation, rescheduling, locale, time_zone, updated_at) VALUES (?1, 'ios', 'sandbox', ?2, 1, 1, 'fr', 'Europe/Paris', 0)",
+      "INSERT INTO devices (token, environment, categories, cancellation, rescheduling, locale, time_zone, updated_at) VALUES (?1, 'sandbox', ?2, 1, 1, 'fr', 'Europe/Paris', 0)",
     );
     await env.DB.batch([
       insert.bind("aa".repeat(32), "MX,SM"),

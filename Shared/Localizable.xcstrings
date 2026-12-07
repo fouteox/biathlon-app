@@ -263,54 +263,6 @@
         }
       }
     },
-    "Allow": {
-      "comment": "Android: the button that opens the system's \"Alarms & reminders\" access for the app.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Erlauben"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Allow"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Autoriser"
-          }
-        }
-      }
-    },
-    "Allow alarms and reminders so that reminders arrive on time.": {
-      "comment": "Android: shown in Settings while the reminders are on and the app may not set exact alarms (the system's \"Alarms & reminders\" access).",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Erlaube Wecker und Erinnerungen, damit die Erinnerungen pünktlich kommen."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Allow alarms and reminders so that reminders arrive on time."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Autorisez les alarmes et rappels pour que les rappels arrivent à l'heure."
-          }
-        }
-      }
-    },
     "Analysis": {
       "localizations": {
         "de": {
@@ -323,30 +275,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Analyse"
-          }
-        }
-      }
-    },
-    "Back": {
-      "comment": "Android: the top app bar's button back to the previous screen, read by TalkBack.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zurück"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Back"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retour"
           }
         }
       }
@@ -431,54 +359,6 @@
         }
       }
     },
-    "Check the spelling or try a new search.": {
-      "comment": "Android: under a search that found no athlete, as iOS words it.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Überprüfe die Schreibweise oder versuche es mit einer neuen Suche."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Check the spelling or try a new search."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vérifiez l’orthographe ou lancez une nouvelle recherche."
-          }
-        }
-      }
-    },
-    "Collapsed": {
-      "comment": "Android: a relay team's row whose legs are hidden, read by TalkBack.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eingeklappt"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Collapsed"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réduit"
-          }
-        }
-      }
-    },
     "Course": {
       "comment": "Analysis ranking of the skiing times.",
       "localizations": {
@@ -541,102 +421,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Décédé"
-          }
-        }
-      }
-    },
-    "Live update": {
-      "comment": "Android: the race screen's toggle that follows the race in a Live Update, the notification Android pins while the race runs (the iOS app's Live Activity).",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live-Update"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live update"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mise à jour en direct"
-          }
-        }
-      }
-    },
-    "Live updates": {
-      "comment": "Android: the name of the notification channel of the races followed live, in the system's notification settings.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live-Updates"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live updates"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mises à jour en direct"
-          }
-        }
-      }
-    },
-    "Race alerts": {
-      "comment": "Android: the notification channel of the server's alerts, a race cancelled or rescheduled, in the system's notification settings.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rennhinweise"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Race alerts"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alertes des courses"
-          }
-        }
-      }
-    },
-    "Reminders": {
-      "comment": "Android: the notification channel of the reminders before a race's start, in the system's notification settings.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Erinnerungen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reminders"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rappels"
           }
         }
       }
@@ -708,30 +492,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Étape"
-          }
-        }
-      }
-    },
-    "Expanded": {
-      "comment": "Android: a relay team's row whose legs are shown, read by TalkBack.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ausgeklappt"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Expanded"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Développé"
           }
         }
       }
@@ -1232,30 +992,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aucune course"
-          }
-        }
-      }
-    },
-    "No results for “%@”": {
-      "comment": "Android: a search that found no athlete, with the text searched for, as iOS words it.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keine Ergebnisse für „%@“"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No results for “%@”"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucun résultat pour « %@ »"
           }
         }
       }
@@ -1789,30 +1525,6 @@
         }
       }
     },
-    "Share": {
-      "comment": "Android: the top app bar's button that shares a race's podium, read by TalkBack.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Teilen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Share"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Partager"
-          }
-        }
-      }
-    },
     "Shooting": {
       "comment": "Analysis ranking of the times on the shooting mat.",
       "localizations": {
@@ -2290,30 +2002,6 @@
         }
       }
     },
-    "Unable to start the live update": {
-      "comment": "Android: the title of the message shown when a race can't be followed live.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live-Update kann nicht gestartet werden"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unable to start the live update"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de lancer la mise à jour en direct"
-          }
-        }
-      }
-    },
     "Underway": {
       "comment": "Badge on an event of the calendar whose days include today.",
       "localizations": {
@@ -2327,30 +2015,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "En cours"
-          }
-        }
-      }
-    },
-    "Unpin": {
-      "comment": "Android: the action of a race's Live Update that stops following the race, which Android asks Live Updates of events the user follows to offer.",
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nicht mehr anheften"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unpin"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ne plus épingler"
           }
         }
       }

@@ -12,8 +12,7 @@ concurrency:
 
 jobs:
   # Which jobs the change can affect (scripts/ci-jobs.sh): a pull request that only updates the
-  # server's or the Android app's dependencies leaves out the 25 minutes of the iOS tests. Main
-  # runs every job.
+  # server's dependencies leaves out the 25 minutes of the iOS tests. Main runs every job.
   #
   # The jobs below run unless this one answers "false": if it fails, or answers nothing, they
   # all run. One that is left out is reported as skipped, which the ruleset's required checks
@@ -24,7 +23,6 @@ jobs:
     outputs:
       kit: ${{ steps.jobs.outputs.kit }}
       ios: ${{ steps.jobs.outputs.ios }}
-      android: ${{ steps.jobs.outputs.android }}
       server: ${{ steps.jobs.outputs.server }}
     steps:
       # A pull request is checked out as its merge into main, a commit whose first parent is the
@@ -79,37 +77,6 @@ jobs:
       - run: scripts/server.sh run check
         env:
           SERVER_NPM_HOME: ${{ runner.temp }}/npm
-
-  android:
-    name: App (Android)
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.android != 'false' }}
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      # The Gradle Wrapper's checksum.
-      - uses: gradle/actions/wrapper-validation@v6
-      # Gradle's and Robolectric's downloads, which the container keeps in this directory. Without
-      # them every run asks Maven Central for each dependency, and Maven Central refuses some
-      # (429 Too Many Requests).
-      - uses: actions/cache@v6
-        with:
-          path: ${{ runner.temp }}/gradle
-          key: android-gradle-${{ hashFiles('android/gradle/**', 'android/**/*.gradle.kts', 'android/Dockerfile') }}
-          restore-keys: android-gradle-
-      # In the container of android/Dockerfile, as on any machine with Docker: lint (warnings as
-      # errors), the tests of the models and clients (kit) and the app's Robolectric tests, and
-      # the release bundle, minified as it would ship.
-      - run: scripts/android.sh check :app:bundleRelease
-        env:
-          ANDROID_GRADLE_HOME: ${{ runner.temp }}/gradle
-      # The screens as ScreenshotsTest drew them, to look at what a change does to them.
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: android-screenshots
-          path: android/app/build/outputs/screenshots
-          if-no-files-found: ignore
 
   app-ios:
     name: App (iOS Simulator)
