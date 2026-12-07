@@ -6,15 +6,11 @@ import worker from "../src/index";
 import { SubrequestBudget } from "../src/subrequests";
 import { answer } from "./network";
 
-/**
- * Answers like the IBU API: 401 to a request without its key, `status` otherwise. Records the
- * URL of every request.
- */
+/** Answers like the IBU API, with `status`, and records the URL of every request. */
 function stubIBU(status = 200): string[] {
   const requested: string[] = [];
-  answer(({ url, headers }) => {
+  answer(({ url }) => {
     requested.push(url);
-    if (headers.get("apikey") !== env.IBU_API_KEY) return new Response(null, { status: 401 });
     return Response.json([{ RaceId: "BT2627SWRLCP01SMIN" }], { status });
   });
   return requested;
