@@ -3,7 +3,8 @@
 // Apple Developer team ID (Membership details), used for automatic signing.
 DEVELOPMENT_TEAM = G9BR433264
 
-// 27.0 for `.pickerStyle(.tabs)`, the tabs between a screen's own content and its press.
+// 27.0 for `.pickerStyle(.tabs)`, the tabs between a screen's own content and its press, and
+// `toolbarMinimizationBehavior`, which keeps the navigation bar above them from minimizing.
 IPHONEOS_DEPLOYMENT_TARGET = 27.0
 MARKETING_VERSION = 1.0.0
 // Xcode Cloud replaces it with its own build number.

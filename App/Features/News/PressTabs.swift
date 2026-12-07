@@ -14,7 +14,9 @@ extension View {
     /// the season makes them.
     ///
     /// The screen keeps an inline title: a large one under the bar's scroll edge effect showed
-    /// blurred and flickered (FB21613303).
+    /// blurred and flickered (FB21613303). On iOS 27.1 the navigation bar minimizes as the list
+    /// scrolls, taking the title with it and shrinking the safe area the tabs sit in, as on the
+    /// standings (#63): it stays. iOS 27.2 no longer minimizes it here.
     func pressTabs(_ pane: Binding<ScreenPane>, main: LocalizedStringResource) -> some View {
         safeAreaBar(edge: .top) {
             Picker("Sections", selection: pane) {
@@ -26,5 +28,6 @@ extension View {
             .padding(.horizontal)
             .padding(.bottom, 8)
         }
+        .toolbarMinimizationBehavior(.never, for: .navigationBar)
     }
 }
