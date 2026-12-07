@@ -6,6 +6,10 @@ struct HomeView: View {
     @Environment(HomeFeedStore.self) private var homeFeed
     @Query private var favorites: [Favorite]
     @Environment(SettingsPresentation.self) private var settingsPresentation
+    @Environment(\.ibu) private var ibu
+    @Environment(\.news) private var news
+    /// The latest biathlon articles, below the races: loaded on their own, the races show without them.
+    @State private var headlines = Loader<[Headline]>()
 
     var body: some View {
         LoadableView(state: homeFeed.state, retry: homeFeed.load) { feed in
@@ -61,10 +65,18 @@ struct HomeView: View {
                         latestResultFooter(race, in: feed)
                     }
                 }
+
+                // Its link opens the press page.
+                HeadlinesSection(state: headlines.state, subject: .biathlon, limit: 3)
             }
-            .refreshable { await homeFeed.load() }
+            .refreshable {
+                async let races: Void = homeFeed.load()
+                async let press: Void = loadHeadlines()
+                _ = await (races, press)
+            }
             .overlay {
-                if feed.isEmpty {
+                // Hidden once the press has articles, which it would cover.
+                if feed.isEmpty && headlines.state.value?.isEmpty != false {
                     ContentUnavailableView("No races", systemImage: "calendar")
                 }
             }
@@ -79,9 +91,15 @@ struct HomeView: View {
                 }
             }
         }
+        // Again each time the tab shows: the press moves faster than the races.
+        .task { await loadHeadlines() }
     }
 
     private var favoriteSet: FavoriteSet { FavoriteSet(favorites) }
+
+    private func loadHeadlines() async {
+        await headlines.load { try await NewsSubject.biathlon.headlines(ibu: ibu, news: news) }
+    }
 
     /// The top of the standings, then the favorites ranked below it.
     private func featured(_ results: RaceResults, top count: Int) -> some View {

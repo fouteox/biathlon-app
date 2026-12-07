@@ -230,6 +230,23 @@
         }
       }
     },
+    "All articles": {
+      "comment": "Below the first few headlines of the News section, opens the list of all the articles found.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Artikel"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tous les articles"
+          }
+        }
+      }
+    },
     "All results": {
       "localizations": {
         "de": {
@@ -767,6 +784,23 @@
         }
       }
     },
+    "Headlines from Google News. Each article opens on its outlet's site.": {
+      "comment": "Below a list of press headlines.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schlagzeilen aus Google News. Jeder Artikel öffnet sich auf der Seite seines Mediums."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titres issus de Google Actualités. Chaque article s'ouvre sur le site de son média."
+          }
+        }
+      }
+    },
     "Home": {
       "localizations": {
         "de": {
@@ -1072,6 +1106,23 @@
         }
       }
     },
+    "News": {
+      "comment": "The News tab and its screen, and the section of an athlete's, team's or event's screen that lists the press's articles about them.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Presse"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Presse"
+          }
+        }
+      }
+    },
     "Next race": {
       "localizations": {
         "de": {
@@ -1100,6 +1151,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Prochaine course : %1$@, %2$@."
+          }
+        }
+      }
+    },
+    "No articles": {
+      "comment": "A press search that found no article.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Artikel"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun article"
           }
         }
       }
@@ -1964,6 +2032,23 @@
         }
       }
     },
+    "Team news · %@": {
+      "comment": "On an athlete's screen, below their articles, opens the press of their team. The argument is the nation, with its flag (🇫🇷 France).",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Presse zum Team · %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Presse de l'équipe · %@"
+          }
+        }
+      }
+    },
     "Teams": {
       "localizations": {
         "de": {
@@ -2040,6 +2125,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "La course en direct, sinon la prochaine."
+          }
+        }
+      }
+    },
+    "The news is temporarily unavailable.": {
+      "comment": "When the press search failed for a reason other than the network.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Presse ist vorübergehend nicht verfügbar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La presse est momentanément indisponible."
           }
         }
       }

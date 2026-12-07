@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <generator>NFE/5.0</generator>
+    <title>"Ingrid Solberg" biathlon - Google Actualités</title>
+    <link>https://news.google.com/search?q=%22Ingrid+Solberg%22+biathlon&amp;hl=fr&amp;gl=FR&amp;ceid=FR:fr</link>
+    <language>fr</language>
+    <item>
+      <title>Biathlon : Ingrid Solberg s&#39;impose à domicile - Nordic News</title>
+      <link>https://news.google.com/rss/articles/CBMiFictionalArticleOne?oc=5</link>
+      <guid isPermaLink="false">CBMiFictionalArticleOne</guid>
+      <pubDate>Sat, 05 Dec 2026 11:59:52 GMT</pubDate>
+      <description>&lt;a href="https://news.google.com/rss/articles/CBMiFictionalArticleOne?oc=5" target="_blank"&gt;Not shown by the app&lt;/a&gt;</description>
+      <source url="https://news.example.com">Nordic News</source>
+    </item>
+    <item>
+      <title>Relais - les Bleues devant Ingrid Solberg - L&#39;Hebdo du Ski</title>
+      <link>https://news.google.com/rss/articles/CBMiFictionalArticleTwo?oc=5</link>
+      <guid isPermaLink="false">CBMiFictionalArticleTwo</guid>
+      <pubDate>Fri, 04 Dec 2026 08:02:37 GMT</pubDate>
+      <source url="https://ski.example.com">L'Hebdo du Ski</source>
+    </item>
+    <item>
+      <title>Biathlon : Ingrid Solberg s'impose à domicile - Agence Fictive</title>
+      <link>https://news.google.com/rss/articles/CBMiFictionalArticleThree?oc=5</link>
+      <guid isPermaLink="false">CBMiFictionalArticleThree</guid>
+      <pubDate>Sat, 05 Dec 2026 09:00:00 GMT</pubDate>
+      <source url="https://agence.example.com">Agence Fictive</source>
+    </item>
+    <item>
+      <title><![CDATA[Ingrid Solberg & Hugo Martel, le duo de l'hiver]]></title>
+      <link>https://news.google.com/rss/articles/CBMiFictionalArticleFour?oc=5</link>
+      <guid isPermaLink="false">CBMiFictionalArticleFour</guid>
+      <pubDate>Sun, 06 Dec 2026 12:35:32 +0000</pubDate>
+    </item>
+  </channel>
+</rss>

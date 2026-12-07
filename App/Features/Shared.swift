@@ -12,6 +12,8 @@ enum Route: Hashable {
     case athlete(id: String, name: String)
     /// A nation's athletes in the standings of `category`.
     case nation(code: String, category: RaceCategory)
+    /// Every article the press search finds about the subject.
+    case news(NewsSubject)
 }
 
 extension DeepLink {
@@ -33,6 +35,7 @@ extension View {
             case .analysis(let race): RaceAnalysisView(race: race)
             case .athlete(let id, let name): AthleteView(athleteID: id, name: name)
             case .nation(let code, let category): NationView(nation: code, category: category)
+            case .news(let subject): NewsView(subject: subject)
             }
         }
     }
@@ -130,6 +133,8 @@ struct NationMark: View {
 struct LoadableView<Value, Content: View>: View {
     let state: Loadable<Value>
     let retry: () async -> Void
+    /// What a failure other than the network's says.
+    var unavailable: LocalizedStringKey = "Results are temporarily unavailable."
     @ViewBuilder let content: (Value) -> Content
 
     var body: some View {
@@ -140,7 +145,7 @@ struct LoadableView<Value, Content: View>: View {
             ContentUnavailableView {
                 Label("Unable to load", systemImage: "wifi.exclamationmark")
             } description: {
-                Self.message(for: error)
+                message(for: error)
             } actions: {
                 Button("Try again") { Task { await retry() } }
             }
@@ -152,11 +157,11 @@ struct LoadableView<Value, Content: View>: View {
     /// Network errors already carry a plain system message ("The Internet
     /// connection appears to be offline."); the details of any other error
     /// go to the log, not to the screen.
-    private static func message(for error: any Error) -> Text {
+    private func message(for error: any Error) -> Text {
         if let error = error as? URLError {
             Text(error.localizedDescription)
         } else {
-            Text("Results are temporarily unavailable.")
+            Text(unavailable)
         }
     }
 }

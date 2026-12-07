@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     private let notificationCenter = UNUserNotificationCenter.current()
     let client: IBUClient
     let wikidata: WikidataClient
+    let news: NewsClient
     /// The home feed, shared by the Home screen and the live race accessory.
     let homeFeed: HomeFeedStore
     /// A Debug build launched with `--sample-data`, as the UI tests launch it, runs on the fictional data of
@@ -41,6 +42,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // Siri's intents read the same data as the screens.
         AppDependencyManager.shared.add(dependency: client)
         wikidata = Self.wikidata(sampleData: runsOnSampleData)
+        news = Self.news(sampleData: runsOnSampleData)
         // One for every request to the server: it attests a single key for the install.
         let appAttest = server.map { AppAttest(server: $0) }
         push = PushRegistration(appAttest: appAttest)
@@ -79,6 +81,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             if sampleData { return .sample }
         #endif
         return WikidataClient(userAgent: Bundle.main.wikimediaUserAgent)
+    }
+
+    static func news(sampleData: Bool) -> NewsClient {
+        #if DEBUG
+            if sampleData { return .sample(now: .now) }
+        #endif
+        return NewsClient()
     }
 
     func application(

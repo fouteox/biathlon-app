@@ -67,8 +67,11 @@ struct CalendarView: View {
 struct EventView: View {
     let event: BiathlonEvent
     @Environment(\.ibu) private var ibu
+    @Environment(\.news) private var news
     @Environment(\.calendar) private var calendar
     @State private var loader = Loader<[Competition]>()
+    /// Loaded on its own: the schedule shows without waiting for it, and without it.
+    @State private var headlines = Loader<[Headline]>()
 
     var body: some View {
         LoadableView(state: loader.state, retry: load) { races in
@@ -83,20 +86,34 @@ struct EventView: View {
                         Text(day.start, format: .dateTime.weekday(.wide).day().month(.wide).year())
                     }
                 }
+                HeadlinesSection(state: headlines.state, subject: .event(event))
             }
-            .refreshable { await load() }
+            .refreshable {
+                async let schedule: Void = load()
+                async let press: Void = loadHeadlines()
+                _ = await (schedule, press)
+            }
             .overlay {
-                if races.isEmpty {
+                // Hidden once the press has articles, which it would cover.
+                if races.isEmpty && headlines.state.value?.isEmpty != false {
                     ContentUnavailableView("Schedule not published", systemImage: "calendar.badge.exclamationmark")
                 }
             }
         }
         .navigationTitle(Nation.titled(event.shortDescription, nation: event.nation))
-        .task { await load() }
+        .task {
+            async let schedule: Void = load()
+            async let press: Void = loadHeadlines()
+            _ = await (schedule, press)
+        }
     }
 
     private func load() async {
         await loader.load { try await ibu.competitions(eventID: event.id) }
+    }
+
+    private func loadHeadlines() async {
+        await headlines.load { try await NewsSubject.event(event).headlines(ibu: ibu, news: news) }
     }
 }
 

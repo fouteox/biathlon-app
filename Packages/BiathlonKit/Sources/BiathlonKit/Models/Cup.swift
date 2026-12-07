@@ -52,6 +52,8 @@ public struct CupRow: Decodable, Identifiable, Hashable, Sendable {
     public let athleteID: String?
     public let name: String
     public let shortName: String?
+    /// An athlete's names, which the press is searched with; `nil` for a nation.
+    public let athleteName: AthleteName?
     public let nation: String?
     public let score: String?
     /// Change since the last race: negative = places gained.
@@ -63,6 +65,8 @@ public struct CupRow: Decodable, Identifiable, Hashable, Sendable {
         case athleteID = "IBUId"
         case name = "Name"
         case shortName = "ShortName"
+        case familyName = "FamilyName"
+        case givenName = "GivenName"
         case nation = "Nat"
         case score = "Score"
         case rankChange = "RnkDiff"
@@ -79,6 +83,9 @@ public struct CupRow: Decodable, Identifiable, Hashable, Sendable {
         rank = try c.decodeLooseString(forKey: .rank)
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
         shortName = try c.decodeIfPresent(String.self, forKey: .shortName)
+        athleteName = AthleteName(
+            given: try c.decodeIfPresent(String.self, forKey: .givenName),
+            family: try c.decodeIfPresent(String.self, forKey: .familyName))
         let nation = try c.decodeIfPresent(String.self, forKey: .nation)
         self.nation = nation
         // A nation's row carries its code as `IBUId`.
