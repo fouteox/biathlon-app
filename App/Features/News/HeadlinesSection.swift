@@ -1,36 +1,27 @@
 import BiathlonKit
 import SwiftUI
 
-/// The latest articles about biathlon, an athlete, a team or an event, on their screen: the first
-/// few, then a link to all of them. Hidden while they load, and when there are none or they fail,
-/// unless it also links to the athlete's team.
+/// The latest articles about biathlon, below the home screen's races: the first few, then a link
+/// to all of them. Hidden while they load, and when there are none or they fail. The other screens
+/// keep their press in a tab of its own (`pressTabs`).
 struct HeadlinesSection: View {
     let state: Loadable<[Headline]>
     let subject: NewsSubject
     /// The most it shows before the link to all of them.
     var limit = 5
-    /// On an athlete's screen, the press of their team, below their own.
-    var team: NewsSubject?
 
     var body: some View {
         let headlines = state.value ?? []
-        if !headlines.isEmpty || (team != nil && !state.isLoading) {
+        if !headlines.isEmpty {
             Section {
                 ForEach(headlines.prefix(limit)) { HeadlineRow(headline: $0) }
                 if headlines.count > limit {
                     NavigationLink("All articles", value: Route.news(subject))
                 }
-                if let team {
-                    NavigationLink(value: Route.news(team)) {
-                        Text("Team news · \(team.title)")
-                    }
-                }
             } header: {
                 Text("News")
             } footer: {
-                if !headlines.isEmpty {
-                    Text("Headlines from Google News. Each article opens on its outlet's site.")
-                }
+                Text("Headlines from Google News. Each article opens on its outlet's site.")
             }
         }
     }
@@ -59,11 +50,5 @@ struct HeadlineRow: View {
         guard let date = headline.date else { return source }
         let age = Text(date, format: .relative(presentation: .named))
         return headline.source.isEmpty ? age : Text("\(source) · \(age)")
-    }
-}
-
-extension Loadable {
-    var isLoading: Bool {
-        if case .loading = self { true } else { false }
     }
 }

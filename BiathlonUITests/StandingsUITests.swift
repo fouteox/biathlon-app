@@ -9,19 +9,19 @@ final class StandingsUITests: XCTestCase {
         app.openTab("Calendar")
         let calendarTitle = app.navigationBars.staticTexts["Calendar"]
         XCTAssertTrue(calendarTitle.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        let calendarTitleHeight = calendarTitle.frame.height
+        let calendarTitleHeight = calendarTitle.roundedFrame.height
 
         app.openTab("Standings")
         let list = app.collectionViews.firstMatch
         XCTAssertTrue(list.cells.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
         let title = app.navigationBars.staticTexts["Standings"]
-        let atRest = title.frame
+        let atRest = title.roundedFrame
         XCTAssertEqual(atRest.height, calendarTitleHeight, "Same size as the Calendar title")
 
         list.swipeUp()
         list.swipeDown()
         list.swipeDown()
-        XCTAssertEqual(title.frame, atRest, "Back at the top")
+        XCTAssertEqual(title.roundedFrame, atRest, "Back at the top")
     }
 
     /// Each choice is a pop-up button in the toolbar, which shows the standings shown.

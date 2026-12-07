@@ -11,9 +11,38 @@ struct NewsView: View {
     @State private var loader = Loader<[Headline]>()
 
     var body: some View {
-        LoadableView(state: loader.state, retry: load, unavailable: "The news is temporarily unavailable.") {
-            headlines in
+        PressList(state: loader.state, retry: load)
+            .refreshable { await load() }
+            .navigationTitle(subject.title)
+            .pressSubtitle(subject != .biathlon)
+            .navigationBarTitleDisplayMode(.inline)
+            .task { await load() }
+    }
+
+    private func load() async {
+        await loader.load { try await subject.headlines(ibu: ibu, news: news) }
+    }
+}
+
+/// Articles of the press, newest first, each opening on its outlet's site: the press page, and the
+/// News tab of an athlete's, a team's or an event's screen.
+struct PressList: View {
+    let state: Loadable<[Headline]>
+    let retry: () async -> Void
+    /// On an athlete's screen, the press of their team, above their own: below it, the link would
+    /// come after every article.
+    var team: NewsSubject?
+
+    var body: some View {
+        LoadableView(state: state, retry: retry, unavailable: "The news is temporarily unavailable.") { headlines in
             List {
+                if let team {
+                    Section {
+                        NavigationLink(value: Route.news(team)) {
+                            Text("Team news · \(team.title)")
+                        }
+                    }
+                }
                 Section {
                     ForEach(headlines) { HeadlineRow(headline: $0) }
                 } footer: {
@@ -22,21 +51,12 @@ struct NewsView: View {
                     }
                 }
             }
-            .refreshable { await load() }
             .overlay {
                 if headlines.isEmpty {
                     ContentUnavailableView("No articles", systemImage: "newspaper")
                 }
             }
         }
-        .navigationTitle(subject.title)
-        .pressSubtitle(subject != .biathlon)
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
-    }
-
-    private func load() async {
-        await loader.load { try await subject.headlines(ibu: ibu, news: news) }
     }
 }
 

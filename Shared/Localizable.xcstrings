@@ -279,6 +279,23 @@
         }
       }
     },
+    "Athletes": {
+      "comment": "On a nation's screen, the tab of its athletes in the standings, beside the tab of its press.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Athleten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Athlètes"
+          }
+        }
+      }
+    },
     "Biathletes": {
       "localizations": {
         "de": {
@@ -1413,6 +1430,23 @@
         }
       }
     },
+    "Schedule": {
+      "comment": "On an event's screen, the tab of its races by day, beside the tab of its press.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeitplan"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Programme"
+          }
+        }
+      }
+    },
     "Schedule not published": {
       "localizations": {
         "de": {
@@ -1505,6 +1539,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Saison %1$@ : le classement %2$@ apparaîtra après la première course."
+          }
+        }
+      }
+    },
+    "Sections": {
+      "comment": "Read by VoiceOver: the tabs of an athlete's, a team's or an event's screen, between its own content and its press.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereiche"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sections"
           }
         }
       }
@@ -1745,7 +1796,7 @@
       }
     },
     "Team news · %@": {
-      "comment": "On an athlete's screen, below their articles, opens the press of their team. The argument is the nation, with its flag (🇫🇷 France).",
+      "comment": "In the News tab of an athlete's screen, above their articles, opens the press of their team. The argument is the nation, with its flag (🇫🇷 France).",
       "localizations": {
         "de": {
           "stringUnit": {

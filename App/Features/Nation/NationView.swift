@@ -11,6 +11,8 @@ struct NationView: View {
     @State private var loader = Loader<SeasonStandings>()
     /// Loaded after the standings: the press is searched with the athletes they rank.
     @State private var headlines = Loader<[Headline]>()
+    /// The athletes first, what the screen is for; the press in a tab of its own.
+    @State private var pane = ScreenPane.main
 
     init(nation: String, category: RaceCategory) {
         self.nation = nation
@@ -19,21 +21,13 @@ struct NationView: View {
 
     var body: some View {
         LoadableView(state: loader.state, retry: load) { loaded in
-            let athletes = loaded.standings.athletes(of: nation)
-            List {
-                Section {
-                    if athletes.isEmpty {
-                        ContentUnavailableView("No athletes in the standings", systemImage: "person.3")
-                    } else {
-                        ForEach(athletes) { StandingRow(row: $0, category: category) }
-                    }
-                } header: {
-                    Text("\(category.title) · \(Text(StandingsDiscipline.total.label))")
-                } footer: {
-                    Text("The athletes who scored World Cup points in \(loaded.season.displayName).")
+            Group {
+                switch pane {
+                case .main: athletes(in: loaded)
+                case .news: PressList(state: headlines.state, retry: loadHeadlines)
                 }
-                HeadlinesSection(state: headlines.state, subject: .team(nation: nation, category: category))
             }
+            .pressTabs($pane, main: "Athletes")
             .refreshable {
                 await load()
                 await loadHeadlines()
@@ -61,6 +55,24 @@ struct NationView: View {
         .task(id: category) {
             await load()
             await loadHeadlines()
+        }
+    }
+
+    /// The nation's athletes in the category's overall standings.
+    private func athletes(in loaded: SeasonStandings) -> some View {
+        let athletes = loaded.standings.athletes(of: nation)
+        return List {
+            Section {
+                if athletes.isEmpty {
+                    ContentUnavailableView("No athletes in the standings", systemImage: "person.3")
+                } else {
+                    ForEach(athletes) { StandingRow(row: $0, category: category) }
+                }
+            } header: {
+                Text("\(category.title) · \(Text(StandingsDiscipline.total.label))")
+            } footer: {
+                Text("The athletes who scored World Cup points in \(loaded.season.displayName).")
+            }
         }
     }
 

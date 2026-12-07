@@ -22,9 +22,37 @@ extension XCUIApplication {
         tab.tap()
     }
 
+    /// The season picker in the toolbar, which reads the season shown, such as "2026-27".
+    @MainActor var seasonPicker: XCUIElement {
+        navigationBars.buttons.matching(NSPredicate(format: "label MATCHES %@", ".*20[0-9]{2}-[0-9]{2}")).firstMatch
+    }
+
+    /// Picks the season before the one shown, which is over whatever today's date: all its races
+    /// are in. Returns the season picked, such as "2025-26".
+    @discardableResult
+    @MainActor func pickPreviousSeason() -> String {
+        let picker = seasonPicker
+        let start = Int(picker.label.suffix(7).prefix(4)) ?? 0
+        let previous = "\(start - 1)-\(String(start).suffix(2))"
+        picker.tap()
+        buttons.matching(NSPredicate(format: "label == %@", previous)).firstMatch.tap()
+        return previous
+    }
+
     /// A pop-up button of the toolbar, found by its identifier once it shows `value`.
     @MainActor func toolbarPicker(_ identifier: String, shows value: String) -> XCUIElement {
         navigationBars.buttons.matching(identifier: identifier)
             .matching(NSPredicate(format: "label CONTAINS %@", value)).firstMatch
+    }
+}
+
+extension XCUIElement {
+    /// The frame to a hundredth of a point: read again after a scroll, a frame that hasn't moved can
+    /// differ by a rounding error (40.66666666666664 for 40.66666666666667).
+    var roundedFrame: CGRect {
+        let frame = frame
+        func rounded(_ value: CGFloat) -> CGFloat { (value * 100).rounded() / 100 }
+        return CGRect(
+            x: rounded(frame.minX), y: rounded(frame.minY), width: rounded(frame.width), height: rounded(frame.height))
     }
 }

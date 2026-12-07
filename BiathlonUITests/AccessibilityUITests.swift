@@ -47,7 +47,7 @@ final class AccessibilityUITests: XCTestCase {
         // rank in them: the first row of the season's section.
         XCTAssertTrue(Self.overallStanding(in: app).waitForExistence(timeout: Self.timeout))
         // The season the toolbar picks heads that section.
-        let season = Self.seasonPicker(in: app)
+        let season = app.seasonPicker
         XCTAssertTrue(season.exists)
         let heading = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", String(season.label.suffix(7))))
         XCTAssertTrue(heading.firstMatch.exists)
@@ -84,10 +84,7 @@ final class AccessibilityUITests: XCTestCase {
         try app.performAccessibilityAudit(for: Self.auditTypes)
 
         // The last season is over: its events all have their schedule, whatever today's date.
-        let season = Self.seasonPicker(in: app)
-        let current = String(season.label.suffix(7))
-        season.tap()
-        app.buttons.matching(NSPredicate(format: "label == %@", Self.season(before: current))).firstMatch.tap()
+        app.pickPreviousSeason()
         XCTAssertTrue(firstRow(in: app).waitForExistence(timeout: Self.timeout))
         firstRow(in: app).tap()
         try assertRowsReadAsOneElement(in: app)
@@ -178,16 +175,5 @@ final class AccessibilityUITests: XCTestCase {
         snapshot.children.flatMap { child in
             child.elementType == .other && child.label.isEmpty ? readElements(of: child) : [child]
         }
-    }
-
-    /// The season picker in the toolbar, which reads the season shown, such as "2026-27".
-    @MainActor private static func seasonPicker(in app: XCUIApplication) -> XCUIElement {
-        app.navigationBars.buttons.matching(NSPredicate(format: "label MATCHES %@", ".*20[0-9]{2}-[0-9]{2}")).firstMatch
-    }
-
-    /// "2025-26" for "2026-27".
-    private static func season(before season: String) -> String {
-        let start = Int(season.prefix(4)) ?? 0
-        return "\(start - 1)-\(String(start).suffix(2))"
     }
 }
