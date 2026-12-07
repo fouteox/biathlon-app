@@ -1,6 +1,6 @@
+import { ENVIRONMENTS, type APNsEnvironment } from "./apns";
 import { parseIBUDate, raceStatus, type IBUCompetition, type RaceSnapshot, type RaceStatus } from "./ibu";
 import type { ProviderTokens, ProviderTokenSet } from "./providerTokens";
-import { PUSH_SERVICES, type PushService } from "./pushSender";
 
 /**
  * One Live Activity per race, updated through an APNs broadcast channel: one request
@@ -8,9 +8,7 @@ import { PUSH_SERVICES, type PushService } from "./pushSender";
  * 10069). Each race's Durable Object (`RaceActivity`, raceActivity.ts) opens a channel
  * per APNs environment while the race is upcoming, publishes each change of its state,
  * then ends the activity and deletes the channel at APNs a while after the race is over
- * (channels are limited to 10,000). Android has no such channel: the race's FCM topic stands for
- * one (`raceTopic`, fcm.ts), opened shortly before the start since it starts the app's Live
- * Update, Android's Live Activity, on the devices subscribed to it.
+ * (channels are limited to 10,000).
  */
 
 /** `Results?RaceId=`: the race and its rows. */
@@ -69,12 +67,6 @@ export function relevanceScore(state: LiveState): number {
 }
 
 const RELEVANCE_SCORES: Record<RaceStatus, number> = { live: 1, scheduled: 0.5, finished: 0, cancelled: 0 };
-/**
- * How long before its race an activity starts: the server starts those of the races followed
- * (liveStarts.ts), and the race's FCM topic opens, shortly before, as Apple and Android ask of
- * an event about to start (`RaceLiveState.activityLead` in the app).
- */
-export const ACTIVITY_LEAD_MS = 30 * 60_000;
 /** Seconds between the UNIX epoch and the reference date of Foundation's `Date`. */
 const REFERENCE_DATE_S = 978_307_200;
 /**
@@ -178,43 +170,40 @@ export async function syncLiveActivities(
 
 /**
  * The run's provider tokens, for the objects. One that can't be loaded, like a broken APNs key,
- * is left out: its service's requests then fail in each object, without holding up the others'.
+ * is left out: its environment's requests then fail in each object, without holding up the other's.
  */
 export async function givenTokens(tokens: ProviderTokens): Promise<ProviderTokenSet> {
   const given: ProviderTokenSet = {};
-  for (const service of PUSH_SERVICES) {
+  for (const environment of ENVIRONMENTS) {
     try {
-      given[service] = await tokens.token(service);
+      given[environment] = await tokens.token(environment);
     } catch (error) {
-      console.error("Provider token unavailable", service, String(error));
+      console.error("APNs provider token unavailable", environment, String(error));
     }
   }
   return given;
 }
 
 /**
- * The channel the app subscribes a race's Live Activity to, for its APNs environment, or the
- * race's FCM topic for its Live Update, with the state last published on it: the channel stores
- * no messages, so a new activity starts from it. Once the end is sent, which a new subscriber would miss,
- * only the final state, its dismissal date and when the race ended, for the app to end the activities that
- * missed it and to tell the end apart from the states before it, which FCM can deliver later. None while
+ * The channel the app subscribes a race's Live Activity to, for its APNs environment,
+ * with the state last published on it: the channel stores no messages, so a new
+ * activity starts from it. Once the end is sent, which a new subscriber would miss,
+ * only the final state and its dismissal date, for the app to end the activities that missed it. None while
  * a dropped channel waits for its replacement.
  */
 export async function channelFor(
   db: D1Database,
   raceId: string,
-  service: PushService,
+  environment: APNsEnvironment,
 ): Promise<
-  | { channelId: string; state: LiveState; timestamp: number }
-  | { ended: LiveState; dismissalDate: number; timestamp: number }
-  | undefined
+  { channelId: string; state: LiveState; timestamp: number } | { ended: LiveState; dismissalDate: number } | undefined
 > {
   const row = await db
     .prepare(
       `SELECT channel_id AS channelId, state, published_at AS publishedAt, ended_at AS endedAt, deleted_at AS deletedAt
        FROM live_channels WHERE race_id = ?1 AND environment = ?2`,
     )
-    .bind(raceId, service)
+    .bind(raceId, environment)
     .first<{
       channelId: string;
       state: string;
@@ -224,9 +213,7 @@ export async function channelFor(
     }>();
   if (!row) return undefined;
   const state = JSON.parse(row.state) as LiveState;
-  if (row.endedAt !== null) {
-    return { ended: state, dismissalDate: dismissalDate(row.endedAt), timestamp: broadcastTimestamp(row.endedAt) };
-  }
+  if (row.endedAt !== null) return { ended: state, dismissalDate: dismissalDate(row.endedAt) };
   return row.deletedAt === null
     ? { channelId: row.channelId, state, timestamp: broadcastTimestamp(row.publishedAt) }
     : undefined;

@@ -11,7 +11,7 @@
 # every job. No path at all runs every job too.
 set -euo pipefail
 
-jobs=(kit ios android server)
+jobs=(kit ios server)
 
 # Succeeds when the job reads the path.
 reads() {
@@ -21,8 +21,7 @@ reads() {
   # workflows that are not the CI's.
   case "$path" in
     docs/* | README.md | scripts/cloud-setup.sh | \
-      .github/dependabot.yml | .github/rulesets/* | \
-      .github/workflows/codex-gate.yml | .github/workflows/release-android.yml)
+      .github/dependabot.yml | .github/rulesets/* | .github/workflows/codex-gate.yml)
       return 1
       ;;
   esac
@@ -33,33 +32,18 @@ reads() {
     kit)
       case "$path" in
         App/* | Shared/* | Widgets/* | BiathlonTests/* | BiathlonUITests/* | \
-          Biathlon.xcodeproj/* | Configs/* | android/* | server/* | \
-          scripts/android.sh | scripts/server.sh | \
+          Biathlon.xcodeproj/* | Configs/* | server/* | scripts/server.sh | \
           .github/actions/server-setup/* | .github/workflows/deploy-server.yml)
           return 1
           ;;
       esac
       ;;
     # The Xcode project's folders are App, Shared, Widgets, the two test bundles, Configs and
-    # Packages/BiathlonKit (Biathlon.xcodeproj/project.xcproj): nothing of Android's or the
-    # server's, and none of the scripts, which run containers.
+    # Packages/BiathlonKit (Biathlon.xcodeproj/project.xcproj): nothing of the server's, and none
+    # of the scripts, which run containers.
     ios)
       case "$path" in
-        android/* | server/* | \
-          scripts/android.sh | scripts/server.sh | scripts/swift.sh | \
-          .github/actions/server-setup/* | .github/workflows/deploy-server.yml)
-          return 1
-          ;;
-      esac
-      ;;
-    # Outside android/, Gradle reads Configs/, the String Catalog in Shared/ and BiathlonKit's
-    # fixtures (android/app/build.gradle.kts, android/kit/build.gradle.kts): the rest of
-    # Packages/BiathlonKit/Tests runs it too, its sources do not.
-    android)
-      case "$path" in
-        App/* | Widgets/* | BiathlonTests/* | BiathlonUITests/* | Biathlon.xcodeproj/* | \
-          Packages/BiathlonKit/Sources/* | server/* | \
-          scripts/server.sh | scripts/swift.sh | \
+        server/* | scripts/server.sh | scripts/swift.sh | \
           .github/actions/server-setup/* | .github/workflows/deploy-server.yml)
           return 1
           ;;
@@ -71,8 +55,7 @@ reads() {
     server)
       case "$path" in
         App/* | Widgets/* | BiathlonTests/* | BiathlonUITests/* | Configs/* | \
-          Packages/BiathlonKit/Sources/* | android/* | \
-          scripts/android.sh | scripts/swift.sh)
+          Packages/BiathlonKit/Sources/* | scripts/swift.sh)
           return 1
           ;;
       esac
