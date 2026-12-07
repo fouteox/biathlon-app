@@ -50,19 +50,20 @@ final class NewsUITests: XCTestCase {
         try app.performAccessibilityAudit(for: Self.auditTypes)
     }
 
-    /// An event's schedule ends with its press.
-    @MainActor func testEventEndsWithItsPress() {
+    /// An event's schedule ends with its press, about its place.
+    @MainActor func testEventEndsWithItsPress() throws {
         let app = XCUIApplication.launchInEnglish()
         let event = app.cells.containing(.button, identifier: nil).firstMatch
         XCTAssertTrue(event.waitForExistence(timeout: Self.timeout))
-        // The flag, then the place.
-        let place = event.staticTexts.element(boundBy: 1).label
         event.tap()
-        let headline = Self.headline("The World Cup comes to \(place)", in: app)
+        let headline = Self.headline("The World Cup comes to ", in: app)
         let list = app.collectionViews.firstMatch
         XCTAssertTrue(list.waitForExistence(timeout: Self.timeout))
         for _ in 0..<3 where !headline.exists { list.swipeUp() }
         XCTAssertTrue(headline.waitForExistence(timeout: Self.timeout))
+        // The screen's title: the flag, then the place.
+        let place = try XCTUnwrap(app.navigationBars.firstMatch.identifier.split(separator: " ", maxSplits: 1).last)
+        XCTAssertTrue(headline.label.hasPrefix("The World Cup comes to \(place),"), headline.label)
     }
 
     /// A headline's link, by the start of its title.
