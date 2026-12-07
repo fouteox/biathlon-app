@@ -4,8 +4,8 @@ import Foundation
 public struct AthleteBio: Decodable, Identifiable, Hashable, Sendable {
     public let id: String
     public let fullName: String
-    /// In capitals (`SIMON`), as the IBU writes it.
-    public let familyName: String?
+    /// The names the press is searched with, `nil` when the IBU doesn't give both.
+    public let name: AthleteName?
     public let nation: String?
     /// Date without a time, returned at midnight UTC: display it in UTC
     /// (`Date.FormatStyle` with `timeZone = .gmt`) so the day doesn't shift.
@@ -32,11 +32,12 @@ public struct AthleteBio: Decodable, Identifiable, Hashable, Sendable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        familyName = try c.decodeIfPresent(String.self, forKey: .familyName)
+        let familyName = try c.decodeIfPresent(String.self, forKey: .familyName)
         let givenName = try c.decodeIfPresent(String.self, forKey: .givenName)
         fullName =
             try c.decodeIfPresent(String.self, forKey: .fullName)
             ?? [givenName, familyName].compactMap(\.self).joined(separator: " ")
+        name = AthleteName(given: givenName, family: familyName)
         nation = try c.decodeIfPresent(String.self, forKey: .nation)
         birthdate = try? c.decodeIfPresent(Date.self, forKey: .birthdate)
         photoURL = (try? c.decodeIfPresent(String.self, forKey: .photoURL)).flatMap { URL(string: $0) }
@@ -112,4 +113,12 @@ public struct AthleteResult: Decodable, Identifiable, Hashable, Sendable {
     }
 
     private static let worldCupLevels: Set = ["WC", "WCH", "OWG"]
+}
+
+extension AthleteName {
+    /// Both names, or `nil` when either is missing or empty.
+    init?(given: String?, family: String?) {
+        guard let given, let family, !given.isEmpty, !family.isEmpty else { return nil }
+        self.init(given: given, family: family)
+    }
 }

@@ -38,7 +38,7 @@ extension EnvironmentValues {
     @Entry var server: ServerClient? = nil
     /// Finds the athletes' Wikipedia articles.
     @Entry var wikidata = WikidataClient(userAgent: Bundle.main.wikimediaUserAgent)
-    /// Reads the outlets' headlines.
+    /// Searches the press.
     @Entry var news = NewsClient()
 }
 

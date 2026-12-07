@@ -226,8 +226,8 @@
 
             var bio: [String: Any] {
                 [
-                    "IBUId": id, "FullName": "\(givenName) \(familyName)", "FamilyName": familyName, "NAT": nation,
-                    "Functions": "Athlete",
+                    "IBUId": id, "FullName": "\(givenName) \(familyName)", "FamilyName": familyName,
+                    "GivenName": givenName, "NAT": nation, "Functions": "Athlete",
                     "Birthdate": "2000-01-15T00:00:00", "GenderId": category == .men ? "M" : "W",
                 ]
             }
@@ -237,6 +237,9 @@
         private static let nations = [
             ("NOR", "Norway"), ("FRA", "France"), ("GER", "Germany"), ("SWE", "Sweden"), ("ITA", "Italy"),
         ]
+
+        /// Every event's place, in the calendar's order.
+        static var places: [String] { calendar.map(\.place) }
 
         /// Every athlete's given and family names, men first.
         static var athleteNames: [(given: String, family: String)] {

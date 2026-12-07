@@ -156,17 +156,32 @@
             #expect(article.host() == "\(language.prefix(2)).wikipedia.org")
         }
 
-        /// Every fictional athlete is in a headline, in the app's languages, without the network.
+        /// Every fictional athlete, team and event is in the news, in the app's languages, without
+        /// the network; the press of biathlon names them all.
         @Test(arguments: ["en-GB", "fr-FR", "de-DE"])
-        func athletesAreInTheNews(language: String) async throws {
+        func athletesTeamsAndEventsAreInTheNews(language: String) async throws {
             let now = date("2026-12-03T12:00:00Z")
-            let headlines = try await NewsClient.sample(now: now).headlines(preferring: [language])
-            let standings = try await IBUClient.sample(now: now).worldCupStandings(
-                category: .women, discipline: .total, now: now)
-            for row in standings.standings.rows {
-                let familyName = try #require(row.familyName)
-                #expect(headlines.contains { $0.mentions(familyName: familyName) && $0.date != nil })
+            let news = NewsClient.sample(now: now)
+            let edition = NewsEdition(preferring: [language])
+            let rows = try await IBUClient.sample(now: now).worldCupStandings(
+                category: .women, discipline: .total, now: now
+            ).standings.rows
+            let all = try await news.headlines(about: .biathlon, in: edition)
+            for row in rows {
+                let name = try #require(row.athleteName)
+                let headlines = try await news.headlines(about: .athlete(name), in: edition)
+                #expect(headlines.count == 1)
+                #expect(headlines.allSatisfy { $0.date != nil && $0.source == "Sample News" })
+                #expect(all.contains(headlines[0]))
             }
+            let team = try await news.headlines(
+                about: .team(nation: "FRA", athletes: rows.filter { $0.nation == "FRA" }.compactMap(\.athleteName)),
+                in: edition)
+            #expect(team.count == 2)
+            let event = try #require(try await IBUClient.sample(now: now).events(season: .containing(now)).first)
+            let eventHeadlines = try await news.headlines(
+                about: .event(place: event.shortDescription, start: event.startDate, end: event.endDate), in: edition)
+            #expect(eventHeadlines.map(\.title) == ["The World Cup comes to \(event.shortDescription)"])
         }
     }
 #endif

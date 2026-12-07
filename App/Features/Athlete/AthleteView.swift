@@ -7,9 +7,12 @@ struct AthleteView: View {
 
     @Environment(\.ibu) private var ibu
     @Environment(\.wikidata) private var wikidata
+    @Environment(\.news) private var news
     @State private var bio = Loader<AthleteBio>()
     /// Loaded on its own, like the history: the profile goes without the link until it comes, or if it fails.
     @State private var wikipedia = Loader<WikipediaArticles>()
+    /// Loaded once the profile gives the athlete's names, which the press is searched with.
+    @State private var headlines = Loader<[Headline]>()
     /// Loaded on its own: the profile shows without waiting for it, and without it.
     @State private var history = Loader<AthleteHistory>()
     /// The season picked in the toolbar; until then, the one the history opens on.
@@ -69,6 +72,11 @@ struct AthleteView: View {
                         Link("Wikipedia", destination: article)
                     }
                 }
+                if let newsName = bio.name {
+                    HeadlinesSection(
+                        state: headlines.state, subject: .athlete(newsName, title: name),
+                        team: bio.nation.map { .team(nation: $0, category: bio.gender?.category ?? .men) })
+                }
                 if let history = history.state.value, let season {
                     Section {
                         if case .loaded(let row) = standing.state {
@@ -97,7 +105,9 @@ struct AthleteView: View {
             }
             .refreshable {
                 refreshes += 1
-                await load()
+                async let profile: Void = load()
+                async let press: Void = loadHeadlines()
+                _ = await (profile, press)
             }
         }
         .navigationTitle(name)
@@ -117,6 +127,7 @@ struct AthleteView: View {
             }
         }
         .task { await load() }
+        .task(id: bio.state.value?.name) { await loadHeadlines() }
         // Only a new season shows the standing as loading.
         .onChange(of: standingQuery) { standing.reset() }
         .task(id: StandingLoad(query: standingQuery, refresh: refreshes)) { await loadStanding() }
@@ -157,6 +168,13 @@ struct AthleteView: View {
         }
         async let wikipediaLoad = wikipedia.load { try await wikidata.wikipediaArticles(ofAthlete: athleteID) }
         _ = await (bioLoad, historyLoad, wikipediaLoad)
+    }
+
+    private func loadHeadlines() async {
+        guard let newsName = bio.state.value?.name else { return }
+        await headlines.load {
+            try await NewsSubject.athlete(newsName, title: name).headlines(ibu: ibu, news: news)
+        }
     }
 
     private func loadStanding() async {

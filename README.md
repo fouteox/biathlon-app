@@ -78,3 +78,5 @@ La branche `main` est protégée par le ruleset `.github/rulesets/main.json` (à
 ## Données
 
 Données issues de l'IBU Datacenter (biathlonresults.com). L'API n'est pas documentée officiellement ; voir `docs/etape1-faisabilite.md`.
+
+Presse : chaque appareil interroge la recherche de Google News (`news.google.com/rss/search`, sans clé) dans l'édition de la langue du lecteur, le français ou l'allemand, sinon l'anglais (`NewsClient`, dans BiathlonKit). L'accueil montre les derniers titres sur le biathlon et mène à la page Presse ; l'écran d'un athlète cherche son nom, celui d'une équipe le pays et ses athlètes classés, celui d'une étape le lieu autour de ses dates. L'app n'affiche que le titre, le média et la date, et ouvre l'article par le lien de Google News, qui mène au site du média. Un navigateur qui n'a jamais répondu au bandeau de cookies de Google l'affiche une fois avant le premier article.

@@ -9,7 +9,7 @@ struct NationView: View {
     @Environment(\.ibu) private var ibu
     @Environment(\.news) private var news
     @State private var loader = Loader<SeasonStandings>()
-    /// Loaded on its own: without them, the screen has no news section.
+    /// Loaded after the standings: the press is searched with the athletes they rank.
     @State private var headlines = Loader<[Headline]>()
 
     init(nation: String, category: RaceCategory) {
@@ -32,18 +32,11 @@ struct NationView: View {
                 } footer: {
                     Text("The athletes who scored World Cup points in \(loaded.season.displayName).")
                 }
-                if let headlines = headlines.state.value {
-                    let familyNames = athletes.compactMap(\.familyName)
-                    HeadlinesSection(
-                        headlines: headlines.filter { headline in
-                            familyNames.contains { headline.mentions(familyName: $0) }
-                        })
-                }
+                HeadlinesSection(state: headlines.state, subject: .team(nation: nation, category: category))
             }
             .refreshable {
-                async let standings: Void = load()
-                async let news: Void = loadHeadlines()
-                _ = await (standings, news)
+                await load()
+                await loadHeadlines()
             }
         }
         .navigationTitle(Nation.namedTitle(nation))
@@ -61,16 +54,25 @@ struct NationView: View {
             }
         }
         // As on the standings, only a new category shows the loading state.
-        .onChange(of: category) { loader.reset() }
-        .task(id: category) { await load() }
-        .task { await loadHeadlines() }
+        .onChange(of: category) {
+            loader.reset()
+            headlines.reset()
+        }
+        .task(id: category) {
+            await load()
+            await loadHeadlines()
+        }
     }
 
     private func load() async {
         await loader.load { try await ibu.worldCupStandings(category: category, discipline: .total, now: .now) }
     }
 
+    /// The team's press, once the standings name its athletes.
     private func loadHeadlines() async {
-        await headlines.load { try await news.headlines(preferring: Locale.preferredLanguages) }
+        guard let standings = loader.state.value else { return }
+        await headlines.load {
+            try await news.headlines(about: .team(nation: nation, standings: standings), in: .reader)
+        }
     }
 }
