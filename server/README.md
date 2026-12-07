@@ -5,7 +5,7 @@ Cloudflare Worker that:
 - polls biathlonresults.com every minute (Cron Trigger) during World Cup events and detects cancelled races and start time changes;
 - sends the matching alerts through APNs to registered iPhones and through Firebase Cloud Messaging to registered Android devices (texts are localized on the device, see `src/payload.ts`);
 - runs one Live Activity per race (`src/live.ts`), each in a Durable Object of its own named after the race (`RaceActivity`, `src/raceActivity.ts`): the object opens an APNs broadcast channel per environment for the upcoming race, publishes each new state (start time, phase, first three) on it while the race runs, then ends the activity, sends the end again every 10 minutes for an hour for devices that were offline (the channels store no messages), and deletes the channel at APNs, from its alarm once the cron no longer needs to call it; for Android, which has no broadcast channel, it sends the same states to the race's FCM topic (`race-<raceId>`, data messages, the first 30 minutes before the start to begin the app's Live Update), and the end once, which FCM keeps for offline devices until its dismissal date;
-- exposes a read-only cache of the IBU API under `/ibu/`, which the app reads instead of biathlonresults.com. The Cache API also works on `*.workers.dev` (`cf-cache-status: HIT`, measured on 2026-10-19).
+- exposes a read-only cache of the IBU API under `/ibu/`, which the app reads instead of biathlonresults.com. The IBU API answers 401 without the key its own page sends in an `apikey` header, the `window.ApiKey` of its script: the server sends it from the `IBU_API_KEY` secret, so the apps never need it. Each 401 is logged as `IBU API refused IBU_API_KEY`: the IBU changed its key, and `npx wrangler secret put IBU_API_KEY` takes the new one, without a deploy. The Cache API also works on `*.workers.dev` (`cf-cache-status: HIT`, measured on 2026-10-19).
 
 ## API
 
@@ -52,6 +52,7 @@ Android registrations must come from the app installed from Google Play on a gen
    npx wrangler secret put APNS_PRODUCTION_KEY_ID
    npx wrangler secret put APNS_PRODUCTION_KEY < AuthKey_PRODKEYID.p8
    npx wrangler secret put GOOGLE_SERVICE_ACCOUNT < service-account.json   # step 4
+   npx wrangler secret put IBU_API_KEY      # window.ApiKey, in biathlonresults.com's script
    npm run deploy                           # applies the pending D1 migrations, then deploys
    curl https://biathlon-server.<subdomain>.workers.dev/v1/health
    ```

@@ -51,6 +51,7 @@ export default defineConfig({
           APP_ATTEST_APP_ID: "TEAM123456.com.fouteox.biathlon",
           APP_ATTEST_SECRET: "test secret",
           GOOGLE_SERVICE_ACCOUNT: googleServiceAccount(),
+          IBU_API_KEY: "test IBU key",
         },
       },
     })),

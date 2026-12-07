@@ -19,7 +19,7 @@ import {
   saveStartToken,
   type StartRegistration,
 } from "./liveStarts";
-import { IBU_BASE_URL } from "./ibu";
+import { IBU_BASE_URL, requestIBU } from "./ibu";
 import { isPurpose, issueChallenge } from "./challenges";
 import { authorize, pruneKeys, registerKey } from "./keys";
 import { checkIntegrity } from "./playIntegrity";
@@ -195,7 +195,7 @@ async function proxyIBU(request: Request, url: URL, env: Env, ctx: ExecutionCont
   const limited = await rateLimited(env.IBU_RATE_LIMITER, request);
   if (limited) return limited;
 
-  const upstream = await fetch(new URL(path + url.search, IBU_BASE_URL));
+  const upstream = await requestIBU(env, new URL(path + url.search, IBU_BASE_URL));
   if (!upstream.ok) return new Response(upstream.body, { status: upstream.status });
   const response = new Response(upstream.body, {
     headers: {

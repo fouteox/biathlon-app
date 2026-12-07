@@ -1,14 +1,20 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { fetchIBU, IBU_KEY_REFUSED } from "../src/ibu";
 import worker from "../src/index";
+import { SubrequestBudget } from "../src/subrequests";
 import { answer } from "./network";
 
-/** Answers like the IBU API, with `status`, and records the URL of every request. */
+/**
+ * Answers like the IBU API: 401 to a request without its key, `status` otherwise. Records the
+ * URL of every request.
+ */
 function stubIBU(status = 200): string[] {
   const requested: string[] = [];
-  answer(({ url }) => {
+  answer(({ url, headers }) => {
     requested.push(url);
+    if (headers.get("apikey") !== env.IBU_API_KEY) return new Response(null, { status: 401 });
     return Response.json([{ RaceId: "BT2627SWRLCP01SMIN" }], { status });
   });
   return requested;
@@ -95,5 +101,26 @@ describe("GET /ibu/*", () => {
     // The cache still answers that address, and other addresses still reach the IBU API.
     expect((await get("/ibu/Results?RaceId=1")).status).toBe(200);
     expect((await get("/ibu/Results?RaceId=61", "192.0.2.2")).status).toBe(200);
+  });
+});
+
+describe("fetchIBU", () => {
+  it("sends the IBU API's key", async () => {
+    const requested = stubIBU();
+
+    const events = await fetchIBU(env, "Events", { SeasonId: "2627", Level: "1" }, new SubrequestBudget());
+
+    expect(events).toEqual([{ RaceId: "BT2627SWRLCP01SMIN" }]);
+    expect(requested).toEqual(["https://biathlonresults.com/modules/sportapi/api/Events?SeasonId=2627&Level=1"]);
+  });
+
+  it("logs a key the IBU API refuses, which the secret needs to replace", async () => {
+    stubIBU();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const events = fetchIBU({ IBU_API_KEY: "old key" }, "Events", { SeasonId: "2627" }, new SubrequestBudget());
+
+    await expect(events).rejects.toThrow("IBU Events answered 401");
+    expect(logged).toHaveBeenCalledWith(IBU_KEY_REFUSED, "/modules/sportapi/api/Events");
   });
 });
