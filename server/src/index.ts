@@ -192,10 +192,16 @@ async function proxyIBU(request: Request, url: URL, env: Env, ctx: ExecutionCont
   const cacheKey = new Request(url.toString());
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
+  const refusal = await keyRefusal(url, env.IBU_API_KEY);
+  if (await cache.match(refusal)) return new Response(null, { status: 401 });
   const limited = await rateLimited(env.IBU_RATE_LIMITER, request);
   if (limited) return limited;
 
   const upstream = await requestIBU(env, new URL(path + url.search, IBU_BASE_URL));
+  if (upstream.status === 401) {
+    const note = new Response(null, { headers: { "cache-control": `public, max-age=${KEY_REFUSAL_SECONDS}` } });
+    ctx.waitUntil(cache.put(refusal, note));
+  }
   if (!upstream.ok) return new Response(upstream.body, { status: upstream.status });
   const response = new Response(upstream.body, {
     headers: {
@@ -205,6 +211,23 @@ async function proxyIBU(request: Request, url: URL, env: Env, ctx: ExecutionCont
   });
   ctx.waitUntil(cache.put(cacheKey, response.clone()));
   return response;
+}
+
+/**
+ * How long the cache answers 401 once the IBU API refused the key, without asking it again or
+ * logging the refusal again: a stale key would otherwise send every request on to the IBU.
+ */
+const KEY_REFUSAL_SECONDS = 60;
+
+/**
+ * Where the cache notes that the IBU API refused `key`, for every endpoint: under its SHA-256,
+ * so that a new key has no note and serves at once.
+ */
+async function keyRefusal(url: URL, key: string): Promise<Request> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)));
+  const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  // No endpoint has this path, which `proxyIBU` answers 404 before reading the cache.
+  return new Request(new URL(`/ibu/refused/${hex}`, url));
 }
 
 /**

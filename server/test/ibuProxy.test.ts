@@ -16,11 +16,11 @@ function stubIBU(status = 200): string[] {
   return requested;
 }
 
-async function get(path: string, ip = "192.0.2.1"): Promise<Response> {
+async function get(path: string, ip = "192.0.2.1", workerEnv: Env = env): Promise<Response> {
   const ctx = createExecutionContext();
   const response = await worker.fetch(
     new Request(`https://server.test${path}`, { headers: { "cf-connecting-ip": ip } }),
-    env,
+    workerEnv,
     ctx,
   );
   // The cache is filled once the response is sent.
@@ -66,6 +66,26 @@ describe("GET /ibu/*", () => {
     }
 
     expect(requested.length).toBe(2);
+  });
+
+  it("answers 401 for a minute once the IBU API refused the key, without asking it again", async () => {
+    stubIBU();
+    // Each request the IBU API refuses is logged once.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const stale = { ...env, IBU_API_KEY: "stale key" };
+
+    for (const path of ["CupResults?CupId=BT2627SWRLCP__SMTS", "CISBios?IBUId=BTFRA12345"]) {
+      const response = await get(`/ibu/${path}`, undefined, stale);
+      expect(response.status).toBe(401);
+      await response.arrayBuffer();
+    }
+    expect(logged).toHaveBeenCalledTimes(1);
+
+    // Once the secret holds the new key, the IBU API answers at once.
+    const renewed = await get("/ibu/CupResults?CupId=BT2627SWRLCP__SMTS");
+    expect(renewed.status).toBe(200);
+    await renewed.json();
+    expect(logged).toHaveBeenCalledTimes(1);
   });
 
   it("answers 404 for an endpoint the app doesn't call, without asking the IBU API", async () => {
