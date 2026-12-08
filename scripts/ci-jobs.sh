@@ -11,7 +11,7 @@
 # every job. No path at all runs every job too.
 set -euo pipefail
 
-jobs=(kit ios server)
+jobs=(kit ios server deploy)
 
 # Succeeds when the job reads the path.
 reads() {
@@ -32,8 +32,7 @@ reads() {
     kit)
       case "$path" in
         App/* | Shared/* | Widgets/* | BiathlonTests/* | BiathlonUITests/* | \
-          Biathlon.xcodeproj/* | Configs/* | server/* | scripts/server.sh | \
-          .github/actions/server-setup/* | .github/workflows/deploy-server.yml)
+          Biathlon.xcodeproj/* | Configs/* | server/* | scripts/server.sh)
           return 1
           ;;
       esac
@@ -43,19 +42,28 @@ reads() {
     # of the scripts, which run containers.
     ios)
       case "$path" in
-        server/* | scripts/server.sh | scripts/swift.sh | \
-          .github/actions/server-setup/* | .github/workflows/deploy-server.yml)
+        server/* | scripts/server.sh | scripts/swift.sh)
           return 1
           ;;
       esac
       ;;
     # Outside server/, the tests read the Xcode project file, the String Catalog in Shared/ and
-    # BiathlonKit's fixtures (server/test). The deploy workflow and its setup action run the same
-    # checks on main: a change to them runs the job as well.
+    # BiathlonKit's fixtures (server/test).
     server)
       case "$path" in
         App/* | Widgets/* | BiathlonTests/* | BiathlonUITests/* | Configs/* | \
           Packages/BiathlonKit/Sources/* | scripts/swift.sh)
+          return 1
+          ;;
+      esac
+      ;;
+    # The Worker's deployment, on main (npm run deploy, through scripts/server.sh): what only the
+    # server's tests read outside server/, the String Catalog, the Xcode project file and
+    # BiathlonKit's fixtures, changes nothing that is deployed.
+    deploy)
+      case "$path" in
+        App/* | Shared/* | Widgets/* | BiathlonTests/* | BiathlonUITests/* | Configs/* | \
+          Biathlon.xcodeproj/* | Packages/* | scripts/swift.sh)
           return 1
           ;;
       esac
