@@ -8,6 +8,34 @@
 
 import { hex } from "./hex";
 
+/** What the archive uses of its R2 bucket. */
+export interface ArchiveBucket {
+  head(key: string): Promise<R2Object | null>;
+  get(key: string): Promise<R2ObjectBody | null>;
+  put(key: string, value: ArrayBuffer, options: R2PutOptions): Promise<R2Object | null>;
+}
+
+/**
+ * `bucket`, for a read that the archive mustn't stop: when R2 fails, the IBU API's answer is read
+ * and served without it. A failure is logged and finds nothing.
+ */
+export function bestEffort(bucket: ArchiveBucket): ArchiveBucket {
+  return {
+    head: (key) => orNull("head", key, () => bucket.head(key)),
+    get: (key) => orNull("get", key, () => bucket.get(key)),
+    put: (key, value, options) => orNull("put", key, () => bucket.put(key, value, options)),
+  };
+}
+
+async function orNull<T>(operation: string, key: string, run: () => Promise<T>): Promise<T | null> {
+  try {
+    return await run();
+  } catch (error) {
+    console.error(`IBU archive: ${operation} ${key} failed`, error);
+    return null;
+  }
+}
+
 /** The custom metadata that tells whether an archived answer can still change. */
 const FINAL = "final";
 
@@ -28,7 +56,7 @@ export function isArchivedFinal(archived: R2Object | null): boolean {
  * is the same: an unchanged answer is not written again.
  */
 export async function keep(
-  bucket: R2Bucket,
+  bucket: ArchiveBucket,
   key: string,
   bytes: ArrayBuffer,
   final: boolean,

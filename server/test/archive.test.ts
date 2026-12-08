@@ -1,6 +1,6 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { archiveKey } from "../src/archive";
 import { fetchIBU, isFinalAnswer } from "../src/ibu";
 import worker from "../src/index";
@@ -65,8 +65,6 @@ describe("isFinalAnswer", () => {
       { Recent: [{ Season: "17/18" }] },
       false,
     ],
-    // New athletes can join any name's results.
-    ["an athlete search", "Athletes", { FamilyName: "boe" }, [], false],
   ])("%s", (_, path, query, body, final) => {
     expect(isFinalAnswer(path, new URLSearchParams(query), body, NOW)).toBe(final);
   });
@@ -87,15 +85,15 @@ function stubIBU(body: unknown, status = 200): string[] {
 }
 
 /** Reads `Results` of the race as the cron and the Live Activities do, archiving it. */
-function readResults(budget = new SubrequestBudget()): Promise<unknown> {
-  return fetchIBU(env, "Results", { RaceId: "BT2627SWRLCP01SMIN" }, budget);
+function readResults(budget = new SubrequestBudget(), from = env): Promise<unknown> {
+  return fetchIBU(from, "Results", { RaceId: "BT2627SWRLCP01SMIN" }, budget);
 }
 
-async function get(path: string): Promise<Response> {
+async function get(path: string, from = env): Promise<Response> {
   const ctx = createExecutionContext();
   const response = await worker.fetch(
     new Request(`https://server.test/ibu/${path}`, { headers: { "cf-connecting-ip": "192.0.2.1" } }),
-    env,
+    from,
     ctx,
   );
   // The archive is written once the response is sent.
@@ -150,6 +148,18 @@ describe("the IBU API's archive", () => {
   });
 
   it.each([
+    ["an athlete search, which any text makes new", "Athletes?FamilyName=boe"],
+    ["a query the app doesn't send", `${RESULTS_PATH}&RaceId=BT2627SWRLCP01SWIN`],
+    ["a query with a parameter the app doesn't send", `${RESULTS_PATH}&Extra=1`],
+  ])("doesn't archive %s", async (_, path) => {
+    stubIBU(FINAL_RESULTS);
+
+    expect((await get(path)).status).toBe(200);
+
+    expect((await env.IBU_ARCHIVE.list()).objects).toEqual([]);
+  });
+
+  it.each([
     ["refuses the key", () => Response.json(null, { status: 401 })],
     ["fails", () => new Response("Service Unavailable", { status: 503 })],
     ["can't be reached", () => Response.error()],
@@ -162,6 +172,33 @@ describe("the IBU API's archive", () => {
 
     expect(served.status).toBe(200);
     expect(await served.json()).toEqual(LIVE_RESULTS);
+  });
+
+  it("asks the IBU API again once it served the archived answer in its place", async () => {
+    stubIBU(LIVE_RESULTS);
+    await readResults();
+    answer(() => new Response(null, { status: 503 }));
+
+    const stale = await get(RESULTS_PATH);
+    expect(stale.headers.get("cache-control")).toBe("no-store");
+    expect(await stale.json()).toEqual(LIVE_RESULTS);
+
+    stubIBU(FINAL_RESULTS);
+    expect(await (await get(RESULTS_PATH)).json()).toEqual(FINAL_RESULTS);
+  });
+
+  it("keeps answering from the IBU API while the archive fails", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    stubIBU(FINAL_RESULTS);
+    const failure = () => Promise.reject(new Error("R2 unavailable"));
+    const unavailable = { ...env, IBU_ARCHIVE: { head: failure, get: failure, put: failure } as unknown as R2Bucket };
+
+    expect(await readResults(new SubrequestBudget(), unavailable)).toEqual(FINAL_RESULTS);
+    const served = await get(RESULTS_PATH, unavailable);
+
+    expect(served.status).toBe(200);
+    expect(await served.json()).toEqual(FINAL_RESULTS);
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining("IBU archive"), expect.any(Error));
   });
 
   it("doesn't write an unchanged answer again", async () => {

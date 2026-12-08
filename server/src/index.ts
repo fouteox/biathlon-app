@@ -1,5 +1,5 @@
 import { isEnvironment, probe } from "./apns";
-import { archivedResponse, archiveKey, isArchivedFinal } from "./archive";
+import { archivedResponse, archiveKey, bestEffort, isArchivedFinal } from "./archive";
 import {
   deleteOwnedDevice,
   isDeviceToken,
@@ -145,57 +145,89 @@ async function registerToken<Registration>(request: Request, env: Env, token: st
  * Measured on 2026-10-19: the Cache API works on `*.workers.dev` too
  * (`cf-cache-status: HIT` on the second request).
  */
-const CACHE_SECONDS: Record<string, number> = {
-  Results: 15,
-  Competitions: 60,
-  CupResults: 300,
-  Events: 3600,
-  CISBios: 3600,
-  AllResults: 3600,
-  // The athlete search, by the start of a name.
-  Athletes: 3600,
+interface Endpoint {
+  /** How long the cache keeps an answer. */
+  cacheSeconds: number;
+  /**
+   * The parameters the app sends, sorted, which name an answer in the archive: a query with
+   * others, or without one of them, isn't archived, nor is an endpoint without them.
+   */
+  archivedBy?: readonly string[];
+}
+
+const ENDPOINTS: Record<string, Endpoint> = {
+  Results: { cacheSeconds: 15, archivedBy: ["RaceId"] },
+  Competitions: { cacheSeconds: 60, archivedBy: ["EventId"] },
+  CupResults: { cacheSeconds: 300, archivedBy: ["CupId"] },
+  Events: { cacheSeconds: 3600, archivedBy: ["Level", "SeasonId"] },
+  CISBios: { cacheSeconds: 3600, archivedBy: ["IBUId"] },
+  AllResults: { cacheSeconds: 3600, archivedBy: ["IBUId"] },
+  // The athlete search, by the start of a name: any text makes a new one, which isn't archived.
+  Athletes: { cacheSeconds: 3600 },
   // A race's rankings of course, range and shooting times, final once its results are.
-  AnalyticResults: 60,
+  AnalyticResults: { cacheSeconds: 60, archivedBy: ["RaceId", "TypeId"] },
 };
 
 async function proxyIBU(request: Request, url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
   const path = url.pathname.slice("/ibu/".length);
-  const ttl = CACHE_SECONDS[path];
-  if (ttl === undefined) return new Response("Not found", { status: 404 });
+  const endpoint = ENDPOINTS[path];
+  if (endpoint === undefined) return new Response("Not found", { status: 404 });
 
   const cache = caches.default;
   const cacheKey = new Request(url.toString());
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
 
-  const answer = await answerIBU(request, url, path, env, ctx);
+  const { answer, stale } = isArchived(endpoint, url.searchParams)
+    ? await answerIBU(request, url, path, env, ctx)
+    : { answer: await askIBU(request, url, path, env, ctx), stale: false };
   if (!answer.ok) return answer;
+  // A stale answer stands in for the IBU API's, which can be back at the next request.
   const response = new Response(answer.body, {
     headers: {
       "content-type": answer.headers.get("content-type") ?? "application/json",
-      "cache-control": `public, max-age=${ttl}`,
+      "cache-control": stale ? "no-store" : `public, max-age=${endpoint.cacheSeconds}`,
     },
   });
-  ctx.waitUntil(cache.put(cacheKey, response.clone()));
+  if (!stale) ctx.waitUntil(cache.put(cacheKey, response.clone()));
   return response;
+}
+
+/** Whether the archive keeps the answer to `query`: only when it has each of `endpoint`'s parameters once, and no other. */
+function isArchived(endpoint: Endpoint, query: URLSearchParams): boolean {
+  const names = [...query.keys()].sort();
+  const archivedBy = endpoint.archivedBy;
+  return (
+    archivedBy !== undefined &&
+    names.length === archivedBy.length &&
+    names.every((name, index) => name === archivedBy[index])
+  );
 }
 
 /**
  * The answer to `path?…`: from the archive once final, without asking the IBU API again;
- * otherwise from the IBU API, archived once the response is sent, or the archived one while the
- * IBU API fails, refuses the key or can't be reached (src/archive.ts).
+ * otherwise from the IBU API, archived once the response is sent, or the archived one, stale,
+ * while the IBU API fails, refuses the key or can't be reached (src/archive.ts). The archive's
+ * failures don't stop the IBU API's answer.
  */
-async function answerIBU(request: Request, url: URL, path: string, env: Env, ctx: ExecutionContext): Promise<Response> {
+async function answerIBU(
+  request: Request,
+  url: URL,
+  path: string,
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<{ answer: Response; stale: boolean }> {
+  const archive = bestEffort(env.IBU_ARCHIVE);
   const key = archiveKey(path, url.searchParams);
-  const archived = await env.IBU_ARCHIVE.head(key);
+  const archived = await archive.head(key);
   /** The archived answer, read only when it serves. */
   const fromArchive = async () => {
-    const body = archived && (await env.IBU_ARCHIVE.get(key));
+    const body = archived && (await archive.get(key));
     return body ? archivedResponse(body) : undefined;
   };
   if (isArchivedFinal(archived)) {
     const final = await fromArchive();
-    if (final) return final;
+    if (final) return { answer: final, stale: false };
   }
 
   let upstream: Response;
@@ -203,19 +235,19 @@ async function answerIBU(request: Request, url: URL, path: string, env: Env, ctx
     upstream = await askIBU(request, url, path, env, ctx);
   } catch (error) {
     const stale = await fromArchive();
-    if (stale) return stale;
+    if (stale) return { answer: stale, stale: true };
     throw error;
   }
   if (!upstream.ok) {
     const stale = await fromArchive();
-    if (!stale) return upstream;
+    if (!stale) return { answer: upstream, stale: false };
     await upstream.body?.cancel();
-    return stale;
+    return { answer: stale, stale: true };
   }
   const bytes = await upstream.arrayBuffer();
   const contentType = upstream.headers.get("content-type") ?? "application/json";
-  ctx.waitUntil(archiveAnswer(env.IBU_ARCHIVE, path, url.searchParams, bytes, contentType, archived, Date.now()));
-  return new Response(bytes, { headers: { "content-type": contentType } });
+  ctx.waitUntil(archiveAnswer(archive, path, url.searchParams, bytes, contentType, archived, Date.now()));
+  return { answer: new Response(bytes, { headers: { "content-type": contentType } }), stale: false };
 }
 
 /**

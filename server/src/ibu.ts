@@ -1,6 +1,6 @@
 // Minimal client for the undocumented biathlonresults.com API.
 
-import { archiveKey, isArchivedFinal, keep } from "./archive";
+import { archiveKey, bestEffort, isArchivedFinal, keep, type ArchiveBucket } from "./archive";
 import type { SubrequestBudget } from "./subrequests";
 
 export const IBU_BASE_URL = "https://biathlonresults.com/modules/sportapi/api/";
@@ -55,19 +55,21 @@ const FINAL_STATUS_ID = 11;
 
 /**
  * The IBU API's answer to `path?query`, through the archive: read from it once final, without
- * spending a subrequest of the run's budget; otherwise from the IBU API, archived. Throws once
- * the budget is spent, or when the IBU API fails: the run carries on with the answers it got.
+ * spending a subrequest of the run's budget; otherwise from the IBU API, archived, or not while
+ * the archive fails. Throws once the budget is spent, or when the IBU API fails: the run carries
+ * on with the answers it got.
  */
 export async function fetchIBU<T>(
-  env: Pick<Env, "IBU_API_KEY" | "IBU_ARCHIVE">,
+  env: { IBU_API_KEY: string; IBU_ARCHIVE: ArchiveBucket },
   path: string,
   query: Record<string, string>,
   budget: SubrequestBudget,
 ): Promise<T> {
+  const archive = bestEffort(env.IBU_ARCHIVE);
   const search = new URLSearchParams(query);
   const key = archiveKey(path, search);
-  const archived = await env.IBU_ARCHIVE.head(key);
-  const final = isArchivedFinal(archived) ? await env.IBU_ARCHIVE.get(key) : null;
+  const archived = await archive.head(key);
+  const final = isArchivedFinal(archived) ? await archive.get(key) : null;
   if (final) return final.json<T>();
   if (!budget.take()) throw new Error(`IBU ${path}: no subrequest left in this run`);
   const url = new URL(path, IBU_BASE_URL);
@@ -76,7 +78,7 @@ export async function fetchIBU<T>(
   if (!response.ok) throw new Error(`IBU ${path} answered ${response.status}`);
   const bytes = await response.arrayBuffer();
   const contentType = response.headers.get("content-type") ?? "application/json";
-  return (await archiveAnswer(env.IBU_ARCHIVE, path, search, bytes, contentType, archived, Date.now())) as T;
+  return (await archiveAnswer(archive, path, search, bytes, contentType, archived, Date.now())) as T;
 }
 
 /**
@@ -84,7 +86,7 @@ export async function fetchIBU<T>(
  * over `archived`, the answer the archive held, and returns its JSON.
  */
 export async function archiveAnswer(
-  bucket: R2Bucket,
+  bucket: ArchiveBucket,
   path: string,
   search: URLSearchParams,
   bytes: ArrayBuffer,
@@ -107,8 +109,8 @@ interface RaceAnswer {
  * archive answers for it from then on. Everything of a past season is final; in the current
  * season, a race's results and analysis once its status is Final, and an event's races once each
  * is Final or was cancelled for a day past, a cancellation being sometimes called off before the
- * race. The calendar and the standings of the current season, an athlete, who can race again
- * after seasons away, and an athlete search, which a new athlete can join, can always change.
+ * race. The calendar and the standings of the current season, and an athlete, who can race again
+ * after seasons away, can always change.
  */
 export function isFinalAnswer(path: string, query: URLSearchParams, body: unknown, now: number): boolean {
   switch (path) {
