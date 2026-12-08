@@ -13,6 +13,7 @@ struct NationView: View {
     @State private var headlines = Loader<[Headline]>()
     /// The athletes first, what the screen is for; the press in a tab of its own.
     @State private var pane = ScreenPane.main
+    @AppStorage(PressLanguage.storageKey) private var pressLanguage = PressLanguage.automatic
 
     init(nation: String, category: RaceCategory) {
         self.nation = nation
@@ -43,6 +44,10 @@ struct NationView: View {
             }
             // A text item and a symbol item in groups of their own.
             ToolbarSpacer(.fixed)
+            if pane == .news {
+                ToolbarItem { PressLanguageMenu() }
+                ToolbarSpacer(.fixed)
+            }
             ToolbarItem {
                 FavoriteButton(kind: .nation, key: nation, name: Nation.localizedName(nation), nation: nation)
             }
@@ -56,6 +61,10 @@ struct NationView: View {
             await load()
             await loadHeadlines()
         }
+        // The articles of another language replace the list, not follow it.
+        .onChange(of: pressLanguage) { headlines.reset() }
+        // Not at first: the standings aren't loaded yet, and the category's task loads the press after them.
+        .task(id: pressLanguage) { await loadHeadlines() }
     }
 
     /// The nation's athletes in the category's overall standings.
@@ -84,7 +93,7 @@ struct NationView: View {
     private func loadHeadlines() async {
         guard let standings = loader.state.value else { return }
         await headlines.load {
-            try await news.headlines(about: .team(nation: nation, standings: standings), in: .reader)
+            try await news.headlines(about: .team(nation: nation, standings: standings), in: pressLanguage.editions)
         }
     }
 }

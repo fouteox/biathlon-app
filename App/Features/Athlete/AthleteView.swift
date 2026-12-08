@@ -24,6 +24,7 @@ struct AthleteView: View {
     @State private var refreshes = 0
     /// The results first, what the screen is for; the press in a tab of its own.
     @State private var pane = ScreenPane.main
+    @AppStorage(PressLanguage.storageKey) private var pressLanguage = PressLanguage.automatic
     @ScaledMetric private var photoSize = 72.0
 
     var body: some View {
@@ -48,13 +49,20 @@ struct AthleteView: View {
                 // A text item and a symbol item in groups of their own.
                 ToolbarSpacer(.fixed)
             }
+            // And the press's language, its tab's.
+            if pane == .news {
+                ToolbarItem { PressLanguageMenu() }
+                ToolbarSpacer(.fixed)
+            }
             ToolbarItem {
                 FavoriteButton(kind: .athlete, key: athleteID, name: name, nation: bio.state.value?.nation)
             }
         }
         .task { await load() }
         // Loaded with the profile, whichever tab shows: the press is there once its tab opens.
-        .task(id: bio.state.value?.name) { await loadHeadlines() }
+        .task(id: PressSearch(name: bio.state.value?.name, language: pressLanguage)) { await loadHeadlines() }
+        // The articles of another language replace the list, not follow it.
+        .onChange(of: pressLanguage) { headlines.reset() }
         // Only a new season shows the standing as loading.
         .onChange(of: standingQuery) { standing.reset() }
         .task(id: StandingLoad(query: standingQuery, refresh: refreshes)) { await loadStanding() }
@@ -179,6 +187,12 @@ struct AthleteView: View {
         let refresh: Int
     }
 
+    /// The press is searched again when the athlete's name arrives, and in another language.
+    private struct PressSearch: Equatable {
+        let name: AthleteName?
+        let language: PressLanguage
+    }
+
     /// Birthdates arrive at midnight UTC, so they are formatted in UTC.
     private static let birthdateStyle: Date.FormatStyle = {
         var style = Date.FormatStyle.dateTime.day().month(.wide).year()
@@ -198,7 +212,7 @@ struct AthleteView: View {
     private func loadHeadlines() async {
         guard let newsName = bio.state.value?.name else { return }
         await headlines.load {
-            try await NewsSubject.athlete(newsName, title: name).headlines(ibu: ibu, news: news)
+            try await NewsSubject.athlete(newsName, title: name).headlines(ibu: ibu, news: news, in: pressLanguage)
         }
     }
 

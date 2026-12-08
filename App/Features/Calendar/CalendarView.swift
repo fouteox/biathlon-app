@@ -74,6 +74,7 @@ struct EventView: View {
     @State private var headlines = Loader<[Headline]>()
     /// The schedule first, what the screen is for; the press in a tab of its own.
     @State private var pane = ScreenPane.main
+    @AppStorage(PressLanguage.storageKey) private var pressLanguage = PressLanguage.automatic
 
     var body: some View {
         LoadableView(state: loader.state, retry: load) { races in
@@ -93,11 +94,15 @@ struct EventView: View {
         .navigationTitle(Nation.titled(event.shortDescription, nation: event.nation))
         // Under the tabs, a large title would show blurred (`pressTabs`).
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            async let schedule: Void = load()
-            async let press: Void = loadHeadlines()
-            _ = await (schedule, press)
+        .toolbar {
+            if pane == .news {
+                ToolbarItem { PressLanguageMenu() }
+            }
         }
+        .task { await load() }
+        // The articles of another language replace the list, not follow it.
+        .onChange(of: pressLanguage) { headlines.reset() }
+        .task(id: pressLanguage) { await loadHeadlines() }
     }
 
     /// The races by day: the day once in the header, the time on each row.
@@ -125,7 +130,9 @@ struct EventView: View {
     }
 
     private func loadHeadlines() async {
-        await headlines.load { try await NewsSubject.event(event).headlines(ibu: ibu, news: news) }
+        await headlines.load {
+            try await NewsSubject.event(event).headlines(ibu: ibu, news: news, in: pressLanguage)
+        }
     }
 }
 

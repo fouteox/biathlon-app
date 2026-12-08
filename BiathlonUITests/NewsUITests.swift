@@ -58,6 +58,42 @@ final class NewsUITests: XCTestCase {
         try app.performAccessibilityAudit(for: Self.auditTypes)
     }
 
+    /// The globe of a press tab picks the press's language apart from the app's, and for every
+    /// press screen; the list says which. The sample answers every edition with the same articles,
+    /// which the three languages at once list once.
+    @MainActor func testPressLanguageIsPickedFromAPressTab() throws {
+        let app = XCUIApplication.launchInEnglish()
+        Self.openFirstAthlete(in: app)
+        let globe = app.buttons["Press language"]
+        // The results have no language to pick.
+        XCTAssertFalse(globe.exists)
+        app.segmentedControls.firstMatch.buttons["News"].tap()
+        XCTAssertTrue(Self.headline("Aksel Vangen", in: app).waitForExistence(timeout: Self.timeout))
+        XCTAssertTrue(Self.credit("English", in: app).exists)
+
+        globe.tap()
+        let german = app.buttons["Deutsch"]
+        XCTAssertTrue(german.waitForExistence(timeout: Self.timeout))
+        german.tap()
+        XCTAssertTrue(Self.credit("German", in: app).waitForExistence(timeout: Self.timeout))
+        XCTAssertTrue(Self.headline("Aksel Vangen", in: app).exists)
+
+        globe.tap()
+        let all = app.buttons["All languages"]
+        XCTAssertTrue(all.waitForExistence(timeout: Self.timeout))
+        all.tap()
+        XCTAssertTrue(Self.credit("French, German, and English", in: app).waitForExistence(timeout: Self.timeout))
+        XCTAssertEqual(app.links.matching(NSPredicate(format: "label BEGINSWITH %@", "Aksel Vangen")).count, 1)
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+
+        // The team's press page reads the same languages.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Team news")).firstMatch.tap()
+        XCTAssertTrue(Self.headline("Sindre Holte", in: app).waitForExistence(timeout: Self.timeout))
+        app.buttons["Press language"].tap()
+        XCTAssertTrue(all.waitForExistence(timeout: Self.timeout))
+        XCTAssertTrue(all.isSelected)
+    }
+
     /// An event's screen opens on its schedule, its press about its place a tab away.
     @MainActor func testEventHasItsPressInATab() throws {
         let app = XCUIApplication.launchInEnglish()
@@ -112,6 +148,11 @@ final class NewsUITests: XCTestCase {
     }
 
     /// A headline's link, by the start of its title.
+    /// The line below a list of the press, which names its languages.
+    @MainActor private static func credit(_ languages: String, in app: XCUIApplication) -> XCUIElement {
+        app.staticTexts["Headlines from Google News in \(languages). Each article opens on its outlet's site."]
+    }
+
     @MainActor private static func headline(_ title: String, in app: XCUIApplication) -> XCUIElement {
         app.links.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
     }

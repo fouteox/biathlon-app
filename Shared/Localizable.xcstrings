@@ -247,6 +247,23 @@
         }
       }
     },
+    "All languages": {
+      "comment": "In the press language menu: the press in French, German and English at once.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Sprachen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toutes les langues"
+          }
+        }
+      }
+    },
     "All results": {
       "localizations": {
         "de": {
@@ -292,6 +309,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Athlètes"
+          }
+        }
+      }
+    },
+    "Automatic · %@": {
+      "comment": "In the press language menu: the press in the reader's language, the default. The argument is that language's own name (Français, Deutsch, English).",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch · %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatique · %@"
           }
         }
       }
@@ -561,19 +595,19 @@
         }
       }
     },
-    "Headlines from Google News. Each article opens on its outlet's site.": {
-      "comment": "Below a list of press headlines.",
+    "Headlines from Google News in %@. Each article opens on its outlet's site.": {
+      "comment": "Below a list of press headlines. The argument is the press's language, or a list of them, in the app's language (German; French, German, and English).",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Schlagzeilen aus Google News. Jeder Artikel öffnet sich auf der Seite seines Mediums."
+            "value": "Schlagzeilen aus Google News auf %@. Jeder Artikel öffnet sich auf der Seite seines Mediums."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Titres issus de Google Actualités. Chaque article s'ouvre sur le site de son média."
+            "value": "Titres issus de Google Actualités en %@. Chaque article s'ouvre sur le site de son média."
           }
         }
       }
@@ -1249,6 +1283,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Général"
+          }
+        }
+      }
+    },
+    "Press language": {
+      "comment": "The globe in the toolbar of a press screen, which picks the language of the articles; read by VoiceOver.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprache der Presse"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langue de la presse"
           }
         }
       }

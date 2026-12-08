@@ -33,6 +33,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     override init() {
         let runsOnSampleData = Self.asksForSampleData(arguments: ProcessInfo.processInfo.arguments)
         self.runsOnSampleData = runsOnSampleData
+        // Nothing the sample shows depends on an earlier launch, the press's language neither.
+        if runsOnSampleData { UserDefaults.standard.removeObject(forKey: PressLanguage.storageKey) }
         let (client, server) = Self.clients(
             sampleData: runsOnSampleData,
             liveRace: Self.asksForLiveRace(arguments: ProcessInfo.processInfo.arguments))
