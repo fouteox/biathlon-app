@@ -108,14 +108,27 @@ describe("the IBU API's archive", () => {
     );
   });
 
-  it("keeps the answers the app reads", async () => {
+  it("keeps the answers the server reads", async () => {
     stubIBU(FINAL_RESULTS);
 
-    await (await get(RESULTS_PATH)).json();
+    await readResults();
 
     const archived = await env.IBU_ARCHIVE.get(RESULTS_PATH);
     expect(await archived?.json()).toEqual(FINAL_RESULTS);
     expect(archived?.httpMetadata?.contentType).toBe("application/json");
+  });
+
+  // Only the server's own reads, whose queries no request chooses, fill the archive.
+  it.each([
+    ["the race's results", RESULTS_PATH],
+    ["an athlete search", "Athletes?FamilyName=boe"],
+    ["a query the app doesn't send", `${RESULTS_PATH}&Extra=1`],
+  ])("doesn't archive %s for the app", async (_, path) => {
+    stubIBU(FINAL_RESULTS);
+
+    expect((await get(path)).status).toBe(200);
+
+    expect((await env.IBU_ARCHIVE.list()).objects).toEqual([]);
   });
 
   it("serves a final answer from the archive, without asking the IBU API again", async () => {
@@ -145,18 +158,6 @@ describe("the IBU API's archive", () => {
     await (await get(RESULTS_PATH)).json();
 
     expect(requested.length).toBe(2);
-  });
-
-  it.each([
-    ["an athlete search, which any text makes new", "Athletes?FamilyName=boe"],
-    ["a query the app doesn't send", `${RESULTS_PATH}&RaceId=BT2627SWRLCP01SWIN`],
-    ["a query with a parameter the app doesn't send", `${RESULTS_PATH}&Extra=1`],
-  ])("doesn't archive %s", async (_, path) => {
-    stubIBU(FINAL_RESULTS);
-
-    expect((await get(path)).status).toBe(200);
-
-    expect((await env.IBU_ARCHIVE.list()).objects).toEqual([]);
   });
 
   it.each([

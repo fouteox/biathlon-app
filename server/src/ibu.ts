@@ -85,7 +85,7 @@ export async function fetchIBU<T>(
  * Archives `bytes`, the IBU API's successful answer to `path?search`, final or not at `now`,
  * over `archived`, the answer the archive held, and returns its JSON.
  */
-export async function archiveAnswer(
+async function archiveAnswer(
   bucket: ArchiveBucket,
   path: string,
   search: URLSearchParams,

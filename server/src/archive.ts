@@ -1,7 +1,7 @@
 // The IBU API's answers, kept in R2 so the app never goes empty again
 // (https://developers.cloudflare.com/r2/api/workers/workers-api-reference/). An answer that can
 // no longer change is read from the IBU API once, then from the archive (`isFinalAnswer`, in
-// src/ibu.ts); any other is kept as last read, which the app gets while the IBU API fails, as
+// src/ibu.ts); any other is kept as last read, which `/ibu/` serves while the IBU API fails, as
 // `stale-if-error` allows a cache (RFC 5861). The Cache API can't do either: it ignores
 // `stale-if-error`, and each Cloudflare location evicts its entries at will
 // (https://developers.cloudflare.com/workers/runtime-apis/cache/).

@@ -16,7 +16,7 @@ import {
   saveStartToken,
   type StartRegistration,
 } from "./liveStarts";
-import { archiveAnswer, IBU_BASE_URL, requestIBU } from "./ibu";
+import { IBU_BASE_URL, requestIBU } from "./ibu";
 import { isPurpose, issueChallenge } from "./challenges";
 import { hex } from "./hex";
 import { authorize, pruneKeys, registerKey } from "./keys";
@@ -145,70 +145,48 @@ async function registerToken<Registration>(request: Request, env: Env, token: st
  * Measured on 2026-10-19: the Cache API works on `*.workers.dev` too
  * (`cf-cache-status: HIT` on the second request).
  */
-interface Endpoint {
-  /** How long the cache keeps an answer. */
-  cacheSeconds: number;
-  /**
-   * The parameters the app sends, sorted, which name an answer in the archive: a query with
-   * others, or without one of them, isn't archived, nor is an endpoint without them.
-   */
-  archivedBy?: readonly string[];
-}
-
-const ENDPOINTS: Record<string, Endpoint> = {
-  Results: { cacheSeconds: 15, archivedBy: ["RaceId"] },
-  Competitions: { cacheSeconds: 60, archivedBy: ["EventId"] },
-  CupResults: { cacheSeconds: 300, archivedBy: ["CupId"] },
-  Events: { cacheSeconds: 3600, archivedBy: ["Level", "SeasonId"] },
-  CISBios: { cacheSeconds: 3600, archivedBy: ["IBUId"] },
-  AllResults: { cacheSeconds: 3600, archivedBy: ["IBUId"] },
-  // The athlete search, by the start of a name: any text makes a new one, which isn't archived.
-  Athletes: { cacheSeconds: 3600 },
+const CACHE_SECONDS: Record<string, number> = {
+  Results: 15,
+  Competitions: 60,
+  CupResults: 300,
+  Events: 3600,
+  CISBios: 3600,
+  AllResults: 3600,
+  // The athlete search, by the start of a name.
+  Athletes: 3600,
   // A race's rankings of course, range and shooting times, final once its results are.
-  AnalyticResults: { cacheSeconds: 60, archivedBy: ["RaceId", "TypeId"] },
+  AnalyticResults: 60,
 };
 
 async function proxyIBU(request: Request, url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
   const path = url.pathname.slice("/ibu/".length);
-  const endpoint = ENDPOINTS[path];
-  if (endpoint === undefined) return new Response("Not found", { status: 404 });
+  const ttl = CACHE_SECONDS[path];
+  if (ttl === undefined) return new Response("Not found", { status: 404 });
 
   const cache = caches.default;
   const cacheKey = new Request(url.toString());
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
 
-  const { answer, stale } = isArchived(endpoint, url.searchParams)
-    ? await answerIBU(request, url, path, env, ctx)
-    : { answer: await askIBU(request, url, path, env, ctx), stale: false };
+  const { answer, stale } = await answerIBU(request, url, path, env, ctx);
   if (!answer.ok) return answer;
   // A stale answer stands in for the IBU API's, which can be back at the next request.
   const response = new Response(answer.body, {
     headers: {
       "content-type": answer.headers.get("content-type") ?? "application/json",
-      "cache-control": stale ? "no-store" : `public, max-age=${endpoint.cacheSeconds}`,
+      "cache-control": stale ? "no-store" : `public, max-age=${ttl}`,
     },
   });
   if (!stale) ctx.waitUntil(cache.put(cacheKey, response.clone()));
   return response;
 }
 
-/** Whether the archive keeps the answer to `query`: only when it has each of `endpoint`'s parameters once, and no other. */
-function isArchived(endpoint: Endpoint, query: URLSearchParams): boolean {
-  const names = [...query.keys()].sort();
-  const archivedBy = endpoint.archivedBy;
-  return (
-    archivedBy !== undefined &&
-    names.length === archivedBy.length &&
-    names.every((name, index) => name === archivedBy[index])
-  );
-}
-
 /**
  * The answer to `path?…`: from the archive once final, without asking the IBU API again;
- * otherwise from the IBU API, archived once the response is sent, or the archived one, stale,
- * while the IBU API fails, refuses the key or can't be reached (src/archive.ts). The archive's
- * failures don't stop the IBU API's answer.
+ * otherwise from the IBU API, or the archived one, stale, while the IBU API fails, refuses the
+ * key or can't be reached (src/archive.ts). The archive's failures don't stop the IBU API's
+ * answer. A request never writes to the archive: only the server's own reads, whose queries no
+ * request chooses, fill it (`fetchIBU`), so that nobody can fill it with queries of their own.
  */
 async function answerIBU(
   request: Request,
@@ -238,16 +216,11 @@ async function answerIBU(
     if (stale) return { answer: stale, stale: true };
     throw error;
   }
-  if (!upstream.ok) {
-    const stale = await fromArchive();
-    if (!stale) return { answer: upstream, stale: false };
-    await upstream.body?.cancel();
-    return { answer: stale, stale: true };
-  }
-  const bytes = await upstream.arrayBuffer();
-  const contentType = upstream.headers.get("content-type") ?? "application/json";
-  ctx.waitUntil(archiveAnswer(archive, path, url.searchParams, bytes, contentType, archived, Date.now()));
-  return { answer: new Response(bytes, { headers: { "content-type": contentType } }), stale: false };
+  if (upstream.ok) return { answer: upstream, stale: false };
+  const stale = await fromArchive();
+  if (!stale) return { answer: upstream, stale: false };
+  await upstream.body?.cancel();
+  return { answer: stale, stale: true };
 }
 
 /**
