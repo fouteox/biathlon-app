@@ -285,6 +285,21 @@ describe("the archiver", () => {
     expect(count(requested, `Results?RaceId=${cancelled}`)).toBe(1);
   });
 
+  it("reads a race every 10 minutes as soon as it is two days away", async () => {
+    const start = NOW + 2 * DAY + HOUR;
+    const requested = fakeIBU({
+      [`Events?Level=1&SeasonId=${CURRENT}`]: [event(EVENT, start)],
+      [`Competitions?EventId=${EVENT}`]: [race(SPRINT, 1, start)],
+      [`Results?RaceId=${SPRINT}`]: startList(start, []),
+    });
+
+    await crawlAll(requested);
+    await crawlAll(requested, NOW + HOUR);
+    await crawlAll(requested, NOW + HOUR + RACE_REFRESH_MS);
+
+    expect(count(requested, `Results?RaceId=${SPRINT}`)).toBe(3);
+  });
+
   it("archives a race of this season once final, then reads its athletes and the standings again", async () => {
     const start = NOW - 2 * DAY;
     const answers = {

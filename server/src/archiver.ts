@@ -536,10 +536,15 @@ function kind(unit: Unit): string {
   return unit.unit.slice(0, unit.unit.indexOf(":"));
 }
 
-/** How long until a race of the current season starting at `start` is read again (`RACE_REFRESH_MS`). */
+/**
+ * How long until a race of the current season starting at `start` is read again (`RACE_REFRESH_MS`):
+ * before two days ahead of it, no later than then.
+ */
 function raceRefreshDelay(start: number, now: number): number {
   const day = 24 * 60 * 60 * 1000;
-  return start - 2 * day <= now && now <= start + day ? RACE_REFRESH_MS : CALENDAR_REFRESH_MS;
+  const near = start - 2 * day;
+  if (now < near) return Math.min(CALENDAR_REFRESH_MS, near - now);
+  return now <= start + day ? RACE_REFRESH_MS : CALENDAR_REFRESH_MS;
 }
 
 /** The id of the season starting in `year`, like "2627". */
