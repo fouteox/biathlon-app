@@ -50,21 +50,29 @@ describe("isFinalAnswer", () => {
     ],
     ["a past season's standings", "CupResults", { CupId: "BT2526SWRLCP__SMTS" }, { Rows: [] }, true],
     ["the current standings", "CupResults", { CupId: "BT2627SWRLCP__SMTS" }, { Rows: [] }, false],
-    // An athlete can race again after seasons away.
     [
-      "a retired athlete's results",
+      "results of an athlete who last raced two seasons ago",
       "AllResults",
       { IBUId: "BTNOR12701197401" },
-      { Results: [{ Season: "97/98" }] },
+      { Results: [{ Season: "97/98" }, { Season: "24/25" }] },
+      true,
+    ],
+    [
+      "results of an athlete who raced last season",
+      "AllResults",
+      { IBUId: "BTFRA12345" },
+      { Results: [{ Season: "24/25" }, { Season: "25/26" }] },
       false,
     ],
+    ["results of an athlete without any", "AllResults", { IBUId: "BTFRA12345" }, { Results: [] }, false],
     [
       "a retired athlete's biography",
       "CISBios",
       { IBUId: "BTNOR12701197401" },
       { Recent: [{ Season: "17/18" }] },
-      false,
+      true,
     ],
+    ["the biography of an athlete without results", "CISBios", { IBUId: "BTFRA12345" }, { Recent: null }, false],
   ])("%s", (_, path, query, body, final) => {
     expect(isFinalAnswer(path, new URLSearchParams(query), body, NOW)).toBe(final);
   });

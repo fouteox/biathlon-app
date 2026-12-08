@@ -12,6 +12,9 @@ export function deadlineSignal(deadline: number | undefined): AbortSignal | unde
   return deadline === undefined ? undefined : AbortSignal.timeout(Math.max(0, deadline - Date.now()));
 }
 
+/** A run spent its budget: the next run carries on. */
+export class NoSubrequestLeft extends Error {}
+
 /**
  * The subrequests one cron run has left, shared by its phases in order of priority, and the
  * time by which they must be answered, if any.

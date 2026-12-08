@@ -1,5 +1,6 @@
 import { isEnvironment, probe } from "./apns";
 import { archivedResponse, archiveKey, bestEffort, isArchivedFinal } from "./archive";
+import { ARCHIVER_NAME } from "./archiver";
 import {
   deleteOwnedDevice,
   isDeviceToken,
@@ -24,6 +25,7 @@ import { channelFor, pruneChannels } from "./live";
 import { TV_COVERAGE } from "./tvCoverage";
 import { claimCronRun, pruneRaces, runCron } from "./watcher";
 
+export { IBUArchiver } from "./archiver";
 export { PushSender } from "./pushSender";
 export { RaceActivity } from "./raceActivity";
 
@@ -90,6 +92,8 @@ export default {
         await pruneChannels(env.DB, controller.scheduledTime);
         await pruneRaces(env.DB, controller.scheduledTime);
       }
+      // Last: the alerts and the Live Activities don't wait for the archive.
+      await env.IBU_ARCHIVER.getByName(ARCHIVER_NAME).crawl(controller.scheduledTime);
     }
   },
 } satisfies ExportedHandler<Env>;
