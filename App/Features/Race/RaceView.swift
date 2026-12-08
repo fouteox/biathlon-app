@@ -24,7 +24,13 @@ struct RaceView: View {
     /// The race as its results last gave it, or as the calendar did.
     private var latest: Competition { loader.state.value?.competition ?? race }
 
-    private var isLive: Bool { latest.state == .live }
+    /// By the results, unless they lag behind the calendar entry that opened the screen: until
+    /// they catch up, a race the calendar has live is followed and reloaded as one.
+    private var state: Competition.State {
+        Competition.State(calendar: race.state, results: loader.state.value?.competition?.state)
+    }
+
+    private var isLive: Bool { state == .live }
 
     var body: some View {
         LoadableView(state: loader.state, retry: load) { results in
@@ -34,7 +40,7 @@ struct RaceView: View {
                 // its state once it is no longer upcoming.
                 Section {
                     LabeledContent {
-                        competition.state.badge
+                        state.badge
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             if let event = results.event {
@@ -107,7 +113,7 @@ struct RaceView: View {
                         .accessibilityIdentifier("share")
                 }
             }
-            if latest.state == .scheduled {
+            if state == .scheduled {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Add to Calendar", systemImage: "calendar.badge.plus") {
                         calendarEntry = RaceCalendarEntry(race: latest, event: loader.state.value?.event)
@@ -117,7 +123,7 @@ struct RaceView: View {
             // A followed race keeps its toggle to stop following.
             if liveActivities.isAvailable, canBeFollowed || liveActivities.followedRaceIDs.contains(race.id) {
                 // A state, apart from the actions before it.
-                if analysis != nil || podium != nil || latest.state == .scheduled {
+                if analysis != nil || podium != nil || state == .scheduled {
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
                 ToolbarItem(placement: .topBarTrailing) {

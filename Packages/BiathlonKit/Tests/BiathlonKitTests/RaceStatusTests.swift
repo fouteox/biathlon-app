@@ -30,6 +30,23 @@ struct RaceStatusTests {
         #expect(race.eventID == eventID)
     }
 
+    /// The server archives the calendar and the results at their own pace: the results can
+    /// still say a race is upcoming once the calendar has it live, and are otherwise the latest.
+    @Test(arguments: [
+        (Competition.State.live, Competition.State?.some(.scheduled), Competition.State.live),
+        (.live, nil, .live),
+        (.live, .live, .live),
+        (.live, .finished, .finished),
+        (.live, .cancelled, .cancelled),
+        (.scheduled, .live, .live),
+        (.scheduled, .scheduled, .scheduled),
+        (.scheduled, nil, .scheduled),
+        (.cancelled, .scheduled, .scheduled),
+    ])
+    func stateByCalendarAndResults(calendar: Competition.State, results: Competition.State?, state: Competition.State) {
+        #expect(Competition.State(calendar: calendar, results: results) == state)
+    }
+
     @Test func category() throws {
         let women: Competition = try decode(race("R1", start: "2026-11-26T15:15:00Z", category: "SW"))
         #expect(women.category == .women)
