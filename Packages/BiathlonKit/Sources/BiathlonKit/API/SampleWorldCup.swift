@@ -11,7 +11,9 @@
         /// redistributing theirs.
         public static func sample(now: Date, liveRace: Bool = false) -> IBUClient {
             let worldCup = SampleWorldCup(now: now, liveRace: liveRace)
-            return IBUClient(baseURL: ibuBaseURL) { request in try worldCup.respond(to: request) }
+            return IBUClient(baseURL: URL(string: "https://sample.invalid/ibu/")!) { request in
+                try worldCup.respond(to: request)
+            }
         }
     }
 

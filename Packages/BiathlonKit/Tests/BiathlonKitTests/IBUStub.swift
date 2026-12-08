@@ -7,10 +7,13 @@ import Testing
     import FoundationNetworking
 #endif
 
+/// The address of a server's archive in the tests, which no request reaches.
+let archiveURL = URL(string: "https://server.test/ibu/")!
+
 /// An `IBUClient` answering from canned JSON, keyed by `Path?query` with the
 /// query items sorted as the client sends them (`Events?Level=1&SeasonId=2627`).
 func stubClient(_ routes: [String: String], status: Int = 200) -> IBUClient {
-    IBUClient(baseURL: IBUClient.ibuBaseURL, transport: stubTransport(routes, status: status))
+    IBUClient(baseURL: archiveURL, transport: stubTransport(routes, status: status))
 }
 
 func stubTransport(_ routes: [String: String], status: Int = 200) -> HTTPTransport {
@@ -51,7 +54,7 @@ actor Rendezvous {
 func rendezvousClient(_ routes: [String: String], together: [[String]]) -> IBUClient {
     let stub = stubTransport(routes)
     let meetings = together.map { keys in (keys: Set(keys), rendezvous: Rendezvous(count: keys.count)) }
-    return IBUClient(baseURL: IBUClient.ibuBaseURL) { request in
+    return IBUClient(baseURL: archiveURL) { request in
         let url = try #require(request.url)
         if let meeting = meetings.first(where: { $0.keys.contains(routeKey(url)) }) {
             try await meeting.rendezvous.arrive()

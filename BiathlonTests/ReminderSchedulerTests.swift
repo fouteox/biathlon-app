@@ -48,7 +48,7 @@ struct ReminderSchedulerTests {
     private func calendar(raceStart: Date? = nil, status: Int = 200) -> IBUClient {
         let now = now
         let start = (raceStart ?? now).formatted(.iso8601)
-        return IBUClient { request in
+        return IBUClient(baseURL: URL(string: "https://server.test/ibu/")) { request in
             let url = try #require(request.url)
             let body =
                 switch url.lastPathComponent {

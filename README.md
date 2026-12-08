@@ -9,7 +9,7 @@ BIATHLON_SERVER_URL=https://<worker>.<sous-domaine>.workers.dev ci_scripts/ci_po
 open Biathlon.xcodeproj
 ```
 
-Le dépôt est public et ne nomme pas l'adresse du Worker Cloudflare : le script l'écrit dans `Configs/Server.xcconfig`, que git ignore et que `Configs/Project.xcconfig` inclut. Sans elle, les alertes push restent coupées et l'app interroge l'IBU sans le cache du serveur. Les tests de l'app vérifient qu'elle est lue (`BundleURLsTests`) : n'importe quelle adresse en `https` leur convient, la CI prend `https://example.invalid`.
+Le dépôt est public et ne nomme pas l'adresse du Worker Cloudflare : le script l'écrit dans `Configs/Server.xcconfig`, que git ignore et que `Configs/Project.xcconfig` inclut. Sans elle, les alertes push restent coupées et l'app ne lit aucune donnée de l'IBU, qu'elle ne lit que dans l'archive du serveur (en Debug, `--sample-data` la fait tourner sur des données fictives). Les tests de l'app vérifient qu'elle est lue (`BundleURLsTests`) : n'importe quelle adresse en `https` leur convient, la CI prend `https://example.invalid`.
 
 Le projet Xcode est versionné et utilise des dossiers synchronisés : tout fichier ajouté sous `App/` fait partie de l'app, sous `Widgets/` de l'extension des widgets et des Live Activities, sous `Shared/` des deux, sous `BiathlonTests/` des tests de l'app et sous `BiathlonUITests/` de ses tests d'interface, sans modifier `Biathlon.xcodeproj/project.xcproj` (format JSON5 d'Xcode 27.2, lisible avec [xcode-project-format](https://github.com/apple/xcode-project-format)). Les réglages de compilation sont dans `Configs/Project.xcconfig` (communs), `Configs/Biathlon.xcconfig` (cible de l'app) et `Configs/BiathlonWidgets.xcconfig` (extension), `Configs/BiathlonTests.xcconfig` (tests de l'app), `Configs/BiathlonUITests.xcconfig` (tests d'interface), avec `Configs/Info.plist`, `Configs/BiathlonWidgets-Info.plist` et `Configs/Biathlon.entitlements`. Modifier ces fichiers plutôt que les réglages dans l'éditeur de projet d'Xcode.
 
@@ -57,7 +57,7 @@ La branche `main` est protégée par le ruleset `.github/rulesets/main.json` (à
 
 ## Structure
 
-- `Packages/BiathlonKit` : modèles, client de l'API biathlonresults.com et client du serveur (`ServerClient`), testés avec Swift Testing.
+- `Packages/BiathlonKit` : modèles, client des données de l'IBU lues dans l'archive du serveur (`IBUClient`, mêmes chemins que l'API biathlonresults.com) et client du serveur (`ServerClient`), testés avec Swift Testing.
 - `BiathlonTests` : les tests de l'app (App Attest, Live Activities des favoris, préférences, rappels).
 - `BiathlonUITests` : les tests d'interface (lecture des listes par VoiceOver, audit d'accessibilité).
 - `App` : l'app SwiftUI (iOS 27, Swift 6, isolation `MainActor` par défaut, Observation, SwiftData pour les favoris).

@@ -9,9 +9,9 @@ import Testing
 
 struct IBUClientTests {
     @Test func buildsSortedQuery() async throws {
-        let client = IBUClient(baseURL: IBUClient.ibuBaseURL) { request in
+        let client = IBUClient(baseURL: archiveURL) { request in
             let url = try #require(request.url)
-            #expect(url.absoluteString == IBUClient.ibuBaseURL.absoluteString + "Events?Level=1&SeasonId=2627")
+            #expect(url.absoluteString == archiveURL.absoluteString + "Events?Level=1&SeasonId=2627")
             return (Data("[]".utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
         #expect(try await client.events(season: SeasonID(rawValue: "2627")).isEmpty)
@@ -19,7 +19,7 @@ struct IBUClientTests {
 
     /// The app builds its base URL as the app does: the server URL plus `ibu/`.
     @Test(arguments: ["https://example.workers.dev", "https://example.workers.dev/"])
-    func usesTheServerCacheWithTheSamePaths(server: String) async throws {
+    func readsTheServersArchiveWithTheIBUsPaths(server: String) async throws {
         let baseURL = URL(string: server)!.appending(path: "ibu/")
         let client = IBUClient(baseURL: baseURL) { request in
             let url = try #require(request.url)
@@ -27,6 +27,19 @@ struct IBUClientTests {
             return (Data("[]".utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
         #expect(try await client.events(season: SeasonID(rawValue: "2627")).isEmpty)
+    }
+
+    /// The app reads the IBU's data from the server's archive alone: a build without a server reads none.
+    @Test func readsNothingWithoutAServer() async {
+        let client = IBUClient(baseURL: nil) { request in
+            Issue.record("Sent \(String(describing: request.url))")
+            throw URLError(.unsupportedURL)
+        }
+        let error = await #expect(throws: IBUError.self) { try await client.events(season: SeasonID(rawValue: "2627")) }
+        guard case .noServer? = error else {
+            Issue.record("Expected no server, got \(String(describing: error))")
+            return
+        }
     }
 
     @Test func httpErrorCarriesTheStatus() async {

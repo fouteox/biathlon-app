@@ -22,12 +22,12 @@ struct BundleURLsTests {
         #expect(Bundle.main.url(forInfoDictionaryKey: "BiathlonMissingURL") == nil)
     }
 
-    @Test func readsTheIBUThroughTheServersCache() throws {
+    @Test func readsTheIBUFromTheServersArchive() throws {
         let server = ServerClient(baseURL: try #require(URL(string: "https://example.com")))
-        #expect(IBUClient(cachedBy: server).baseURL == URL(string: "https://example.com/ibu/"))
+        #expect(IBUClient(archiveOf: server).baseURL == URL(string: "https://example.com/ibu/"))
     }
 
-    @Test func readsTheIBUDirectlyWithoutAServer() {
-        #expect(IBUClient(cachedBy: nil).baseURL == IBUClient.ibuBaseURL)
+    @Test func readsNoIBUDataWithoutAServer() {
+        #expect(IBUClient(archiveOf: nil).baseURL == nil)
     }
 }

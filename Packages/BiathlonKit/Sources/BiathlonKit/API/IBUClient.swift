@@ -4,17 +4,15 @@ import Foundation
     import FoundationNetworking
 #endif
 
-/// Client for the biathlonresults.com API.
-///
-/// `baseURL` can also point to the server's read-only cache (`/ibu/`), which
-/// exposes the same paths as the IBU API.
+/// Client for the IBU's data, read from the server's archive (`/ibu/`, server/src/index.ts), which
+/// answers with the paths and the JSON of the biathlonresults.com API: the app never reaches the
+/// IBU itself, which only the server reads (server/src/archive.ts).
 public struct IBUClient: Sendable {
-    public static let ibuBaseURL = URL(string: "https://biathlonresults.com/modules/sportapi/api/")!
-
-    public let baseURL: URL
+    /// The archive's address, `nil` for a build without a server, which then reads nothing.
+    public let baseURL: URL?
     private let transport: HTTPTransport
 
-    public init(baseURL: URL = IBUClient.ibuBaseURL, transport: @escaping HTTPTransport = URLSession.shared.transport) {
+    public init(baseURL: URL?, transport: @escaping HTTPTransport = URLSession.shared.transport) {
         self.baseURL = baseURL
         self.transport = transport
     }
@@ -87,6 +85,7 @@ public struct IBUClient: Sendable {
     // MARK: Transport
 
     func get<T: Decodable>(_ path: String, _ query: [String: String]) async throws -> T {
+        guard let baseURL else { throw IBUError.noServer }
         var url = baseURL.appending(path: path)
         url.append(queryItems: query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) })
         let (data, response) = try await transport(URLRequest(url: url))
@@ -100,8 +99,10 @@ public struct IBUClient: Sendable {
     }
 }
 
-/// Failures of the IBU API. The app shows its own message for them and logs the details.
+/// Failures to read the IBU's data. The app shows its own message for them and logs the details.
 public enum IBUError: Error {
+    /// The build has no server, whose archive alone the app reads.
+    case noServer
     case invalidResponse
     case http(Int)
     case decoding(path: String, underlying: any Error)

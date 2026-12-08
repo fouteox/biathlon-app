@@ -34,7 +34,7 @@ struct BiathlonApp: App {
 
 extension EnvironmentValues {
     /// The app injects the delegate's client, so screens and reminders share one.
-    @Entry var ibu = IBUClient()
+    @Entry var ibu = IBUClient(baseURL: nil)
     /// The notification server, `nil` for a build without one.
     @Entry var server: ServerClient? = nil
     /// The athletes the search finds, `nil` for a build without a server.

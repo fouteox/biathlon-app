@@ -78,7 +78,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             if sampleData { return (.sample(now: .now, liveRace: liveRace), nil) }
         #endif
         let server = Bundle.main.serverURL.map { ServerClient(baseURL: $0) }
-        return (IBUClient(cachedBy: server), server)
+        return (IBUClient(archiveOf: server), server)
     }
 
     /// The server's index of the athletes, kept in the caches for the next launch: the system may
