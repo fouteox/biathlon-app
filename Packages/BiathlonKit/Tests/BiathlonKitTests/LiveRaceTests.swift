@@ -121,14 +121,30 @@ struct LiveRaceTests {
         #expect(race.onRange.first?.shootings.last?.hitTargets == [true, true, false, false, false])
     }
 
-    @Test func targetsFillFromTheLeftWhenOnlyTheShotsAreKnown() {
-        #expect(
-            LiveRace.Shooting(shots: [true, false, true, true, true, true, false], penalties: 0, done: false)
-                .hitTargets == [true, true, true, true, true])
+    /// The first five shots at the targets in order, the spare rounds at those still standing.
+    @Test func targetsFollowTheShotsWhenOnlyTheyAreKnown() {
         #expect(
             LiveRace.Shooting(shots: [false, true], penalties: 4, done: false).hitTargets
-                == [true, false, false, false, false])
+                == [false, true, false, false, false])
+        #expect(
+            LiveRace.Shooting(shots: [true, false, true, false, true, false, true], penalties: 1, done: false)
+                .hitTargets == [true, true, true, false, true])
         #expect(LiveRace.Shooting(penalties: 1, done: true).hitTargets == nil)
+    }
+
+    /// The results tell as much as a race known only at the finish, or before anyone reaches a point.
+    @Test func aRaceTellsMoreThanItsResultsOncePastAPointBeforeTheFinish() throws {
+        let fixture = try Self.fixture()
+        #expect(fixture.race.tellsMoreThanResults)
+        #expect(fixture.fromResults.allSatisfy { !$0.update.tellsMoreThanResults })
+        let started = LiveRace(
+            points: fixture.race.points,
+            athletes: fixture.race.athletes.map {
+                LiveRace.Athlete(
+                    bib: $0.bib, athleteID: $0.athleteID, name: $0.name, shortName: $0.shortName, nation: $0.nation,
+                    start: $0.start, passings: [], shootings: [])
+            })
+        #expect(!started.tellsMoreThanResults)
     }
 
     @Test func favoritesAreTheAthletesOrTheirNations() throws {

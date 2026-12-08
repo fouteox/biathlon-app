@@ -21,6 +21,14 @@ extension LiveRace {
         }
     }
 
+    /// Whether the race tells more than its results do: someone on the range, or someone past a point
+    /// before the finish. Until then, as for a race the server only knows from its results, the
+    /// results say as much, with a relay's legs and the start list.
+    public var tellsMoreThanResults: Bool {
+        !onRange.isEmpty
+            || points.contains { point in point.kind != .finish && athletes.contains { $0.passing(at: point) != nil } }
+    }
+
     /// The last point anyone has passed, where the race is at: what its standings show first.
     public var latestPoint: Point? {
         points.last { point in athletes.contains { $0.passing(at: point) != nil } }
@@ -79,14 +87,17 @@ extension LiveRace.Athlete {
 }
 
 extension LiveRace.Shooting {
-    /// The five targets from left to right, `true` once hit. When the source only tells the shots,
-    /// the hits fill the targets from the left, the order athletes shoot them in; `nil` when it
-    /// tells neither.
+    /// The five targets from left to right, `true` once hit; `nil` when the source tells neither
+    /// them nor the shots. From the shots alone, in the order athletes usually shoot: the first five
+    /// at the targets from left to right, a relay's spare rounds at those still standing, from the left.
     public var hitTargets: [Bool]? {
         if let targets { return targets }
         guard let shots else { return nil }
-        let hits = min(shots.count { $0 }, 5)
-        return Array(repeating: true, count: hits) + Array(repeating: false, count: 5 - hits)
+        var targets = Array(shots.prefix(5)) + Array(repeating: false, count: max(0, 5 - shots.count))
+        for hit in shots.dropFirst(5) where hit {
+            if let standing = targets.firstIndex(of: false) { targets[standing] = true }
+        }
+        return targets
     }
 }
 

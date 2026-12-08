@@ -63,8 +63,8 @@ struct LiveRaceSourceTests {
         }
     }
 
-    /// Connections that fail, end, then bring news: the race carries over, and the pauses grow
-    /// until a message arrives.
+    /// Connections that each bring news then fail or end: the race carries over, and the pauses
+    /// grow until a connection stays open a minute.
     @Test func connectsAgainAfterEachLostConnection() async throws {
         struct Lost: Error {}
         let first = try JSONDecoder().decode(LiveMessage.self, from: Data(Self.race.utf8))
@@ -72,29 +72,32 @@ struct LiveRaceSourceTests {
         let connections = Recorded(0)
         let pauses = Recorded<[Duration]>([])
         let failures = Recorded(0)
+        // The clock, read as each connection opens and ends: the third stays open a minute.
+        let start = ContinuousClock.now
+        let readings: [Duration] = [.zero, .seconds(1), .seconds(2), .seconds(3), .seconds(4), .seconds(64)]
+        let reads = Recorded(0)
         let source = LiveRaceSource { raceID in
             #expect(raceID == "R1")
             let connection = connections.change { $0 += 1 }
             return AsyncThrowingStream { continuation in
-                switch connection {
-                case 1:
-                    continuation.yield(first)
+                continuation.yield(connection == 1 ? first : second)
+                if connection == 1 {
                     continuation.finish(throwing: Lost())
-                case 2: continuation.finish()
-                default:
-                    continuation.yield(second)
+                } else {
                     continuation.finish()
                 }
             }
         } sleep: { pause in
             // The third pause ends the test.
             if pauses.change({ $0.append(pause) }).count == 3 { throw CancellationError() }
+        } now: {
+            start + readings[reads.change { $0 += 1 } - 1]
         }
         var races: [LiveRace] = []
         for await race in source.follow(raceID: "R1", onFailure: { _ in failures.change { $0 += 1 } }) {
             races.append(race)
         }
-        #expect(races.map { $0.athletes.map(\.bib) } == [[], ["7"]])
+        #expect(races.last?.athletes.map(\.bib) == ["7"])
         #expect(races.last?.points.map(\.id) == ["finish"])
         #expect(pauses.value == [.seconds(1), .seconds(2), .seconds(1)])
         #expect(failures.value == 1)

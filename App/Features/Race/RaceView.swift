@@ -51,8 +51,8 @@ struct RaceView: View {
                 if competition.state.canBeFollowedLive, let listings = tvListings(of: competition) {
                     TVCoverageSection(listings: listings)
                 }
-                // Once the race being run tells anything, rather than the results, which tell less, later.
-                if isLive, !live.athletes.isEmpty {
+                // Once the race being run tells more than the results, which it does sooner.
+                if isLive, live.tellsMoreThanResults {
                     LiveRaceSections(race: live, favorites: FavoriteSet(favorites))
                 } else if !results.rows.isEmpty {
                     Section {
