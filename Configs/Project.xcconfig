@@ -22,6 +22,8 @@ LOCALIZATION_PREFERS_STRING_CATALOGS = YES
 SWIFT_EMIT_LOC_STRINGS = YES
 
 // Cloudflare Worker base URL (see server/README.md), read by the app and its widget; push
-// alerts stay off while empty. The double slash is escaped: xcconfig files treat // as the
-// start of a comment.
-BIATHLON_SERVER_URL = https:/$()/biathlon-server.fouteox.workers.dev
+// alerts stay off while empty. This public repository does not name it: it comes from
+// Server.xcconfig, which git ignores, written by ci_scripts/ci_post_clone.sh in Xcode Cloud and
+// in the GitHub CI, or by hand on a Mac.
+BIATHLON_SERVER_URL =
+#include? "Server.xcconfig"

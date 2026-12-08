@@ -108,6 +108,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: xcodebuild -version && swift --version
+      # The server's address, which the repository leaves out (Configs/Project.xcconfig), from the
+      # script Xcode Cloud runs: the tests never reach a server, so a reserved name does.
+      - run: ci_scripts/ci_post_clone.sh
+        env:
+          BIATHLON_SERVER_URL: https://example.invalid
       # The image's newest iPhone simulator, booted before the tests: left to xcodebuild, the
       # boot went on while the UI tests ran, and an app launch or the test runner's own start
       # could stall for minutes ("does not have a process ID", "Failed to terminate").
