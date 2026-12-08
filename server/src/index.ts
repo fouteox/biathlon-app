@@ -74,7 +74,7 @@ export default {
     }
 
     if (url.pathname.startsWith("/ibu/") && request.method === "GET") {
-      return archivedIBU(url, env, ctx);
+      return archivedIBU(request, url, env, ctx);
     }
 
     return new Response("Not found", { status: 404 });
@@ -170,8 +170,9 @@ async function athleteIndex(url: URL, env: Env, ctx: ExecutionContext): Promise<
  * IBU API, at its own pace, and keeps the archive up to date (src/archiver.ts, src/watcher.ts,
  * src/raceActivity.ts): no request of the app ever reaches the IBU API, and an answer not yet
  * archived is a 404. Each answer is cached for as long as its endpoint can wait, which spares R2's
- * reads; measured on 2026-10-19, the Cache API works on `*.workers.dev` too (`cf-cache-status: HIT`
- * on the second request).
+ * reads, and a client past its rate gets a 429 before any: these requests are anonymous, and their
+ * queries the client's. Measured on 2026-10-19, the Cache API works on `*.workers.dev` too
+ * (`cf-cache-status: HIT` on the second request).
  */
 const CACHE_SECONDS: Record<string, number> = {
   // Read every 20 seconds while the race is live.
@@ -185,7 +186,7 @@ const CACHE_SECONDS: Record<string, number> = {
   AnalyticResults: 60,
 };
 
-async function archivedIBU(url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
+async function archivedIBU(request: Request, url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
   const path = url.pathname.slice("/ibu/".length);
   const ttl = CACHE_SECONDS[path];
   if (ttl === undefined) return new Response("Not found", { status: 404 });
@@ -194,6 +195,8 @@ async function archivedIBU(url: URL, env: Env, ctx: ExecutionContext): Promise<R
   const cacheKey = new Request(url.toString());
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
+  const limited = await rateLimited(env.ARCHIVE_RATE_LIMITER, request);
+  if (limited) return limited;
 
   const archived = await env.IBU_ARCHIVE.get(archiveKey(path, url.searchParams));
   if (!archived) return new Response("Not found", { status: 404 });

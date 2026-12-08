@@ -24,9 +24,13 @@ async function archive(path: string, query: Record<string, string>, body: unknow
   await fetchIBU(env, path, query, new SubrequestBudget());
 }
 
-async function get(path: string): Promise<Response> {
+async function get(path: string, ip = "192.0.2.1"): Promise<Response> {
   const ctx = createExecutionContext();
-  const response = await worker.fetch(new Request(`https://server.test/ibu/${path}`), env, ctx);
+  const response = await worker.fetch(
+    new Request(`https://server.test/ibu/${path}`, { headers: { "cf-connecting-ip": ip } }),
+    env,
+    ctx,
+  );
   // The cache is filled once the response is sent.
   await waitOnExecutionContext(ctx);
   return response;
@@ -87,6 +91,34 @@ describe("GET /ibu/*", () => {
     await response.text();
     expect(requested).toEqual([]);
   });
+
+  it(
+    "answers 429 to an IP address past 60 requests a minute the cache can't answer, before reading the archive",
+    { timeout: 20_000 },
+    async () => {
+      // The local limiter counts in one-minute windows aligned to the clock (Miniflare's
+      // ratelimit-object.worker.js): requests that straddle two windows would never reach 61.
+      const left = 60_000 - (Date.now() % 60_000);
+      if (left < 10_000) await new Promise((resolve) => setTimeout(resolve, left));
+      await archive("Results", { RaceId: "1" });
+      await archive("Results", { RaceId: "61" });
+      expect((await get("Results?RaceId=1")).status).toBe(200);
+      for (let race = 2; race <= 60; race += 1) {
+        const missing = await get(`Results?RaceId=${race}`);
+        expect(missing.status).toBe(404);
+        await missing.text();
+      }
+
+      const limited = await get("Results?RaceId=61");
+
+      expect(limited.status).toBe(429);
+      expect(limited.headers.get("retry-after")).toBe("60");
+      await limited.text();
+      // The cache still answers that address, and the archive other addresses.
+      expect(await (await get("Results?RaceId=1")).json()).toEqual(LIVE_RESULTS);
+      expect(await (await get("Results?RaceId=61", "192.0.2.2")).json()).toEqual(LIVE_RESULTS);
+    },
+  );
 });
 
 describe("fetchIBU", () => {
