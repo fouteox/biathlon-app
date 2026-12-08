@@ -13,6 +13,7 @@ struct NationView: View {
     @State private var headlines = Loader<[Headline]>()
     /// The athletes first, what the screen is for; the press in a tab of its own.
     @State private var pane = ScreenPane.main
+    @AppStorage(PressLanguage.storageKey) private var pressLanguage = PressLanguage.automatic
 
     init(nation: String, category: RaceCategory) {
         self.nation = nation
@@ -43,6 +44,10 @@ struct NationView: View {
             }
             // A text item and a symbol item in groups of their own.
             ToolbarSpacer(.fixed)
+            if pane == .news {
+                ToolbarItem { PressLanguageMenu() }
+                ToolbarSpacer(.fixed)
+            }
             ToolbarItem {
                 FavoriteButton(kind: .nation, key: nation, name: Nation.localizedName(nation), nation: nation)
             }
@@ -52,10 +57,21 @@ struct NationView: View {
             loader.reset()
             headlines.reset()
         }
-        .task(id: category) {
-            await load()
+        .task(id: category) { await load() }
+        // The articles of another language replace the list, not follow it.
+        .onChange(of: pressLanguage) { headlines.reset() }
+        // The team's press once the standings name its athletes, again for another category or
+        // language: one task, which a change cancels, whatever order the loads end in.
+        .task(id: TeamPressSearch(category: category, language: pressLanguage, ranked: loader.state.value != nil)) {
             await loadHeadlines()
         }
+    }
+
+    private struct TeamPressSearch: Equatable {
+        let category: RaceCategory
+        let language: PressLanguage
+        /// Whether the category's standings are loaded.
+        let ranked: Bool
     }
 
     /// The nation's athletes in the category's overall standings.
@@ -83,8 +99,8 @@ struct NationView: View {
     /// The team's press, once the standings name its athletes.
     private func loadHeadlines() async {
         guard let standings = loader.state.value else { return }
-        await headlines.load {
-            try await news.headlines(about: .team(nation: nation, standings: standings), in: .reader)
+        await headlines.loadPress {
+            try await news.headlines(about: .team(nation: nation, standings: standings), in: $0.editions)
         }
     }
 }

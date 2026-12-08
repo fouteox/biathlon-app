@@ -22,9 +22,9 @@ enum NewsSubject: Hashable {
         }
     }
 
-    /// The articles, in the edition of the reader's language. A team's search names the athletes
-    /// of its nation in the standings, which it loads first.
-    func headlines(ibu: IBUClient, news: NewsClient) async throws -> [Headline] {
+    /// The articles, in the language picked for the press. A team's search names the athletes of
+    /// its nation in the standings, which it loads first.
+    func headlines(ibu: IBUClient, news: NewsClient, in language: PressLanguage) async throws -> [Headline] {
         let topic: NewsTopic =
             switch self {
             case .biathlon: .biathlon
@@ -35,13 +35,8 @@ enum NewsSubject: Hashable {
                     standings: try await ibu.worldCupStandings(category: category, discipline: .total, now: .now))
             case .event(let event): .event(place: event.shortDescription, start: event.startDate, end: event.endDate)
             }
-        return try await news.headlines(about: topic, in: .reader)
+        return try await news.headlines(about: topic, in: language.editions)
     }
-}
-
-extension NewsEdition {
-    /// The edition of the reader's languages, in the order of their settings.
-    static var reader: NewsEdition { NewsEdition(preferring: Locale.preferredLanguages) }
 }
 
 extension NewsTopic {

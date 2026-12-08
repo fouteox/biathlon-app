@@ -9,6 +9,7 @@ struct NewsView: View {
     @Environment(\.ibu) private var ibu
     @Environment(\.news) private var news
     @State private var loader = Loader<[Headline]>()
+    @AppStorage(PressLanguage.storageKey) private var language = PressLanguage.automatic
 
     var body: some View {
         PressList(state: loader.state, retry: load)
@@ -16,11 +17,16 @@ struct NewsView: View {
             .navigationTitle(subject.title)
             .pressSubtitle(subject != .biathlon)
             .navigationBarTitleDisplayMode(.inline)
-            .task { await load() }
+            .toolbar {
+                ToolbarItem { PressLanguageMenu() }
+            }
+            // The articles of another language replace the list, not follow it.
+            .onChange(of: language) { loader.reset() }
+            .task(id: language) { await load() }
     }
 
     private func load() async {
-        await loader.load { try await subject.headlines(ibu: ibu, news: news) }
+        await loader.loadPress { try await subject.headlines(ibu: ibu, news: news, in: $0) }
     }
 }
 
@@ -51,7 +57,7 @@ struct PressList: View {
                         ForEach(headlines) { HeadlineRow(headline: $0) }
                     } footer: {
                         if !headlines.isEmpty {
-                            Text("Headlines from Google News. Each article opens on its outlet's site.")
+                            PressCredit()
                         }
                     }
                 }

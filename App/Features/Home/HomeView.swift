@@ -10,6 +10,8 @@ struct HomeView: View {
     @Environment(\.news) private var news
     /// The latest biathlon articles, below the races: loaded on their own, the races show without them.
     @State private var headlines = Loader<[Headline]>()
+    /// Picked on the press page, whose language the home screen's articles follow.
+    @AppStorage(PressLanguage.storageKey) private var pressLanguage = PressLanguage.automatic
 
     var body: some View {
         LoadableView(state: homeFeed.state, retry: homeFeed.load) { feed in
@@ -91,14 +93,18 @@ struct HomeView: View {
                 }
             }
         }
+        // The articles of another language replace the section, not follow it.
+        .onChange(of: pressLanguage) { headlines.reset() }
         // Again each time the tab shows: the press moves faster than the races.
-        .task { await loadHeadlines() }
+        .task(id: pressLanguage) { await loadHeadlines() }
     }
 
     private var favoriteSet: FavoriteSet { FavoriteSet(favorites) }
 
     private func loadHeadlines() async {
-        await headlines.load { try await NewsSubject.biathlon.headlines(ibu: ibu, news: news) }
+        await headlines.loadPress {
+            try await NewsSubject.biathlon.headlines(ibu: ibu, news: news, in: $0)
+        }
     }
 
     /// The top of the standings, then the favorites ranked below it.

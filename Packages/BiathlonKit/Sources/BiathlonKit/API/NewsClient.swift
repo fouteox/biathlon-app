@@ -24,13 +24,50 @@ public struct NewsClient: Sendable {
 
     /// The articles about `topic` in `edition`, newest first, each title and each link once.
     public func headlines(about topic: NewsTopic, in edition: NewsEdition) async throws -> [Headline] {
+        Self.newestFirst(try await search(topic, in: edition))
+    }
+
+    /// The articles about `topic` in every one of `editions`, searched together and listed as one,
+    /// newest first, each title and each link once. Editions of different languages share almost
+    /// no article: 3 titles of 259 about Franziska Preuß in French, German and English, none of 300
+    /// about Lou Jeanmonnot (checked on 2026-12-08). An edition that fails leaves the others; the
+    /// first failure surfaces only when none answers.
+    public func headlines(about topic: NewsTopic, in editions: [NewsEdition]) async throws -> [Headline] {
+        let answers = await withTaskGroup(of: (Int, Result<[Headline], any Error>).self) { group in
+            for (index, edition) in editions.enumerated() {
+                group.addTask {
+                    do {
+                        return (index, .success(try await search(topic, in: edition)))
+                    } catch {
+                        return (index, .failure(error))
+                    }
+                }
+            }
+            var answers: [(Int, Result<[Headline], any Error>)] = []
+            for await answer in group { answers.append(answer) }
+            return answers.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+        let found = answers.compactMap { try? $0.get() }
+        if found.isEmpty, let first = answers.first {
+            _ = try first.get()
+        }
+        return Self.newestFirst(found.flatMap(\.self))
+    }
+
+    /// The edition's articles, in the feed's order.
+    private func search(_ topic: NewsTopic, in edition: NewsEdition) async throws -> [Headline] {
         var request = URLRequest(url: Self.url(of: topic, in: edition))
         // Google News sometimes takes seconds to answer: the screens go without the press sooner.
         request.timeoutInterval = 15
         let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse else { throw NewsError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else { throw NewsError.http(http.statusCode) }
-        let headlines = try RSSItems(data: data).items.compactMap(Headline.init(item:))
+        return try RSSItems(data: data).items.compactMap(Headline.init(item:))
+    }
+
+    /// Newest first, each title and each link once: an agency's dispatch, which several outlets
+    /// print under the same title, shows only in its newest print.
+    private static func newestFirst(_ headlines: [Headline]) -> [Headline] {
         var titles = Set<String>()
         var links = Set<URL>()
         return headlines.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
@@ -67,16 +104,28 @@ public struct NewsEdition: Hashable, Sendable {
         NewsEdition(language: "en", region: "GB", interfaceLanguage: "en-GB"),
     ]
 
+    /// The languages of the editions, in the order the app offers them.
+    public static let languages = ["fr", "de", "en"]
+
+    /// The American English edition, for a reader whose languages have none.
+    private static let english = all.first { $0.language == "en" }!
+
     /// The edition of the reader's first language that has one (`Locale.preferredLanguages`, such
     /// as `de-AT`), for their country when it has one; else the American English edition.
     public init(preferring languages: [String]) {
         let editions = languages.lazy.compactMap { identifier -> NewsEdition? in
             let language = Locale.Language(identifier: identifier)
-            guard let code = language.languageCode?.identifier else { return nil }
-            let editions = Self.all.filter { $0.language == code }
-            return editions.first { $0.region == language.region?.identifier } ?? editions.first
+            guard let code = language.languageCode?.identifier, Self.languages.contains(code) else { return nil }
+            return NewsEdition(language: code, region: language.region?.identifier)
         }
-        self = editions.first ?? Self.all.first { $0.language == "en" }!
+        self = editions.first ?? Self.english
+    }
+
+    /// The edition of `language` (`de`) for `region` (`AT`) when it has one, else the language's
+    /// first; the American English edition for a language without one.
+    public init(language: String, region: String?) {
+        let editions = Self.all.filter { $0.language == language }
+        self = editions.first { $0.region == region } ?? editions.first ?? Self.english
     }
 
     private init(language: String, region: String, interfaceLanguage: String) {

@@ -21,7 +21,7 @@ struct HeadlinesSection: View {
             } header: {
                 Text("News")
             } footer: {
-                Text("Headlines from Google News. Each article opens on its outlet's site.")
+                PressCredit()
             }
         }
     }

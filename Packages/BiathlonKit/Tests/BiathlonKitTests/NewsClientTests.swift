@@ -111,6 +111,36 @@ struct NewsClientTests {
         await #expect(throws: NewsError.self) { try await client.headlines(about: .biathlon, in: Self.france) }
     }
 
+    /// Every edition is searched, and the articles show as one list, each title and each link
+    /// once: here the three editions answer the same feed.
+    @Test func searchesSeveralEditionsAsOne() async throws {
+        let requested = Requested()
+        let editions = NewsEdition.languages.map { NewsEdition(language: $0, region: nil) }
+        let headlines = try await client(requested: requested).headlines(about: .biathlon, in: editions)
+        let languages = await requested.requests.compactMap { request in
+            URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "hl" }?
+                .value
+        }
+        #expect(Set(languages) == ["fr", "de", "en-US"])
+        #expect(try await headlines == client().headlines(about: .biathlon, in: Self.france))
+    }
+
+    /// An edition that fails leaves the others' articles; when none answers, the failure shows.
+    @Test func anEditionThatFailsLeavesTheOthers() async throws {
+        let body = try fixture()
+        let client = NewsClient { request in
+            let german = request.url?.query()?.contains("hl=de") == true
+            return (
+                german ? Data() : body,
+                HTTPURLResponse(url: request.url!, statusCode: german ? 503 : 200, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        let german = NewsEdition(language: "de", region: nil)
+        let headlines = try await client.headlines(about: .biathlon, in: [german, Self.france])
+        #expect(headlines.count == 3)
+        await #expect(throws: NewsError.self) { try await client.headlines(about: .biathlon, in: [german]) }
+    }
+
     // MARK: Editions
 
     /// The reader's first language that has an edition, for their country when it has one; else
@@ -128,6 +158,18 @@ struct NewsClientTests {
         #expect(edition.language == language)
         #expect(edition.region == region)
         #expect(edition.interfaceLanguage == interfaceLanguage)
+    }
+
+    /// A language the reader picks, for their country when it has an edition of it; else the
+    /// language's first. A language without an edition reads American English.
+    @Test(arguments: [
+        ("de", "AT", "de", "AT"), ("de", "FR", "de", "DE"), ("de", nil, "de", "DE"), ("fr", "CA", "fr", "CA"),
+        ("fr", "DE", "fr", "FR"), ("en", "GB", "en", "GB"), ("en", "FR", "en", "US"), ("it", "IT", "en", "US"),
+    ])
+    func picksTheEditionOfAPickedLanguage(language: String, region: String?, edition: String, country: String) {
+        let picked = NewsEdition(language: language, region: region)
+        #expect(picked.language == edition)
+        #expect(picked.region == country)
     }
 
     // MARK: Queries
