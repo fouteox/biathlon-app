@@ -49,7 +49,7 @@ Pour avoir Swift dans le conteneur, coller `scripts/cloud-setup.sh` dans le « S
 La branche `main` est protégée par le ruleset `.github/rulesets/main.json` (à importer dans Settings > Rules > Rulesets) : pas de push direct ni de force-push, pas de suppression, et une PR ne fusionne que si :
 
 - toutes les conversations sont résolues ;
-- la CI est verte (`BiathlonKit (Linux)`, `App (iOS Simulator)`, `Swift format`). Sur une PR, elle ne lance un job que si la PR touche un fichier qu'il lit (`scripts/ci-jobs.sh`) : un job écarté est rapporté « skipped », ce que le ruleset accepte comme un succès. Sur `main`, tous les jobs tournent ;
+- la CI est verte (`BiathlonKit (Linux)`, `App (iOS Simulator)`, `Server (Cloudflare Worker)`, `Swift format`). Sur une PR, elle ne lance un job que si la PR touche un fichier qu'il lit (`scripts/ci-jobs.sh`) : un job écarté est rapporté « skipped », ce que le ruleset accepte comme un succès. Sur `main`, la même règle compare chaque fusion au commit précédent de `main` : un job écarté a déjà tourné sur les mêmes fichiers au commit précédent ;
 - le statut `Codex approval` est vert. Il est publié par `.github/workflows/codex-gate.yml` quand le dernier verdict de Codex sur le dernier commit est sans remarque (👍 sur la description de la PR, ou commentaire « Didn't find any major issues » qui cite ce commit), et que chaque fil ouvert par Codex a reçu au moins une réponse.
 
 ## Structure
