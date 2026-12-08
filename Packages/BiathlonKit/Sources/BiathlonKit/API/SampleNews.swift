@@ -29,7 +29,8 @@
                 let found = titles.enumerated().filter { _, title in
                     phrases.isEmpty || phrases.contains { title.lowercased().contains($0) }
                 }
-                // RFC 822, as RSS writes dates.
+                // RFC 822, as RSS writes dates. The outlet goes without its site, whose icon would
+                // come from the network.
                 let dates = DateFormatter()
                 dates.locale = Locale(identifier: "en_US_POSIX")
                 dates.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
@@ -38,7 +39,7 @@
                     <item><title>\(title) - Sample News</title>\
                     <link>https://news.example.com/\(index)</link>\
                     <pubDate>\(dates.string(from: now.addingTimeInterval(-3_600 * Double(index + 1))))</pubDate>\
-                    <source url="https://news.example.com">Sample News</source></item>
+                    <source>Sample News</source></item>
                     """
                 }
                 let feed = #"<?xml version="1.0"?><rss version="2.0"><channel>"# + items.joined() + "</channel></rss>"

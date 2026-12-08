@@ -171,7 +171,8 @@
                 let name = try #require(row.athleteName)
                 let headlines = try await news.headlines(about: .athlete(name), in: edition)
                 #expect(headlines.count == 1)
-                #expect(headlines.allSatisfy { $0.date != nil && $0.source == "Sample News" })
+                // Without an icon, which would come from the network.
+                #expect(headlines.allSatisfy { $0.date != nil && $0.source == "Sample News" && $0.icon == nil })
                 #expect(all.contains(headlines[0]))
             }
             let team = try await news.headlines(

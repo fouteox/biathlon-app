@@ -43,10 +43,24 @@ struct NewsClientTests {
             ])
         #expect(headlines.map(\.source) == ["", "Nordic News", "L'Hebdo du Ski"])
         #expect(
+            headlines.map(\.site) == [
+                nil, URL(string: "https://news.example.com"), URL(string: "https://ski.example.com"),
+            ])
+        #expect(
             headlines.map(\.date) == [
                 date("2026-12-06T12:35:32Z"), date("2026-12-05T11:59:52Z"), date("2026-12-04T08:02:37Z"),
             ])
         #expect(headlines[1].url == URL(string: "https://news.google.com/rss/articles/CBMiFictionalArticleOne?oc=5"))
+    }
+
+    /// Google's service finds the outlet's icon from its site's address; an outlet without a site
+    /// goes without.
+    @Test func asksGoogleForTheOutletsIcon() {
+        let url = URL(string: "https://news.google.com/rss/articles/CBMiFictionalArticleOne?oc=5")!
+        let site = URL(string: "https://www.nordic.example.com")
+        let headline = Headline(title: "Biathlon", url: url, date: nil, source: "Nordic News", site: site)
+        #expect(headline.icon == URL(string: "https://www.google.com/s2/favicons?domain=www.nordic.example.com&sz=64"))
+        #expect(Headline(title: "Biathlon", url: url, date: nil, source: "Nordic News").icon == nil)
     }
 
     /// An agency's dispatch, which several outlets print under the same title, shows once: the
