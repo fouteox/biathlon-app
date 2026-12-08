@@ -4,21 +4,17 @@ updates:
     directory: /server
     schedule:
       interval: weekly
-  # The image the server is built and tested in.
+  # The image the server is tested and deployed in.
   - package-ecosystem: docker
     directory: /server
     schedule:
       interval: weekly
-    # Node.js changes its major version by hand, together with the deploy workflow's
-    # (.github/actions/server-setup).
+    # Node.js changes its major version by hand.
     ignore:
       - dependency-name: node
         update-types:
           - version-update:semver-major
   - package-ecosystem: github-actions
-    # The workflows, and the composite actions they share.
-    directories:
-      - /
-      - /.github/actions/*
+    directory: /
     schedule:
       interval: weekly

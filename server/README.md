@@ -50,7 +50,7 @@ Each `PUT` and `DELETE` on `/v1/devices/:token` and `/v1/live-activity-starts/:t
    curl https://biathlon-server.<subdomain>.workers.dev/v1/health
    ```
 
-3. Every later deploy is automatic: each push to `main` that changes `server/` runs the `Deploy server` workflow (`.github/workflows/deploy-server.yml`), which runs the checks on that commit, then `npm run deploy`, then checks `/v1/health`. It reads two secrets of the `production` environment of the GitHub repository (Settings > Environments), whose deployment branches are limited to `main`:
+3. Every later deploy is automatic: on each push to `main` that changes what the Worker runs (`scripts/ci-jobs.sh`), the CI's `Deploy server` job (`.github/workflows/ci.yml`) waits for the `Server (Cloudflare Worker)` job to pass on that commit, runs `npm run deploy` in the same container (`scripts/server.sh run deploy`), then checks `/v1/health`. It reads two secrets of the `production` environment of the GitHub repository (Settings > Environments), whose deployment branches are limited to `main`:
    - `CLOUDFLARE_ACCOUNT_ID`: the account ID (Workers & Pages > Account details);
    - `CLOUDFLARE_API_TOKEN`: an account API token (Manage account > Account API tokens > Create Token) from the **Edit Cloudflare Workers** template, with **Account > D1 > Edit** added and scoped to this account only.
 
