@@ -87,16 +87,17 @@
             }
         }
 
-        /// The calendar's season picker goes back to the 1950s.
         /// The search finds a fictional athlete whose profile opens.
         @Test func searchFindsAnAthleteByEitherName() async throws {
-            let client = IBUClient.sample(now: .now)
-            let byFamilyName = try await client.searchAthletes("mart")
+            let index = try await AthleteDirectory.sample(now: .now).latestIndex()
+            let byFamilyName = index.search("mart")
             #expect(byFamilyName.map(\.name) == ["Hugo MARTEL"])
-            #expect(try await client.searchAthletes("Hugo Martel").map(\.id) == byFamilyName.map(\.id))
+            #expect(index.search("Hugo Martel").map(\.id) == byFamilyName.map(\.id))
             let athlete = try #require(byFamilyName.first)
+            let client = IBUClient.sample(now: .now)
             #expect(try await client.athlete(id: athlete.id).fullName == "Hugo MARTEL")
-            #expect(try await client.searchAthletes("zz").isEmpty)
+            #expect(try await client.athleteResults(id: athlete.id).count == athlete.results)
+            #expect(index.search("zz").isEmpty)
         }
 
         /// Asked for, a race is live on any day, with provisional results, and the home shows it.

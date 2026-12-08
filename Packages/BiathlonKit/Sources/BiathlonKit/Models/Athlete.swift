@@ -112,7 +112,8 @@ public struct AthleteResult: Decodable, Identifiable, Hashable, Sendable {
         return SeasonID(rawValue: season.replacing("/", with: ""))
     }
 
-    private static let worldCupLevels: Set = ["WC", "WCH", "OWG"]
+    /// The server counts the same circuits in its athletes' index (`WORLD_CUP_LEVELS`).
+    static let worldCupLevels: Set = ["WC", "WCH", "OWG"]
 }
 
 extension AthleteName {

@@ -17,6 +17,7 @@ struct BiathlonApp: App {
                 .environment(appDelegate.homeFeed)
                 .environment(\.ibu, appDelegate.client)
                 .environment(\.server, appDelegate.server)
+                .environment(\.athletes, appDelegate.athletes)
                 .environment(\.wikidata, appDelegate.wikidata)
                 .environment(\.news, appDelegate.news)
                 // Cancelled and run again at each change of phase.
@@ -36,6 +37,8 @@ extension EnvironmentValues {
     @Entry var ibu = IBUClient()
     /// The notification server, `nil` for a build without one.
     @Entry var server: ServerClient? = nil
+    /// The athletes the search finds, `nil` for a build without a server.
+    @Entry var athletes: AthleteDirectory? = nil
     /// Finds the athletes' Wikipedia articles.
     @Entry var wikidata = WikidataClient(userAgent: Bundle.main.wikimediaUserAgent)
     /// Searches the press.

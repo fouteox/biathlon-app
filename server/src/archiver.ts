@@ -1,7 +1,8 @@
 // Reads from the IBU API, once, everything the app can show, for the archive (src/archive.ts):
 // the calendar of every season since 1957-58, each race's results and rankings, the standings
 // since 1977-78, and every athlete who raced; then, in the current season, each race once final,
-// its athletes and the standings again. The app's own reads keep archiving the rest.
+// its athletes and the standings again. The app's own reads keep archiving the rest. It indexes
+// the athletes it reads, whom the app searches (`GET /v1/athletes`).
 
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -57,6 +58,12 @@ export const FIRST_SEASON = "5758";
 /** The first World Cup season, the oldest with standings, as the app shows it (`SeasonID.firstWorldCup`). */
 export const FIRST_STANDINGS_SEASON = "7778";
 
+/**
+ * The circuits of the races the app follows, `Level` in an athlete's results: the World Cup, the
+ * World Championships and the Olympics (`AthleteResult.worldCupLevels`).
+ */
+export const WORLD_CUP_LEVELS = ["WC", "WCH", "OWG"];
+
 /** The most shootings of a race: an individual's four. */
 const MAX_SHOOTINGS = 4;
 
@@ -110,17 +117,54 @@ const REQUESTS: Record<string, number> = {
   standings: standingsCupIds(FIRST_SEASON).length,
 };
 
-const SCHEMA = `
-  CREATE TABLE IF NOT EXISTS units (
-    unit TEXT PRIMARY KEY,
-    priority INTEGER NOT NULL,
-    due INTEGER NOT NULL,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    race TEXT,
-    done INTEGER NOT NULL DEFAULT 0
-  );
-  CREATE INDEX IF NOT EXISTS units_pending ON units (priority, due) WHERE done = 0;
-`;
+/**
+ * The archiver's storage, each migration applied once, in order, before any call
+ * (https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/),
+ * counted in `migrations`: Durable Objects don't support `PRAGMA user_version`.
+ */
+const MIGRATIONS = [
+  // The units of work, which the first archiver created without counting migrations.
+  `CREATE TABLE IF NOT EXISTS units (
+     unit TEXT PRIMARY KEY,
+     priority INTEGER NOT NULL,
+     due INTEGER NOT NULL,
+     attempts INTEGER NOT NULL DEFAULT 0,
+     race TEXT,
+     done INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE INDEX IF NOT EXISTS units_pending ON units (priority, due) WHERE done = 0;`,
+  // The athletes' index, filled as the athletes are read: those read already, again.
+  `CREATE TABLE athletes (
+     id TEXT PRIMARY KEY,
+     family_name TEXT NOT NULL,
+     given_name TEXT NOT NULL,
+     nation TEXT,
+     results INTEGER NOT NULL
+   );
+   UPDATE units SET done = 0, attempts = 0 WHERE unit LIKE 'athlete:%' AND done = 1;`,
+];
+
+/** Applies the migrations `sql` lacks. */
+export function migrate(sql: SqlStorage): void {
+  sql.exec("CREATE TABLE IF NOT EXISTS migrations (id INTEGER PRIMARY KEY)");
+  const applied = sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM migrations").one().count;
+  MIGRATIONS.slice(applied).forEach((migration, index) => {
+    sql.exec(migration);
+    sql.exec("INSERT INTO migrations (id) VALUES (?)", applied + index + 1);
+  });
+}
+
+/**
+ * An athlete the archive keeps, as the app searches them (`IndexedAthlete`): their names, their
+ * nation and the number of their results on the World Cup circuit.
+ */
+export type IndexedAthlete = {
+  id: string;
+  familyName: string;
+  givenName: string;
+  nation: string | null;
+  results: number;
+};
 
 /**
  * The archiver, one Durable Object (`getByName(ARCHIVER_NAME)`) that each cron run hands a run
@@ -135,7 +179,17 @@ export class IBUArchiver extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    ctx.storage.sql.exec(SCHEMA);
+    void ctx.blockConcurrencyWhile(async () => migrate(ctx.storage.sql));
+  }
+
+  /** Every athlete indexed, by id. */
+  athletes(): IndexedAthlete[] {
+    return this.ctx.storage.sql
+      .exec<IndexedAthlete>(
+        `SELECT id, family_name AS familyName, given_name AS givenName, nation, results
+         FROM athletes ORDER BY id`,
+      )
+      .toArray();
   }
 
   /** Reads what is due at `now`, as much as a run may. Logs its failures, and never throws. */
@@ -278,15 +332,27 @@ class Crawl {
   }
 
   /**
-   * The athlete's biography and results: read again from the IBU API after `race`, if any, which
-   * their results must then list, or the athlete is read again later.
+   * The athlete's biography and results, then their entry in the index: read again from the IBU
+   * API after `race`, if any, which their results must then list, or the athlete is read again later.
    */
   private async readAthlete(athlete: string, race: string | null): Promise<Outcome> {
     const refresh = race !== null;
-    const failed = await this.readAll([["CISBios", { IBUId: athlete }]], refresh);
-    const results = await this.read<AthleteResults>("AllResults", { IBUId: athlete }, refresh);
-    if (failed) return "failed";
-    return race === null || (results.Results ?? []).some((row) => row.RaceId === race) ? "done" : "late";
+    const bio = await this.read<AthleteBio>("CISBios", { IBUId: athlete }, refresh);
+    const results = (await this.read<AthleteResults>("AllResults", { IBUId: athlete }, refresh)).Results ?? [];
+    this.sql.exec(
+      `INSERT INTO athletes (id, family_name, given_name, nation, results) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET
+         family_name = excluded.family_name,
+         given_name = excluded.given_name,
+         nation = excluded.nation,
+         results = excluded.results`,
+      athlete,
+      bio.FamilyName ?? "",
+      bio.GivenName ?? "",
+      bio.NAT ?? null,
+      results.filter((row) => WORLD_CUP_LEVELS.includes(row.Level ?? "")).length,
+    );
+    return race === null || results.some((row) => row.RaceId === race) ? "done" : "late";
   }
 
   private async readStandings(season: string): Promise<Outcome> {
@@ -390,9 +456,16 @@ interface RaceAnswer {
   Results?: { IBUId?: string | null; IsTeam?: boolean | null }[] | null;
 }
 
-/** The field of `AllResults` the archiver reads. */
+/** The fields of `CISBios` the archiver reads. */
+interface AthleteBio {
+  FamilyName?: string | null;
+  GivenName?: string | null;
+  NAT?: string | null;
+}
+
+/** The fields of `AllResults` the archiver reads. */
 interface AthleteResults {
-  Results?: { RaceId?: string | null }[] | null;
+  Results?: { RaceId?: string | null; Level?: string | null }[] | null;
 }
 
 function kind(unit: Unit): string {

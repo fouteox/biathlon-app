@@ -67,6 +67,10 @@ export default {
       return json({ coverage: TV_COVERAGE }, 200, { "cache-control": "public, max-age=3600" });
     }
 
+    if (url.pathname === "/v1/athletes" && request.method === "GET") {
+      return athleteIndex(url, env, ctx);
+    }
+
     if (url.pathname === "/v1/health" && request.method === "GET") {
       return json({ apns: await probe("sandbox", env.APNS_TOPIC) });
     }
@@ -141,6 +145,25 @@ async function registerToken<Registration>(request: Request, env: Env, token: st
   if (registration !== undefined) await store.save(env.DB, registration, auth.keyId, Date.now());
   else await store.delete(env.DB, token, auth.keyId);
   return new Response(null, { status: 204 });
+}
+
+/** How long the athletes' index is cached: it changes with the athletes the archiver reads. */
+const ATHLETE_INDEX_SECONDS = 3600;
+
+/**
+ * Every athlete the archive keeps, whom the app searches on the device: from the archiver's
+ * storage, each of whose rows a request reads, so cached, whatever the query.
+ */
+async function athleteIndex(url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const cache = caches.default;
+  const cacheKey = new Request(new URL(url.pathname, url).toString());
+  const hit = await cache.match(cacheKey);
+  if (hit) return hit;
+
+  const athletes = await env.IBU_ARCHIVER.getByName(ARCHIVER_NAME).athletes();
+  const response = json({ athletes }, 200, { "cache-control": `public, max-age=${ATHLETE_INDEX_SECONDS}` });
+  ctx.waitUntil(cache.put(cacheKey, response.clone()));
+  return response;
 }
 
 /**

@@ -26,6 +26,16 @@ public struct ServerClient: Sendable {
         return try Self.decode(route) { try TVGuide(json: data) }
     }
 
+    // MARK: Athletes
+
+    /// Every athlete the server's archive keeps, whom the app searches on the device.
+    public func athletes() async throws -> [IndexedAthlete] {
+        let route = "v1/athletes"
+        let (status, data) = try await perform(URLRequest(url: baseURL.appending(path: route)))
+        guard status == 200 else { throw ServerError(status: status, body: data) }
+        return try Self.decode(route) { try JSONDecoder().decode(AthleteIndexBody.self, from: data) }.athletes
+    }
+
     // MARK: Live Activities
 
     /// The APNs broadcast channel of the race's Live Activities in `environment`.
@@ -110,6 +120,10 @@ public struct ServerClient: Sendable {
 
     private struct Challenge: Decodable {
         let challenge: String
+    }
+
+    private struct AthleteIndexBody: Decodable {
+        let athletes: [IndexedAthlete]
     }
 
     private struct KeyRegistration: Encodable {

@@ -1,6 +1,7 @@
 {
   "firstSeason": "5758",
   "firstStandingsSeason": "7778",
+  "worldCupLevels": ["WC", "WCH", "OWG"],
   "standings": {
     "season": "2627",
     "cupIds": [

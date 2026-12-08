@@ -2,14 +2,13 @@ import BiathlonKit
 import SwiftData
 import SwiftUI
 
-/// Athletes, active or former, by the start of their names, from the IBU's own search.
+/// Athletes, active or former, from the server's index, searched on the device as one types
+/// (`AthleteIndex`): the copy kept on the device answers at once, then the server's.
 struct SearchView: View {
-    @Environment(\.ibu) private var ibu
+    @Environment(\.athletes) private var athletes
     @Query(sort: \Favorite.addedAt) private var favorites: [Favorite]
     @State private var text = ""
-    @State private var loader = Loader<[AthleteMatch]>()
-    /// Bumped by "Try again": a retry is a search of its own, which a new query cancels.
-    @State private var attempt = 0
+    @State private var loader = Loader<AthleteIndex>()
 
     /// The text without its surrounding spaces: a space typed after a word searches nothing new.
     private var query: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -21,11 +20,12 @@ struct SearchView: View {
                     "Search for a biathlete", systemImage: "magnifyingglass",
                     description: Text("Type the start of a first or last name."))
             } else {
-                LoadableView(state: loader.state, retry: retry) { athletes in
-                    if athletes.isEmpty {
+                LoadableView(state: loader.state, retry: retry) { index in
+                    let found = index.search(query)
+                    if found.isEmpty {
                         ContentUnavailableView.search(text: query)
                     } else {
-                        List(athletes) { athlete in
+                        List(found) { athlete in
                             NavigationLink(value: Route.athlete(id: athlete.id, name: athlete.name)) {
                                 HStack(spacing: 12) {
                                     NationMark(code: athlete.nation)
@@ -54,26 +54,26 @@ struct SearchView: View {
                 }
             }
         }
-        .onChange(of: query) { loader.reset() }
-        .task(id: Search(query: query, attempt: attempt)) {
-            guard !query.isEmpty else { return }
-            // A pause in the typing, so that each letter typed doesn't reach the IBU.
-            do {
-                try await Task.sleep(for: .milliseconds(300))
-            } catch {
-                return
-            }
-            await loader.load { try await ibu.searchAthletes(query) }
-        }
+        .task { await load() }
     }
 
-    private struct Search: Equatable {
-        let query: String
-        let attempt: Int
+    /// The index kept on the device, at once, then the server's.
+    private func load() async {
+        guard let athletes else {
+            await loader.load { throw SearchUnavailable() }
+            return
+        }
+        if loader.state.value == nil, let saved = await athletes.savedIndex() {
+            await loader.load { saved }
+        }
+        await loader.load { try await athletes.latestIndex() }
     }
 
     private func retry() async {
         loader.reset()
-        attempt += 1
+        await load()
     }
 }
+
+/// A build without a server has no index to search.
+private struct SearchUnavailable: Error {}
