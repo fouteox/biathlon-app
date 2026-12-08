@@ -12,7 +12,11 @@ concurrency:
 
 jobs:
   # Which jobs the change can affect (scripts/ci-jobs.sh): a pull request that only updates the
-  # server's dependencies leaves out the 25 minutes of the iOS tests. Main runs every job.
+  # server's dependencies leaves out the 25 minutes of the iOS tests.
+  #
+  # Main checks each merge again, as a pull request is tested on main as it was when its checks
+  # ran, and may merge after main has changed. A job runs there when the merge changed a path it
+  # reads: otherwise its files are those of main's previous commit, which it has already checked.
   #
   # The jobs below run unless this one answers "false": if it fails, or answers nothing, they
   # all run. One that is left out is reported as skipped, which the ruleset's required checks
@@ -20,6 +24,7 @@ jobs:
   changes:
     name: Changed paths
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     outputs:
       kit: ${{ steps.jobs.outputs.kit }}
       ios: ${{ steps.jobs.outputs.ios }}
@@ -27,15 +32,24 @@ jobs:
     steps:
       # A pull request is checked out as its merge into main, a commit whose first parent is the
       # commit of main it is tested on: the two differ by the pull request's changes, whatever
-      # main gained since the branch left it.
+      # main gained since the branch left it. A push to main is compared with the commit main was
+      # on before it, whatever the merge method and the number of commits it brings.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - id: jobs
         shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
+          base=
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git rev-parse --quiet --verify 'HEAD^2' > /dev/null; then
-            git -c core.quotePath=false diff --name-only --no-renames 'HEAD^1' HEAD > "$RUNNER_TEMP/paths"
+            base='HEAD^1'
+          elif [ "$GITHUB_EVENT_NAME" = push ] && git fetch --quiet --depth=1 origin "$BEFORE"; then
+            base=$BEFORE
+          fi
+          if [ -n "$base" ]; then
+            git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD > "$RUNNER_TEMP/paths"
             cat "$RUNNER_TEMP/paths"
             scripts/ci-jobs.sh < "$RUNNER_TEMP/paths" | tee -a "$GITHUB_OUTPUT"
           else
@@ -47,6 +61,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.kit != 'false' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       # In the swift image, as on any machine with Docker.
@@ -55,6 +70,7 @@ jobs:
   format:
     name: Swift format
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - run: scripts/swift.sh format lint --strict --recursive App Shared Widgets BiathlonTests BiathlonUITests Packages/BiathlonKit/Package.swift Packages/BiathlonKit/Sources Packages/BiathlonKit/Tests
@@ -64,6 +80,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.server != 'false' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       # npm's downloads, which the container keeps in this directory.
@@ -84,6 +101,9 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.ios != 'false' }}
     # Xcode 27 (Swift 6.4), the version the app is developed with.
     runs-on: xcode-27
+    # About 25 minutes, 41 at most over the 113 runs from November 8 to December 8, 2026: a
+    # simulator that hangs frees one of the account's five macOS runners after an hour, not six.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - run: xcodebuild -version && swift --version

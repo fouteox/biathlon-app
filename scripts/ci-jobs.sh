@@ -4,7 +4,7 @@
 # outputs of the "changes" job of .github/workflows/ci.yml.
 #
 #   git diff --name-only --no-renames HEAD^1 HEAD | scripts/ci-jobs.sh
-#   scripts/ci-jobs.sh --all                                             every job, as on main
+#   scripts/ci-jobs.sh --all                     every job, when there is no commit to compare with
 #
 # A job is left out only when it reads none of the paths. The lists below name what a job does
 # not read, never what it reads: a path they do not know, a new directory or this script, runs
