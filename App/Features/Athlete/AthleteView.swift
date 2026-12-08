@@ -22,88 +22,13 @@ struct AthleteView: View {
     /// Counts the pulls to refresh, which reload the standing through its own task: a new
     /// season cancels that task, so a refresh of the previous one can't land after it.
     @State private var refreshes = 0
+    /// The results first, what the screen is for; the press in a tab of its own.
+    @State private var pane = ScreenPane.main
     @ScaledMetric private var photoSize = 72.0
 
     var body: some View {
         LoadableView(state: bio.state, retry: load) { bio in
-            List {
-                Section {
-                    RowStack(spacing: 16) { _ in
-                        AsyncImage(url: bio.photoURL) { image in
-                            image.resizable().scaledToFill()
-                        } placeholder: {
-                            Image(systemName: "person.crop.circle.fill")
-                                .resizable()
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(width: photoSize, height: photoSize)
-                        .clipShape(.circle)
-                        // The name beside it says who it is.
-                        .accessibilityHidden(true)
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(bio.fullName).font(.title3.bold())
-                            if bio.isDeceased {
-                                Text(.deceased(bio.gender)).foregroundStyle(.secondary)
-                            }
-                            if let birthdate = bio.birthdate {
-                                Group {
-                                    let date = Text(birthdate, format: Self.birthdateStyle)
-                                    if let age = bio.age(on: .now) {
-                                        Text("\(date) · \(Text("\(age) years old"))")
-                                    } else {
-                                        date
-                                    }
-                                }
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .accessibilityElement(children: .combine)
-                    if let nation = bio.nation {
-                        // The nation opens on the athlete's standings, the men's when the IBU gives no gender.
-                        NavigationLink(
-                            Nation.namedTitle(nation),
-                            value: Route.nation(code: nation, category: bio.gender?.category ?? .men))
-                    }
-                    if let article = wikipedia.state.value?.article(preferring: Locale.preferredLanguages) {
-                        Link("Wikipedia", destination: article)
-                    }
-                }
-                if let newsName = bio.name {
-                    HeadlinesSection(
-                        state: headlines.state, subject: .athlete(newsName, title: name),
-                        team: bio.nation.map { .team(nation: $0, category: bio.gender?.category ?? .men) })
-                }
-                if let history = history.state.value, let season {
-                    Section {
-                        if case .loaded(let row) = standing.state {
-                            OverallStanding(row: row)
-                        }
-                        let results = history.results(in: season)
-                        if results.isEmpty {
-                            ContentUnavailableView("No World Cup results this season", systemImage: "list.number")
-                        }
-                        ForEach(results) { result in
-                            let title = RaceKind.title(ofRace: result.raceID ?? "", ibuName: result.competition ?? "")
-                            if let raceID = result.raceID {
-                                NavigationLink(value: Route.raceID(raceID, title: title)) {
-                                    ResultSummary(result: result, title: title)
-                                }
-                            } else {
-                                ResultSummary(result: result, title: title)
-                            }
-                        }
-                    } header: {
-                        Text("Season \(season.displayName)")
-                    } footer: {
-                        Text("World Cup, World Championships and Olympic races.")
-                    }
-                }
-            }
-            .refreshable {
+            content(of: bio).refreshable {
                 refreshes += 1
                 async let profile: Void = load()
                 async let press: Void = loadHeadlines()
@@ -113,7 +38,8 @@ struct AthleteView: View {
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let history = history.state.value {
+            // The season picks the results: the press tab has no use for it.
+            if let history = history.state.value, pane == .main {
                 ToolbarItem {
                     SeasonPicker(
                         seasons: history.seasons,
@@ -127,10 +53,109 @@ struct AthleteView: View {
             }
         }
         .task { await load() }
+        // Loaded with the profile, whichever tab shows: the press is there once its tab opens.
         .task(id: bio.state.value?.name) { await loadHeadlines() }
         // Only a new season shows the standing as loading.
         .onChange(of: standingQuery) { standing.reset() }
         .task(id: StandingLoad(query: standingQuery, refresh: refreshes)) { await loadStanding() }
+    }
+
+    /// The results, and the press a tab away. The press is searched with the athlete's names: when
+    /// the IBU gives none, the results alone.
+    @ViewBuilder
+    private func content(of bio: AthleteBio) -> some View {
+        if bio.name == nil {
+            profileAndResults(bio)
+        } else {
+            Group {
+                switch pane {
+                case .main: profileAndResults(bio)
+                case .news: PressList(state: headlines.state, retry: loadHeadlines, team: team(of: bio))
+                }
+            }
+            .pressTabs($pane, main: "Results")
+        }
+    }
+
+    /// The profile, then the season's results.
+    private func profileAndResults(_ bio: AthleteBio) -> some View {
+        List {
+            Section {
+                RowStack(spacing: 16) { _ in
+                    AsyncImage(url: bio.photoURL) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: {
+                        Image(systemName: "person.crop.circle.fill")
+                            .resizable()
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(width: photoSize, height: photoSize)
+                    .clipShape(.circle)
+                    // The name beside it says who it is.
+                    .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(bio.fullName).font(.title3.bold())
+                        if bio.isDeceased {
+                            Text(.deceased(bio.gender)).foregroundStyle(.secondary)
+                        }
+                        if let birthdate = bio.birthdate {
+                            Group {
+                                let date = Text(birthdate, format: Self.birthdateStyle)
+                                if let age = bio.age(on: .now) {
+                                    Text("\(date) · \(Text("\(age) years old"))")
+                                } else {
+                                    date
+                                }
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .accessibilityElement(children: .combine)
+                if let nation = bio.nation {
+                    // The nation opens on the athlete's standings, the men's when the IBU gives no gender.
+                    NavigationLink(
+                        Nation.namedTitle(nation),
+                        value: Route.nation(code: nation, category: bio.gender?.category ?? .men))
+                }
+                if let article = wikipedia.state.value?.article(preferring: Locale.preferredLanguages) {
+                    Link("Wikipedia", destination: article)
+                }
+            }
+            if let history = history.state.value, let season {
+                Section {
+                    if case .loaded(let row) = standing.state {
+                        OverallStanding(row: row)
+                    }
+                    let results = history.results(in: season)
+                    if results.isEmpty {
+                        ContentUnavailableView("No World Cup results this season", systemImage: "list.number")
+                    }
+                    ForEach(results) { result in
+                        let title = RaceKind.title(ofRace: result.raceID ?? "", ibuName: result.competition ?? "")
+                        if let raceID = result.raceID {
+                            NavigationLink(value: Route.raceID(raceID, title: title)) {
+                                ResultSummary(result: result, title: title)
+                            }
+                        } else {
+                            ResultSummary(result: result, title: title)
+                        }
+                    }
+                } header: {
+                    Text("Season \(season.displayName)")
+                } footer: {
+                    Text("World Cup, World Championships and Olympic races.")
+                }
+            }
+        }
+    }
+
+    /// The press of the athlete's team, the men's when the IBU gives no gender, as their nation's row opens.
+    private func team(of bio: AthleteBio) -> NewsSubject? {
+        bio.nation.map { .team(nation: $0, category: bio.gender?.category ?? .men) }
     }
 
     /// The season shown: the one picked, or the one the history opens on.

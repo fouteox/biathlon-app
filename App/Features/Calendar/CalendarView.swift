@@ -72,39 +72,51 @@ struct EventView: View {
     @State private var loader = Loader<[Competition]>()
     /// Loaded on its own: the schedule shows without waiting for it, and without it.
     @State private var headlines = Loader<[Headline]>()
+    /// The schedule first, what the screen is for; the press in a tab of its own.
+    @State private var pane = ScreenPane.main
 
     var body: some View {
         LoadableView(state: loader.state, retry: load) { races in
-            List {
-                // By day: the day once in the header, the time on each row.
-                ForEach(races.groupedByDay(calendar: calendar)) { day in
-                    Section {
-                        ForEach(day.items) { race in
-                            NavigationLink(value: Route.race(race)) { RaceRow(race: race, start: .timeOnly) }
-                        }
-                    } header: {
-                        Text(day.start, format: .dateTime.weekday(.wide).day().month(.wide).year())
-                    }
+            Group {
+                switch pane {
+                case .main: schedule(of: races)
+                case .news: PressList(state: headlines.state, retry: loadHeadlines)
                 }
-                HeadlinesSection(state: headlines.state, subject: .event(event))
             }
+            .pressTabs($pane, main: "Schedule")
             .refreshable {
                 async let schedule: Void = load()
                 async let press: Void = loadHeadlines()
                 _ = await (schedule, press)
             }
-            .overlay {
-                // Hidden once the press has articles, which it would cover.
-                if races.isEmpty && headlines.state.value?.isEmpty != false {
-                    ContentUnavailableView("Schedule not published", systemImage: "calendar.badge.exclamationmark")
-                }
-            }
         }
         .navigationTitle(Nation.titled(event.shortDescription, nation: event.nation))
+        // Under the tabs, a large title would show blurred (`pressTabs`).
+        .navigationBarTitleDisplayMode(.inline)
         .task {
             async let schedule: Void = load()
             async let press: Void = loadHeadlines()
             _ = await (schedule, press)
+        }
+    }
+
+    /// The races by day: the day once in the header, the time on each row.
+    private func schedule(of races: [Competition]) -> some View {
+        List {
+            ForEach(races.groupedByDay(calendar: calendar)) { day in
+                Section {
+                    ForEach(day.items) { race in
+                        NavigationLink(value: Route.race(race)) { RaceRow(race: race, start: .timeOnly) }
+                    }
+                } header: {
+                    Text(day.start, format: .dateTime.weekday(.wide).day().month(.wide).year())
+                }
+            }
+        }
+        .overlay {
+            if races.isEmpty {
+                ContentUnavailableView("Schedule not published", systemImage: "calendar.badge.exclamationmark")
+            }
         }
     }
 

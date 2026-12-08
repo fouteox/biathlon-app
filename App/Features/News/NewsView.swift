@@ -11,32 +11,65 @@ struct NewsView: View {
     @State private var loader = Loader<[Headline]>()
 
     var body: some View {
-        LoadableView(state: loader.state, retry: load, unavailable: "The news is temporarily unavailable.") {
-            headlines in
-            List {
-                Section {
-                    ForEach(headlines) { HeadlineRow(headline: $0) }
-                } footer: {
-                    if !headlines.isEmpty {
-                        Text("Headlines from Google News. Each article opens on its outlet's site.")
-                    }
-                }
-            }
+        PressList(state: loader.state, retry: load)
             .refreshable { await load() }
-            .overlay {
-                if headlines.isEmpty {
-                    ContentUnavailableView("No articles", systemImage: "newspaper")
-                }
-            }
-        }
-        .navigationTitle(subject.title)
-        .pressSubtitle(subject != .biathlon)
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
+            .navigationTitle(subject.title)
+            .pressSubtitle(subject != .biathlon)
+            .navigationBarTitleDisplayMode(.inline)
+            .task { await load() }
     }
 
     private func load() async {
         await loader.load { try await subject.headlines(ibu: ibu, news: news) }
+    }
+}
+
+/// Articles of the press, newest first, each opening on its outlet's site: the press page, and the
+/// News tab of an athlete's, a team's or an event's screen.
+struct PressList: View {
+    let state: Loadable<[Headline]>
+    let retry: () async -> Void
+    /// On an athlete's screen, the press of their team, above their own: below it, the link would
+    /// come after every article. It loads on its own: the link stays when the athlete's press fails.
+    var team: NewsSubject?
+
+    private static let unavailable: LocalizedStringKey = "The news is temporarily unavailable."
+
+    var body: some View {
+        if case .failed(let error) = state, let team {
+            List {
+                teamLink(team)
+                Section { LoadFailure(error: error, unavailable: Self.unavailable, retry: retry) }
+            }
+        } else {
+            LoadableView(state: state, retry: retry, unavailable: Self.unavailable) { headlines in
+                List {
+                    if let team {
+                        teamLink(team)
+                    }
+                    Section {
+                        ForEach(headlines) { HeadlineRow(headline: $0) }
+                    } footer: {
+                        if !headlines.isEmpty {
+                            Text("Headlines from Google News. Each article opens on its outlet's site.")
+                        }
+                    }
+                }
+                .overlay {
+                    if headlines.isEmpty {
+                        ContentUnavailableView("No articles", systemImage: "newspaper")
+                    }
+                }
+            }
+        }
+    }
+
+    private func teamLink(_ team: NewsSubject) -> some View {
+        Section {
+            NavigationLink(value: Route.news(team)) {
+                Text("Team news · \(team.title)")
+            }
+        }
     }
 }
 
