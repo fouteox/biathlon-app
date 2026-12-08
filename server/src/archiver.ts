@@ -153,9 +153,9 @@ export class IBUArchiver extends DurableObject<Env> {
 }
 
 /**
- * How a unit ends: done; `late`, the IBU API doesn't count its race yet; `failed`, a request
- * failed, which the run leaves the IBU API alone after; or `pause`, the run stops, the unit
- * left as it is.
+ * How a unit ends: done; `late`, the IBU API doesn't count its race yet, or its results aren't
+ * official yet; `failed`, a request failed, which the run leaves the IBU API alone after; or
+ * `pause`, the run stops, the unit left as it is.
  */
 type Outcome = "done" | "late" | "failed" | "pause";
 
@@ -249,8 +249,9 @@ class Crawl {
     const races = await this.read<IBUCompetition[]>("Competitions", { EventId: event });
     const past = isPastSeason(seasonOf(event), this.now);
     for (const race of races) {
-      // A race of the current season is read once final, as `addFinalRaces` finds it.
-      if (past ? raceStatus(race) !== "cancelled" : isFinalRace(race)) this.add(`race:${race.RaceId}`, priority);
+      // A race of the current season is read once final, as `addFinalRaces` finds it. Once the
+      // season ended, each is read again: what wasn't final yet is now (`seed`).
+      if (past ? raceStatus(race) !== "cancelled" : isFinalRace(race)) this.reopen(`race:${race.RaceId}`, priority, 0);
     }
     return "done";
   }
@@ -258,13 +259,15 @@ class Crawl {
   private async readRace(race: string, priority: number): Promise<Outcome> {
     const results = await this.read<RaceAnswer>("Results", { RaceId: race });
     const competition = results.Competition;
+    const current = !isPastSeason(seasonOf(race), this.now);
+    // The race's status can be Final before its results are.
+    if (current && !isFinalRace(competition)) return "late";
     const shootings = Number(competition?.NrShootings);
     // As the app shows it (`hasAnalysisRankings`): not for a relay, whose rankings list each leg apart.
     const analysed = competition?.HasAnalysis === true && Number(competition.NrLegs ?? 0) <= 1 && shootings > 0;
     const analyses = analysed ? analysisTypeIds(shootings) : [];
     const failed = await this.readAll(analyses.map((TypeId) => ["AnalyticResults", { RaceId: race, TypeId }]));
 
-    const current = !isPastSeason(seasonOf(race), this.now);
     for (const row of results.Results ?? []) {
       if (row.IsTeam === true || !row.IBUId) continue;
       if (current) this.reopen(`athlete:${row.IBUId}`, 0, this.now + ATHLETE_REFRESH_DELAY_MS, race);

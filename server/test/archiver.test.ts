@@ -256,6 +256,48 @@ describe("the archiver", () => {
     for (const cupId of standingsCupIds(CURRENT)) expect(count(requested, `CupResults?CupId=${cupId}`)).toBe(1);
   });
 
+  it("reads a race of this season again while its results are not yet official", async () => {
+    const start = NOW - 2 * DAY;
+    const answers = {
+      [`Events?Level=1&SeasonId=${CURRENT}`]: [event(EVENT, start)],
+      [`Competitions?EventId=${EVENT}`]: [race(SPRINT, 11, start)],
+      [`Results?RaceId=${SPRINT}`]: results(10, 2, 0, [{ IBUId: "BTFRA1", IsTeam: false }]),
+    };
+    let requested = fakeIBU(answers);
+    await crawlAll(requested);
+    expect(requested.filter((key) => key.includes(SPRINT) && key.startsWith("AnalyticResults"))).toEqual([]);
+    expect(requested).not.toContain("AllResults?IBUId=BTFRA1");
+
+    requested = fakeIBU({
+      ...answers,
+      [`Results?RaceId=${SPRINT}`]: results(11, 2, 0, [{ IBUId: "BTFRA1", IsTeam: false }]),
+    });
+    await crawlAll(requested, NOW + RETRY_DELAY_MS);
+
+    expect(count(requested, `Results?RaceId=${SPRINT}`)).toBe(1);
+    expect(requested).toContain(`AnalyticResults?RaceId=${SPRINT}&TypeId=CRST`);
+  });
+
+  it("reads the races of the season that just ended again, once the next starts", async () => {
+    const start = NOW - 2 * DAY;
+    const analysis = `AnalyticResults?RaceId=${SPRINT}&TypeId=CRST`;
+    const requested = fakeIBU({
+      [`Events?Level=1&SeasonId=${CURRENT}`]: [event(EVENT, start)],
+      [`Competitions?EventId=${EVENT}`]: [race(SPRINT, 11, start)],
+      [`Results?RaceId=${SPRINT}`]: results(11, 2, 0, []),
+      // An analysis not yet official when the race was.
+      [analysis]: results(10, 2, 0, []),
+    });
+    await crawlAll(requested);
+    expect(count(requested, analysis)).toBe(1);
+
+    await crawlAll(requested, Date.UTC(seasonStartYear(CURRENT) + 1, 6, 1));
+
+    expect(count(requested, analysis)).toBe(2);
+    // Final already: from the archive.
+    expect(count(requested, `Results?RaceId=${SPRINT}`)).toBe(1);
+  });
+
   it("leaves the IBU API alone for the rest of a run once a request failed", async () => {
     const requested = fakeIBU({}, 503);
 
