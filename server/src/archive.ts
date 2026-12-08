@@ -1,10 +1,9 @@
-// The IBU API's answers, kept in R2 so the app never goes empty again
-// (https://developers.cloudflare.com/r2/api/workers/workers-api-reference/). An answer that can
-// no longer change is read from the IBU API once, then from the archive (`isFinalAnswer`, in
-// src/ibu.ts); any other is kept as last read, which `/ibu/` serves while the IBU API fails, as
-// `stale-if-error` allows a cache (RFC 5861). The Cache API can't do either: it ignores
-// `stale-if-error`, and each Cloudflare location evicts its entries at will
-// (https://developers.cloudflare.com/workers/runtime-apis/cache/).
+// The IBU API's answers, kept in R2 (https://developers.cloudflare.com/r2/api/workers/workers-api-reference/),
+// which the app reads (`/ibu/`, src/index.ts): it never goes empty again, and never reaches the
+// IBU API, which only the server reads, at its own pace. An answer that can no longer change is
+// read from the IBU API once, then from the archive (`isFinalAnswer`, in src/ibu.ts); any other
+// is kept as last read, until the server reads it again. The Cache API can't keep them: each
+// Cloudflare location evicts its entries at will (https://developers.cloudflare.com/workers/runtime-apis/cache/).
 
 import { hex } from "./hex";
 
@@ -16,8 +15,8 @@ export interface ArchiveBucket {
 }
 
 /**
- * `bucket`, for a read that the archive mustn't stop: when R2 fails, the IBU API's answer is read
- * and served without it. A failure is logged and finds nothing.
+ * `bucket`, for a read that the archive mustn't stop: when R2 fails, the alerts and the Live
+ * Activities read the IBU API's answer without it. A failure is logged and finds nothing.
  */
 export function bestEffort(bucket: ArchiveBucket): ArchiveBucket {
   return {
@@ -84,9 +83,9 @@ export async function keep(
   if (current && !isArchivedFinal(current)) await over(current);
 }
 
-/** The archived answer, with its content type. */
-export function archivedResponse(archived: R2ObjectBody): Response {
-  const headers = new Headers();
-  archived.writeHttpMetadata(headers);
-  return new Response(archived.body, { headers });
+/** The archived answer, with its content type and `headers`. */
+export function archivedResponse(archived: R2ObjectBody, headers: HeadersInit): Response {
+  const all = new Headers(headers);
+  archived.writeHttpMetadata(all);
+  return new Response(archived.body, { headers: all });
 }

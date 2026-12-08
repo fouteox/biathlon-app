@@ -29,7 +29,7 @@ import { parseRegistration, saveDevice } from "../src/devices";
 import { buildPayload } from "../src/payload";
 import { PushLots } from "../src/pushLots";
 import { PushSender } from "../src/pushSender";
-import { syncRace } from "../src/raceActivity";
+import { LIVE_RESULTS_INTERVAL_MS, syncRace } from "../src/raceActivity";
 import { claimCronRun, drainOutbox, pollRaces, pruneRaces } from "../src/watcher";
 import { answer } from "./network";
 
@@ -784,6 +784,42 @@ describe("Live Activity channels", () => {
       "end",
     ]);
     expect(await alarmOf()).toBe(NOW + 20 * 60_000);
+  });
+
+  it("reads a live race's results every 20 seconds between cron runs, for the archive the app reads", async () => {
+    const env = await makeEnv();
+    const sent = stubNetwork();
+    await sync(env, [race({ IsLive: true })], NOW);
+    expect(await alarmOf()).toBe(NOW + LIVE_RESULTS_INTERVAL_MS);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (const read of [1, 2]) {
+        vi.setSystemTime(NOW + read * LIVE_RESULTS_INTERVAL_MS);
+        expect(await runDurableObjectAlarm(activity())).toBe(true);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(sent.filter((request) => request.url.includes("biathlonresults.com")).length).toBe(3);
+    expect(await (await testEnv.IBU_ARCHIVE.get(`Results?RaceId=${RACE_ID}`))?.json()).toEqual(live.results);
+    // The next read is the next cron run's.
+    expect(await alarmOf()).toBe(START + ACTIVITY_LIFETIME_MS);
+    expect(broadcasts(sent)).toHaveLength(0);
+  });
+
+  it("reads the results of a race that isn't live only at the cron runs", async () => {
+    const env = await makeEnv();
+    stubNetwork();
+    await sync(env, [race()], NOW);
+    expect(await alarmOf()).toBe(START + ACTIVITY_LIFETIME_MS);
+
+    await sync(env, [race({ IsLive: true })], NOW + MINUTE);
+    stubNetwork({ results: relay.results });
+    await sync(env, [race({ StatusId: 11, ScheduleStatus: "FINISHED" })], NOW + 2 * MINUTE);
+    // The end, sent again.
+    expect(await alarmOf()).toBe(NOW + 12 * MINUTE);
   });
 
   it("keeps in a dropped channel's replacement the leaders looked up when APNs dropped it", async () => {
