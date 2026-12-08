@@ -41,15 +41,13 @@ describe("GET /ibu/*", () => {
     expect(requested).toEqual(["https://biathlonresults.com/modules/sportapi/api/Results?RaceId=BT2627SWRLCP01SMIN"]);
   });
 
-  it.each([
-    ["the athlete search", "Athletes?FamilyName=simon", 3600],
-    ["a race's analysis", "AnalyticResults?RaceId=BT2526SWRLCP01SMSP&TypeId=CRST", 60],
-  ])("serves %s from its cache", async (_, path, seconds) => {
+  it("serves a race's analysis from its cache", async () => {
+    const path = "AnalyticResults?RaceId=BT2526SWRLCP01SMSP&TypeId=CRST";
     const requested = stubIBU();
 
     for (const _ of [1, 2]) {
       const response = await get(`/ibu/${path}`);
-      expect(response.headers.get("cache-control")).toBe(`public, max-age=${seconds}`);
+      expect(response.headers.get("cache-control")).toBe("public, max-age=60");
       await response.json();
     }
 
@@ -88,10 +86,14 @@ describe("GET /ibu/*", () => {
     expect(logged).toHaveBeenCalledTimes(1);
   });
 
-  it("answers 404 for an endpoint the app doesn't call, without asking the IBU API", async () => {
+  it.each([
+    ["an endpoint the app doesn't call", "MedalResults?SeasonId=2627"],
+    // The app searches the index of the archived athletes (`/v1/athletes`).
+    ["the athlete search", "Athletes?FamilyName=simon"],
+  ])("answers 404 for %s, without asking the IBU API", async (_, path) => {
     const requested = stubIBU();
 
-    const response = await get("/ibu/MedalResults?SeasonId=2627");
+    const response = await get(`/ibu/${path}`);
 
     expect(response.status).toBe(404);
     await response.text();

@@ -129,7 +129,6 @@ describe("the IBU API's archive", () => {
   // Only the server's own reads, whose queries no request chooses, fill the archive.
   it.each([
     ["the race's results", RESULTS_PATH],
-    ["an athlete search", "Athletes?FamilyName=boe"],
     ["a query the app doesn't send", `${RESULTS_PATH}&Extra=1`],
   ])("doesn't archive %s for the app", async (_, path) => {
     stubIBU(FINAL_RESULTS);
