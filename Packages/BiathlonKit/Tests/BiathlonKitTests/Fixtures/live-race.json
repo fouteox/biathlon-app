@@ -1,0 +1,122 @@
+{
+  "fromResults": [
+    {
+      "name": "an individual race: finishers, an athlete out, one still on the course",
+      "results": {
+        "Competition": { "RaceId": "BT2627SWRLCP01SMIN", "ShortDescription": "Men's 20km Individual", "StartTime": "2026-11-26T15:15:00Z", "StatusId": 1, "IsLive": true },
+        "Results": [
+          { "IBUId": "BTFRA00000000001", "IsTeam": false, "Name": "ROUX Paul", "ShortName": "ROUX P.", "Nat": "FRA", "Bib": "44", "Rank": "1", "IRM": null, "Shootings": "0+0+0+0", "TotalTime": "46:29.8", "Behind": "0.0", "StartTime": "2026-11-26T15:37:00Z" },
+          { "IBUId": "BTNOR00000000002", "IsTeam": false, "Name": "LIE Ola", "ShortName": "LIE O.", "Nat": "NOR", "Bib": "24", "Rank": "2", "IRM": null, "Shootings": "0+1+0+0", "TotalTime": "47:49.9", "Behind": "+1:20.1", "StartTime": "2026-11-26T15:27:00Z" },
+          { "IBUId": "BTGER00000000003", "IsTeam": false, "Name": "BERG Max", "ShortName": "BERG M.", "Nat": "GER", "Bib": "72", "Rank": null, "IRM": "DNF", "Shootings": "1+1+2", "TotalTime": null, "Behind": null, "StartTime": "2026-11-26T15:51:00Z" },
+          { "IBUId": "BTITA00000000004", "IsTeam": false, "Name": "ROSSI Luca", "ShortName": "ROSSI L.", "Nat": "ITA", "Bib": "60", "Rank": null, "IRM": null, "Shootings": null, "TotalTime": null, "Behind": null, "StartTime": "2026-11-26T15:45:00Z" }
+        ]
+      },
+      "update": {
+        "points": [{ "id": "finish", "kind": "finish" }],
+        "athletes": [
+          {
+            "bib": "44", "ibuId": "BTFRA00000000001", "name": "ROUX Paul", "shortName": "ROUX P.", "nation": "FRA", "start": 1795707420000,
+            "passings": [{ "point": "finish", "time": 2789800, "rank": 1, "behind": 0 }],
+            "shootings": [{ "penalties": 0, "done": true }, { "penalties": 0, "done": true }, { "penalties": 0, "done": true }, { "penalties": 0, "done": true }]
+          },
+          {
+            "bib": "24", "ibuId": "BTNOR00000000002", "name": "LIE Ola", "shortName": "LIE O.", "nation": "NOR", "start": 1795706820000,
+            "passings": [{ "point": "finish", "time": 2869900, "rank": 2, "behind": 80100 }],
+            "shootings": [{ "penalties": 0, "done": true }, { "penalties": 1, "done": true }, { "penalties": 0, "done": true }, { "penalties": 0, "done": true }]
+          },
+          {
+            "bib": "72", "ibuId": "BTGER00000000003", "name": "BERG Max", "shortName": "BERG M.", "nation": "GER", "start": 1795708260000, "irm": "DNF",
+            "passings": [],
+            "shootings": [{ "penalties": 1, "done": true }, { "penalties": 1, "done": true }, { "penalties": 2, "done": true }]
+          },
+          {
+            "bib": "60", "ibuId": "BTITA00000000004", "name": "ROSSI Luca", "shortName": "ROSSI L.", "nation": "ITA", "start": 1795707900000,
+            "passings": [],
+            "shootings": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "a relay: its teams, with their penalties and spare rounds by position",
+      "results": {
+        "Competition": { "RaceId": "BT2627SWRLCP02SMRL", "ShortDescription": "Men's 4x7.5km Relay", "StartTime": "2026-12-06T13:15:00Z", "StatusId": 1, "IsLive": true },
+        "Results": [
+          { "IBUId": null, "IsTeam": true, "Name": "NORWAY", "ShortName": "NORWAY", "Nat": "NOR", "Bib": "1", "Leg": 0, "Rank": "1", "IRM": null, "Shootings": "0+2 0+1", "TotalTime": "1:13:57.2", "Behind": "0.0", "StartTime": null },
+          { "IBUId": "BTNOR00000000005", "IsTeam": false, "Name": "DAHL Odd", "ShortName": "DAHL O.", "Nat": "NOR", "Bib": "1", "Leg": 1, "Rank": "1", "IRM": null, "Shootings": "0+1 0+1", "TotalTime": "18:25.8", "Behind": "0.0", "StartTime": null },
+          { "IBUId": null, "IsTeam": true, "Name": "FRANCE", "ShortName": "FRANCE", "Nat": "FRA", "Bib": "3", "Leg": 0, "Rank": "2", "IRM": null, "Shootings": "0+5 0+3", "TotalTime": "1:13:59.0", "Behind": "+1.8", "StartTime": null },
+          { "IBUId": null, "IsTeam": true, "Name": "ITALY", "ShortName": "ITALY", "Nat": "ITA", "Bib": "5", "Leg": 0, "Rank": null, "IRM": null, "Shootings": "1+3", "TotalTime": null, "Behind": null, "StartTime": null }
+        ]
+      },
+      "update": {
+        "points": [{ "id": "finish", "kind": "finish" }],
+        "athletes": [
+          {
+            "bib": "1", "name": "NORWAY", "shortName": "NORWAY", "nation": "NOR",
+            "passings": [{ "point": "finish", "time": 4437200, "rank": 1, "behind": 0 }],
+            "shootings": [{ "penalties": 0, "spares": 2, "done": true }, { "penalties": 0, "spares": 1, "done": true }]
+          },
+          {
+            "bib": "3", "name": "FRANCE", "shortName": "FRANCE", "nation": "FRA",
+            "passings": [{ "point": "finish", "time": 4439000, "rank": 2, "behind": 1800 }],
+            "shootings": [{ "penalties": 0, "spares": 5, "done": true }, { "penalties": 0, "spares": 3, "done": true }]
+          },
+          {
+            "bib": "5", "name": "ITALY", "shortName": "ITALY", "nation": "ITA",
+            "passings": [],
+            "shootings": [{ "penalties": 1, "spares": 3, "done": true }]
+          }
+        ]
+      }
+    }
+  ],
+  "race": {
+    "points": [
+      { "id": "I1", "kind": "split", "km": 2.5 },
+      { "id": "ST1", "kind": "shooting", "shooting": 1 },
+      { "id": "I2", "kind": "split", "km": 5 },
+      { "id": "ST2", "kind": "shooting", "shooting": 2 },
+      { "id": "finish", "kind": "finish" }
+    ],
+    "athletes": [
+      {
+        "bib": "1", "ibuId": "BTFRA00000000011", "name": "MARTIN Lou", "shortName": "MARTIN L.", "nation": "FRA", "start": 1796908500000,
+        "passings": [
+          { "point": "I1", "time": 395400, "rank": 1, "behind": 0 },
+          { "point": "ST1", "time": 545100, "rank": 2, "behind": 2300 },
+          { "point": "I2", "time": 952800, "rank": 1, "behind": 0 },
+          { "point": "ST2", "time": 1081500, "rank": 1, "behind": 0 },
+          { "point": "finish", "time": 1301200, "rank": 1, "behind": 0 }
+        ],
+        "shootings": [
+          { "lane": 1, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true },
+          { "lane": 1, "shots": [true, true, true, true, false], "targets": [true, true, true, true, false], "penalties": 1, "done": true }
+        ]
+      },
+      {
+        "bib": "2", "ibuId": "BTGER00000000012", "name": "WEBER Anna", "shortName": "WEBER A.", "nation": "GER", "start": 1796908530000,
+        "passings": [
+          { "point": "I1", "time": 401000, "rank": 2, "behind": 5600 },
+          { "point": "ST1", "time": 542800, "rank": 1, "behind": 0 },
+          { "point": "I2", "time": 958100, "rank": 2, "behind": 5300 }
+        ],
+        "shootings": [
+          { "lane": 2, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true },
+          { "lane": 9, "shots": [true, true, false], "targets": [true, true, false, false, false], "penalties": 0, "done": false }
+        ]
+      },
+      {
+        "bib": "3", "ibuId": "BTNOR00000000013", "name": "HAUGEN Ida", "shortName": "HAUGEN I.", "nation": "NOR", "start": 1796908560000,
+        "passings": [{ "point": "I1", "time": 410900, "rank": 3, "behind": 15500 }],
+        "shootings": []
+      },
+      {
+        "bib": "4", "ibuId": "BTSWE00000000014", "name": "LUND Elin", "shortName": "LUND E.", "nation": "SWE", "start": 1796908590000, "irm": "DNF",
+        "passings": [{ "point": "I1", "time": 425400, "rank": 4, "behind": 30000 }],
+        "shootings": [
+          { "lane": 4, "shots": [false, true, false, true, false], "targets": [false, true, true, false, false], "penalties": 3, "done": true }
+        ]
+      }
+    ]
+  }
+}

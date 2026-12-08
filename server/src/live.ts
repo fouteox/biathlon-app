@@ -26,10 +26,16 @@ export interface IBUResultRow {
   Name?: string | null;
   ShortName?: string | null;
   Nat?: string | null;
+  /** A relay's legs share their team's. */
+  Bib?: string | number | null;
   Rank?: string | number | null;
   IRM?: string | null;
+  /** Each shooting's penalties ("0+1+0+0"); in a relay, penalties and spare rounds by position ("0+5 0+3"). */
+  Shootings?: string | null;
   TotalTime?: string | null;
   Behind?: string | null;
+  /** An interval start's, absent from a pursuit's or a relay's rows. */
+  StartTime?: string | null;
 }
 
 /**

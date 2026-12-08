@@ -24,6 +24,7 @@ import { TV_COVERAGE } from "./tvCoverage";
 import { claimCronRun, pruneRaces, runCron } from "./watcher";
 
 export { IBUArchiver } from "./archiver";
+export { LiveRace } from "./liveRace";
 export { PushSender } from "./pushSender";
 export { RaceActivity } from "./raceActivity";
 
@@ -59,6 +60,9 @@ export default {
         ? json({ state: live.ended, dismissalDate: live.dismissalDate }, 410, NO_STORE)
         : json(live, 200, NO_STORE);
     }
+
+    const live = url.pathname.match(/^\/v1\/races\/([^/]+)\/live$/);
+    if (live && request.method === "GET") return followLive(request, env, decodeURIComponent(live[1] ?? ""));
 
     if (url.pathname === "/v1/tv-coverage" && request.method === "GET") {
       // Changes only with a deploy: an hour of staleness is harmless.
@@ -203,6 +207,22 @@ async function archivedIBU(request: Request, url: URL, env: Env, ctx: ExecutionC
   const response = archivedResponse(archived, { "cache-control": `public, max-age=${ttl}` });
   ctx.waitUntil(cache.put(cacheKey, response.clone()));
   return response;
+}
+
+/**
+ * The app's WebSocket to a race of the calendar, which its object (src/liveRace.ts) sends the race
+ * as it is run. Only the races the server watches have one: a name the app makes up would
+ * otherwise create an object.
+ */
+async function followLive(request: Request, env: Env, raceId: string): Promise<Response> {
+  if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+    return json({ error: "a race is followed over a WebSocket" }, 426, { upgrade: "websocket" });
+  }
+  const limited = await rateLimited(env.LIVE_RATE_LIMITER, request);
+  if (limited) return limited;
+  const known = await env.DB.prepare("SELECT 1 FROM races WHERE id = ?1").bind(raceId).first();
+  if (!known) return json({ error: "no such race" }, 404);
+  return env.LIVE_RACE.getByName(raceId).fetch(request);
 }
 
 /**

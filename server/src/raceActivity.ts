@@ -13,6 +13,7 @@ import {
   type IBUResults,
   type LiveState,
 } from "./live";
+import { liveUpdateFromResults } from "./liveRace";
 import { startActivities } from "./liveStarts";
 import { ProviderTokens, type ProviderTokenSet } from "./providerTokens";
 import { PushLots } from "./pushLots";
@@ -222,10 +223,26 @@ async function readChannels(db: D1Database, raceId: string): Promise<ChannelRow[
   return results;
 }
 
-/** The race's results, read once per update, if at all. */
+/**
+ * The race's results, read once per update, if at all. Each read goes on to the race's live object
+ * (src/liveRace.ts), which tells the app's WebSockets what changed.
+ */
 function lazyResults(env: Env, raceId: string, budget: SubrequestBudget): () => Promise<IBUResults> {
   let results: Promise<IBUResults> | undefined;
-  return () => (results ??= fetchIBU<IBUResults>(env, "Results", { RaceId: raceId }, budget));
+  return () =>
+    (results ??= fetchIBU<IBUResults>(env, "Results", { RaceId: raceId }, budget).then(async (read) => {
+      await shareLive(env, raceId, read);
+      return read;
+    }));
+}
+
+/** Hands the results to the race's live object; a failure only costs the app this change. */
+async function shareLive(env: Env, raceId: string, results: IBUResults): Promise<void> {
+  try {
+    await env.LIVE_RACE.getByName(raceId).update(liveUpdateFromResults(results));
+  } catch (error) {
+    console.error("Live race update failed", raceId, String(error));
+  }
 }
 
 /**
