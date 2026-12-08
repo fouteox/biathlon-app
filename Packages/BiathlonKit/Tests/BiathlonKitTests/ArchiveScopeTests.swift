@@ -19,6 +19,7 @@ struct ArchiveScopeTests {
 
         let firstSeason: String
         let firstStandingsSeason: String
+        let worldCupLevels: [String]
         let standings: Standings
         let analyses: [Analyses]
     }
@@ -33,6 +34,10 @@ struct ArchiveScopeTests {
         let scope = try Self.scope()
         #expect(SeasonID.firstWithRaces.rawValue == scope.firstSeason)
         #expect(SeasonID.firstWorldCup.rawValue == scope.firstStandingsSeason)
+    }
+
+    @Test func circuitsOfTheWorldCup() throws {
+        #expect(AthleteResult.worldCupLevels == Set(try Self.scope().worldCupLevels))
     }
 
     @Test func standingsOfASeason() throws {

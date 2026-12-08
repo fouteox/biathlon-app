@@ -1,6 +1,12 @@
-import { createScheduledController } from "cloudflare:test";
+import {
+  createExecutionContext,
+  createScheduledController,
+  runInDurableObject,
+  waitOnExecutionContext,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
+import athleteIndex from "../../Packages/BiathlonKit/Tests/BiathlonKitTests/Fixtures/athlete-index.json";
 import scope from "../../Packages/BiathlonKit/Tests/BiathlonKitTests/Fixtures/archive-scope.json";
 import { archiveKey } from "../src/archive";
 import {
@@ -11,9 +17,11 @@ import {
   FIRST_SEASON,
   FIRST_STANDINGS_SEASON,
   MAX_ATTEMPTS,
+  migrate,
   RETRY_DELAY_MS,
   STANDINGS_REFRESH_DELAY_MS,
   standingsCupIds,
+  WORLD_CUP_LEVELS,
 } from "../src/archiver";
 import { fetchIBU, IBU_BASE_URL, seasonId, seasonStartYear } from "../src/ibu";
 import worker from "../src/index";
@@ -49,7 +57,7 @@ const results = (StatusId: number, shootings: number, legs: number, rows: unknow
   Results: rows,
 });
 const athleteResults = (raceIds: string[], season = "24/25") => ({
-  Results: raceIds.map((RaceId) => ({ RaceId, Season: season })),
+  Results: raceIds.map((RaceId) => ({ RaceId, Season: season, Level: "WC" })),
 });
 
 /** A past season with an individual race, a relay and a cancelled race, as the IBU API answers it. */
@@ -77,8 +85,18 @@ function pastSeason(): Record<string, unknown> {
   };
 }
 
+/** The athlete's biography, with the names of the app's index fixture, and their results. */
 function athlete(id: string, allResults: unknown): Record<string, unknown> {
-  return { [`CISBios?IBUId=${id}`]: { IBUId: id }, [`AllResults?IBUId=${id}`]: allResults };
+  const indexed = athleteIndex.athletes.find((entry) => entry.id === id);
+  return {
+    [`CISBios?IBUId=${id}`]: {
+      IBUId: id,
+      FamilyName: indexed?.familyName,
+      GivenName: indexed?.givenName,
+      NAT: indexed?.nation,
+    },
+    [`AllResults?IBUId=${id}`]: allResults,
+  };
 }
 
 /**
@@ -122,6 +140,7 @@ const count = (requested: string[], key: string) => requested.filter((request) =
 
 describe("the archiver", () => {
   it("reads what the app can show", () => {
+    expect(WORLD_CUP_LEVELS).toEqual(scope.worldCupLevels);
     expect(FIRST_SEASON).toBe(scope.firstSeason);
     expect(FIRST_STANDINGS_SEASON).toBe(scope.firstStandingsSeason);
     expect(standingsCupIds(scope.standings.season)).toEqual(scope.standings.cupIds);
@@ -333,11 +352,99 @@ describe("the archiver", () => {
     expect(requested).toContain(`Results?RaceId=${RELAY}`);
   });
 
+  it("indexes the athletes it archives, with their results on the World Cup circuit", async () => {
+    const requested = fakeIBU({
+      ...pastSeason(),
+      ["AllResults?IBUId=BTFRA1"]: {
+        Results: [
+          ...WORLD_CUP_LEVELS.map((Level) => ({ RaceId: INDIVIDUAL, Level })),
+          { RaceId: `BT${PREVIOUS}SIBUCP01SMIN`, Level: "IBU C." },
+        ],
+      },
+    });
+
+    await crawlAll(requested);
+
+    expect(await archiver().athletes()).toEqual([
+      { id: "BTFRA1", familyName: "MARTEL", givenName: "Hugo", nation: "FRA", results: WORLD_CUP_LEVELS.length },
+      { id: "BTFRA3", familyName: "DUVERNAY", givenName: "Louis", nation: "FRA", results: 1 },
+      { id: "BTNOR2", familyName: "VANGEN", givenName: "Aksel", nation: "NOR", results: 1 },
+    ]);
+  });
+
+  it("updates an athlete of this season each time it reads them again after a race", async () => {
+    const start = NOW - 2 * DAY;
+    const pursuit = `${EVENT}SWPU`;
+    const answers = {
+      [`Events?Level=1&SeasonId=${CURRENT}`]: [event(EVENT, start)],
+      [`Competitions?EventId=${EVENT}`]: [race(SPRINT, 11, start), race(pursuit, 1, start + DAY)],
+      [`Results?RaceId=${SPRINT}`]: results(11, 2, 0, [{ IBUId: "BTFRA1", IsTeam: false }]),
+      ...athlete("BTFRA1", athleteResults([SPRINT], "26/27")),
+    };
+    let requested = fakeIBU(answers);
+    await crawlAll(requested);
+    await crawlAll(requested, NOW + ATHLETE_REFRESH_DELAY_MS);
+    expect((await archiver().athletes()).map(({ results }) => results)).toEqual([1]);
+
+    requested = fakeIBU({
+      ...answers,
+      [`Competitions?EventId=${EVENT}`]: [race(SPRINT, 11, start), race(pursuit, 11, start + DAY)],
+      [`Results?RaceId=${pursuit}`]: results(11, 2, 0, [{ IBUId: "BTFRA1", IsTeam: false }]),
+      ...athlete("BTFRA1", athleteResults([SPRINT, pursuit], "26/27")),
+    });
+    await fetchIBU(env, "Competitions", { EventId: EVENT }, new SubrequestBudget());
+    await crawlAll(requested, NOW + DAY);
+    await crawlAll(requested, NOW + DAY + ATHLETE_REFRESH_DELAY_MS);
+
+    expect((await archiver().athletes()).map(({ results }) => results)).toEqual([2]);
+  });
+
+  it("reads again the athletes it read before it kept their index", async () => {
+    const answers = pastSeason();
+    await crawlAll(fakeIBU(answers));
+    // As the archiver without an index left its storage.
+    await runInDurableObject(archiver(), (_, state) => {
+      state.storage.sql.exec("DROP TABLE athletes; DELETE FROM migrations WHERE id > 1");
+      migrate(state.storage.sql);
+    });
+
+    await crawlAll(fakeIBU(answers), NOW + DAY);
+
+    expect((await archiver().athletes()).map(({ id }) => id)).toEqual(["BTFRA1", "BTFRA3", "BTNOR2"]);
+  });
+
   it("crawls at each cron run", async () => {
     const requested = fakeIBU({});
 
     await worker.scheduled(createScheduledController({ scheduledTime: NOW, cron: "* * * * *" }), env);
 
     expect(requested).toContain(`Events?Level=1&SeasonId=${PREVIOUS}`);
+  });
+});
+
+async function getAthletes(query = ""): Promise<Response> {
+  const ctx = createExecutionContext();
+  const response = await worker.fetch(new Request(`https://server.test/v1/athletes${query}`), env, ctx);
+  // The cache is filled once the response is sent.
+  await waitOnExecutionContext(ctx);
+  return response;
+}
+
+describe("GET /v1/athletes", () => {
+  it("serves the index of the athletes archived, as the app reads it", async () => {
+    await crawlAll(fakeIBU(pastSeason()));
+
+    const response = await getAthletes();
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(await response.json()).toEqual(athleteIndex);
+  });
+
+  it("answers from the cache for an hour, whatever the query", async () => {
+    expect(await (await getAthletes()).json()).toEqual({ athletes: [] });
+    await crawlAll(fakeIBU(pastSeason()));
+
+    expect(await (await getAthletes("?fresh=1")).json()).toEqual({ athletes: [] });
   });
 });

@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     let liveActivityStarts: LiveActivityStarts
     private let notificationCenter = UNUserNotificationCenter.current()
     let client: IBUClient
+    /// The athletes the search finds, `nil` for a build without a server.
+    let athletes: AthleteDirectory?
     let wikidata: WikidataClient
     let news: NewsClient
     /// The home feed, shared by the Home screen and the live race accessory.
@@ -40,6 +42,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             liveRace: Self.asksForLiveRace(arguments: ProcessInfo.processInfo.arguments))
         self.client = client
         self.server = server
+        athletes = Self.athletes(sampleData: runsOnSampleData, server: server)
         homeFeed = HomeFeedStore(client: client)
         // Siri's intents read the same data as the screens.
         AppDependencyManager.shared.add(dependency: client)
@@ -76,6 +79,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         #endif
         let server = Bundle.main.serverURL.map { ServerClient(baseURL: $0) }
         return (IBUClient(cachedBy: server), server)
+    }
+
+    /// The server's index of the athletes, kept in the caches for the next launch: the system may
+    /// purge it, which the next search downloads again.
+    static func athletes(sampleData: Bool, server: ServerClient?) -> AthleteDirectory? {
+        #if DEBUG
+            if sampleData { return .sample(now: .now) }
+        #endif
+        return server.map { AthleteDirectory(server: $0, file: .cachesDirectory.appending(path: "athletes.json")) }
     }
 
     static func wikidata(sampleData: Bool) -> WikidataClient {

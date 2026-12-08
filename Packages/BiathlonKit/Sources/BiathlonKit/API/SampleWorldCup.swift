@@ -15,6 +15,14 @@
         }
     }
 
+    extension AthleteDirectory {
+        /// The athletes of `SampleWorldCup`, without the network or a file.
+        public static func sample(now: Date) -> AthleteDirectory {
+            let athletes = SampleWorldCup(now: now).indexedAthletes
+            return AthleteDirectory(saved: { nil }, download: { athletes })
+        }
+    }
+
     /// A fictional World Cup, the same every season: three events of four races, and ten athletes per
     /// category, ranked in the same order everywhere. The races before `now` are over, with results.
     /// With `liveRace`, the season's first race still to come (its last, once they are all over) is live
@@ -65,7 +73,6 @@
             case "CupResults": query["CupId"].flatMap(standings(cupID:))
             case "CISBios": query["IBUId"].flatMap(athlete(id:)).map(\.bio)
             case "AllResults": query["IBUId"].flatMap(athlete(id:)).map { ["Results": history(of: $0)] }
-            case "Athletes": ["Athletes": Self.athletes(matching: query).map(\.match)]
             default: nil
             }
         }
@@ -219,11 +226,6 @@
                 ]
             }
 
-            /// As the IBU's search finds the athlete.
-            var match: [String: Any] {
-                ["IBUId": id, "FamilyName": familyName, "GivenName": givenName, "NAT": nation, "Functions": "Athlete"]
-            }
-
             var bio: [String: Any] {
                 [
                     "IBUId": id, "FullName": "\(givenName) \(familyName)", "FamilyName": familyName,
@@ -269,13 +271,12 @@
             }
         }
 
-        /// The athletes whose names start like the search's, whatever their case, as the IBU finds them.
-        private static func athletes(matching query: [String: String]) -> [Athlete] {
-            func starts(_ name: String, with prefix: String?) -> Bool {
-                prefix.map { name.lowercased().hasPrefix($0.lowercased()) } ?? true
-            }
-            return [RaceCategory.men, .women].flatMap(athletes(of:)).filter {
-                starts($0.familyName, with: query["FamilyName"]) && starts($0.givenName, with: query["GivenName"])
+        /// Every athlete, as the server's index lists them.
+        var indexedAthletes: [IndexedAthlete] {
+            [RaceCategory.men, .women].flatMap(Self.athletes(of:)).map { athlete in
+                IndexedAthlete(
+                    id: athlete.id, familyName: athlete.familyName, givenName: athlete.givenName,
+                    nation: athlete.nation, results: history(of: athlete).count)
             }
         }
 

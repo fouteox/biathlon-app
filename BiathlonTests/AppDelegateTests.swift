@@ -39,6 +39,9 @@ struct AppDelegateTests {
         let headlines = try await AppDelegate.news(sampleData: true).headlines(
             about: .biathlon, in: NewsEdition(preferring: ["en"]))
         #expect(!headlines.isEmpty)
+        let athletes = try #require(AppDelegate.athletes(sampleData: true, server: nil))
+        let leader = try #require(standings.standings.rows.first)
+        #expect(try await athletes.latestIndex().search(leader.name).first?.id == athlete)
     }
 
     /// With `--sample-live`, the fictional data has a race being run, for the live screens to be seen any day.

@@ -1,0 +1,7 @@
+{
+  "athletes": [
+    {"id": "BTFRA1", "familyName": "MARTEL", "givenName": "Hugo", "nation": "FRA", "results": 2},
+    {"id": "BTFRA3", "familyName": "DUVERNAY", "givenName": "Louis", "nation": "FRA", "results": 1},
+    {"id": "BTNOR2", "familyName": "VANGEN", "givenName": "Aksel", "nation": "NOR", "results": 1}
+  ]
+}
