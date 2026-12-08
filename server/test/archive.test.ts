@@ -1,7 +1,7 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { archiveKey } from "../src/archive";
+import { archiveKey, isArchivedFinal } from "../src/archive";
 import { fetchIBU, isFinalAnswer } from "../src/ibu";
 import worker from "../src/index";
 import { SubrequestBudget } from "../src/subrequests";
@@ -215,6 +215,46 @@ describe("the IBU API's archive", () => {
     const changed = await env.IBU_ARCHIVE.get(RESULTS_PATH);
     expect(changed?.version).not.toBe(first?.version);
     expect(await changed?.json()).toEqual(FINAL_RESULTS);
+  });
+
+  /**
+   * Answers the first request with `slow`, after another read of the race, answered with
+   * `overtaking`, archived its answer meanwhile, as a later cron run or Live Activity can.
+   */
+  function overtakenRead(slow: unknown, overtaking: unknown): void {
+    let requests = 0;
+    answer(async () => {
+      requests += 1;
+      if (requests > 1) return Response.json(overtaking);
+      await readResults();
+      return Response.json(slow);
+    });
+  }
+
+  it.each([
+    ["nothing", undefined],
+    ["an answer that can still change", { ...LIVE_RESULTS, Results: [{ IBUId: "BTNOR1" }] }],
+  ])("doesn't replace a final answer archived over %s while it read", async (_, before) => {
+    if (before) {
+      stubIBU(before);
+      await readResults();
+    }
+    overtakenRead(LIVE_RESULTS, FINAL_RESULTS);
+
+    expect(await readResults()).toEqual(LIVE_RESULTS);
+
+    const archived = await env.IBU_ARCHIVE.head(RESULTS_PATH);
+    expect(isArchivedFinal(archived)).toBe(true);
+    expect(await (await env.IBU_ARCHIVE.get(RESULTS_PATH))?.json()).toEqual(FINAL_RESULTS);
+  });
+
+  it("replaces an answer that can still change, archived while it read a final one", async () => {
+    overtakenRead(FINAL_RESULTS, LIVE_RESULTS);
+
+    await readResults();
+
+    expect(isArchivedFinal(await env.IBU_ARCHIVE.head(RESULTS_PATH))).toBe(true);
+    expect(await (await env.IBU_ARCHIVE.get(RESULTS_PATH))?.json()).toEqual(FINAL_RESULTS);
   });
 
   it("archives nothing the IBU API didn't answer", async () => {

@@ -52,8 +52,13 @@ export function isArchivedFinal(archived: R2Object | null): boolean {
 }
 
 /**
- * Archives `bytes` under `key`, final or not, unless `archived`, the answer the archive holds,
- * is the same: an unchanged answer is not written again.
+ * Archives `bytes` under `key`, final or not, unless `archived`, the answer the archive held
+ * before the IBU API was asked, is the same: an unchanged answer is not written again. Another
+ * read of `key`, by a later cron run or a Live Activity, may have archived its answer meanwhile:
+ * `bytes` then gives way, as it may be older, unless it is final and that answer isn't. R2
+ * writes only over the answer read before (`etagMatches`), or only where there was none
+ * (`If-None-Match: *`, of which at most one concurrent write succeeds:
+ * https://developers.cloudflare.com/r2/api/s3/api/), and answers `null` otherwise.
  */
 export async function keep(
   bucket: ArchiveBucket,
@@ -67,11 +72,16 @@ export async function keep(
   if (archived?.customMetadata?.[FINAL] === String(final) && archived.checksums.toJSON().sha256 === hex(sha256)) {
     return;
   }
-  await bucket.put(key, bytes, {
-    sha256,
-    httpMetadata: { contentType },
-    customMetadata: { [FINAL]: String(final) },
-  });
+  const over = (current: R2Object | null) =>
+    bucket.put(key, bytes, {
+      sha256,
+      httpMetadata: { contentType },
+      customMetadata: { [FINAL]: String(final) },
+      onlyIf: current ? { etagMatches: current.etag } : new Headers({ "If-None-Match": "*" }),
+    });
+  if ((await over(archived)) || !final) return;
+  const current = await bucket.head(key);
+  if (current && !isArchivedFinal(current)) await over(current);
 }
 
 /** The archived answer, with its content type. */
