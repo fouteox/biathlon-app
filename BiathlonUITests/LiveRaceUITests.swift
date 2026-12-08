@@ -15,6 +15,7 @@ final class LiveRaceUITests: XCTestCase {
         XCTAssertTrue(shooting.waitForExistence(timeout: XCUIApplication.dataTimeout))
         XCTAssertTrue(shooting.label.contains("Lane"), shooting.label)
         XCTAssertTrue(app.staticTexts["Range"].exists)
+        keepScreenshot(of: app, named: "Live race, range")
 
         // The standings follow the race until the reader picks a point: everyone has passed the first.
         let picker = app.buttons["timing-point"]
@@ -24,5 +25,14 @@ final class LiveRaceUITests: XCTestCase {
         let picked = app.buttons.matching(identifier: "timing-point")
             .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "2 km", "2 km")).firstMatch
         XCTAssertTrue(picked.waitForExistence(timeout: 5))
+        keepScreenshot(of: app, named: "Live race, standings at 2 km")
+    }
+
+    /// A screenshot the CI keeps among the run's artifacts, to see the screen without a Mac.
+    @MainActor private func keepScreenshot(of app: XCUIApplication, named name: String) {
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = name
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
     }
 }

@@ -133,7 +133,19 @@ jobs:
             -scheme Biathlon \
             -destination "id=$device" \
             -derivedDataPath build \
+            -resultBundlePath build/Tests.xcresult \
             CODE_SIGNING_ALLOWED=NO | tee build.log
+      # The screenshots the UI tests keep, of screens a cloud session can't run, and those of
+      # failures: an artifact of the run, with the manifest that names each one.
+      - name: Export test attachments
+        if: ${{ !cancelled() && hashFiles('build/Tests.xcresult/Info.plist') != '' }}
+        run: xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path attachments
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && hashFiles('attachments/manifest.json') != '' }}
+        with:
+          name: ui-test-attachments
+          path: attachments
+          retention-days: 14
       # The concurrency and language settings come from Configs/*.xcconfig:
       # check that the compiler actually received them.
       - name: Check compiler settings
