@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     let settingsPresentation = SettingsPresentation()
     /// The notification server, `nil` for a build without one.
     let server: ServerClient?
+    /// Where a race being run is followed shot by shot, `nil` for a build without a server.
+    let liveRaces: LiveRaceSource?
     let push: PushRegistration
     let liveActivities: LiveActivities
     let liveActivityStarts: LiveActivityStarts
@@ -37,11 +39,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         self.runsOnSampleData = runsOnSampleData
         // Nothing the sample shows depends on an earlier launch, the press's language neither.
         if runsOnSampleData { UserDefaults.standard.removeObject(forKey: PressLanguage.storageKey) }
-        let (client, server) = Self.clients(
-            sampleData: runsOnSampleData,
-            liveRace: Self.asksForLiveRace(arguments: ProcessInfo.processInfo.arguments))
+        let liveRace = Self.asksForLiveRace(arguments: ProcessInfo.processInfo.arguments)
+        let (client, server) = Self.clients(sampleData: runsOnSampleData, liveRace: liveRace)
         self.client = client
         self.server = server
+        liveRaces = Self.liveRaces(sampleData: runsOnSampleData, liveRace: liveRace, server: server)
         athletes = Self.athletes(sampleData: runsOnSampleData, server: server)
         homeFeed = HomeFeedStore(client: client)
         // Siri's intents read the same data as the screens.
@@ -79,6 +81,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         #endif
         let server = Bundle.main.serverURL.map { ServerClient(baseURL: $0) }
         return (IBUClient(archiveOf: server), server)
+    }
+
+    /// The server, or the sample's race being run when `liveRace` asks for one: the sample has no
+    /// other race to follow.
+    static func liveRaces(sampleData: Bool, liveRace: Bool, server: ServerClient?) -> LiveRaceSource? {
+        #if DEBUG
+            if sampleData { return liveRace ? .sample(now: .now) : nil }
+        #endif
+        return server?.liveRaces
     }
 
     /// The server's index of the athletes, kept in the caches for the next launch: the system may

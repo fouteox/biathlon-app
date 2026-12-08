@@ -11,10 +11,15 @@ import Foundation
 public struct ServerClient: Sendable {
     public let baseURL: URL
     private let transport: HTTPTransport
+    private let webSocket: WebSocketTransport
 
-    public init(baseURL: URL, transport: @escaping HTTPTransport = URLSession.shared.transport) {
+    public init(
+        baseURL: URL, transport: @escaping HTTPTransport = URLSession.shared.transport,
+        webSocket: @escaping WebSocketTransport = URLSession.shared.webSocketTransport
+    ) {
         self.baseURL = baseURL
         self.transport = transport
+        self.webSocket = webSocket
     }
 
     // MARK: TV guide
@@ -34,6 +39,36 @@ public struct ServerClient: Sendable {
         let (status, data) = try await perform(URLRequest(url: baseURL.appending(path: route)))
         guard status == 200 else { throw ServerError(status: status, body: data) }
         return try Self.decode(route) { try JSONDecoder().decode(AthleteIndexBody.self, from: data) }.athletes
+    }
+
+    // MARK: Live races
+
+    /// The race's messages as it is run, over a WebSocket (`LiveRace` in server/src/liveRace.ts): the
+    /// whole race first, then each change, until the connection ends.
+    public func liveRace(raceID: String) -> AsyncThrowingStream<LiveMessage, any Error> {
+        let route = "v1/races/\(raceID)/live"
+        // The WebSocket schemes of the server's.
+        var url = URLComponents(url: baseURL.appending(path: route), resolvingAgainstBaseURL: false)
+        url?.scheme = baseURL.scheme == "http" ? "ws" : "wss"
+        guard let url = url?.url else {
+            return AsyncThrowingStream { $0.finish(throwing: URLError(.badURL)) }
+        }
+        let texts = webSocket(URLRequest(url: url))
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    for try await text in texts {
+                        continuation.yield(
+                            try Self.decode(route) { try JSONDecoder().decode(LiveMessage.self, from: Data(text.utf8)) }
+                        )
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
     }
 
     // MARK: Live Activities

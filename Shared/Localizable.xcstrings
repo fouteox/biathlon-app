@@ -49,6 +49,34 @@
         }
       }
     },
+    "%lld of 5 targets hit": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld von 5 Scheiben getroffen"
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld cible touchée sur 5"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld cibles touchées sur 5"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld points": {
       "localizations": {
         "de": {
@@ -100,6 +128,52 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld points"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld spare rounds": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Nachlader"
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld spare round"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld spare rounds"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld balle de pioche"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld balles de pioche"
                 }
               }
             }
@@ -579,6 +653,22 @@
         }
       }
     },
+    "Finish": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ziel"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrivée"
+          }
+        }
+      }
+    },
     "Finished": {
       "localizations": {
         "de": {
@@ -640,6 +730,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Individuel"
+          }
+        }
+      }
+    },
+    "Lane %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schießbahn %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couloir %lld"
           }
         }
       }
@@ -1692,6 +1798,22 @@
         }
       }
     },
+    "Split %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zwischenzeit %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intermédiaire %lld"
+          }
+        }
+      }
+    },
     "Sprint": {
       "localizations": {
         "de": {
@@ -2036,6 +2158,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Temps sur le tapis de tir, compris dans le temps au pas de tir."
+          }
+        }
+      }
+    },
+    "Timing point": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messpunkt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Point de passage"
           }
         }
       }

@@ -1,0 +1,77 @@
+#if DEBUG
+    import Foundation
+    import Testing
+
+    @testable import BiathlonKit
+
+    /// The sample's live race (`--sample-live`), which the live screens and their UI tests show.
+    struct SampleLiveRaceTests {
+        /// The live race when the sample starts, whichever of the sample's kinds of race it is.
+        static func races() -> [SampleLiveRace] {
+            let now = date("2026-12-03T12:00:00Z")
+            let event = SampleWorldCup.Event(
+                season: .init(rawValue: "2627"), number: 1, place: "Nordvik", nation: "NOR", start: now)
+            return [RaceKind.menSprint, .womenSprint, .menPursuit, .womenPursuit].map { kind in
+                SampleLiveRace(
+                    SampleWorldCup.Race(event: event, kind: kind, start: now - 20 * 60, isOver: false, isLive: true))
+            }
+        }
+
+        /// What the race screen shows as it opens: someone on the range, for the minute after the
+        /// sample starts, then again within 20 seconds at any time for two minutes, which the UI
+        /// tests wait for.
+        @Test(arguments: races()) func someoneIsShootingAsTheSampleStarts(race: SampleLiveRace) {
+            let launch = race.start + 20 * 60
+            for second in 0...45 {
+                #expect(
+                    !race.race(at: launch + TimeInterval(second)).onRange.isEmpty, "\(second) s after the sample starts"
+                )
+            }
+            var empty = 0
+            for second in 46...180 {
+                empty = race.race(at: launch + TimeInterval(second)).onRange.isEmpty ? empty + 1 : 0
+                #expect(empty < 20, "\(second) s after the sample starts")
+            }
+            let live = race.race(at: launch)
+            #expect(live.latestPoint != nil)
+            #expect(live.onRange.allSatisfy { $0.shootings.last?.hitTargets?.count == 5 })
+        }
+
+        @Test(arguments: races()) func everyPointRanksItsAthletes(race: SampleLiveRace) {
+            let live = race.race(at: race.start + 20 * 60)
+            for point in live.points {
+                let standings = live.standings(at: point).filter { $0.passing != nil }
+                #expect(standings.map(\.rank) == standings.indices.map { String($0 + 1) })
+                #expect(standings.first?.gap == nil)
+            }
+        }
+
+        @Test(arguments: races()) func everyoneFinishes(race: SampleLiveRace) throws {
+            let live = race.race(at: race.start + 2 * 3_600)
+            let finish = try #require(live.points.last)
+            #expect(live.standings(at: finish).count == race.athletes.count)
+            #expect(live.onRange.isEmpty)
+            #expect(live.athletes.allSatisfy { $0.shootings.count == race.shootings })
+        }
+
+        /// The live race's connection starts with the race as it is; any other race has nothing to tell.
+        @Test func theSourceRunsTheLiveRaceOnly() async throws {
+            let now = Date.now
+            let id = try #require(SampleWorldCup(now: now, liveRace: true).liveRace?.id)
+            let source = LiveRaceSource.sample(now: now)
+            for await race in source.follow(raceID: id, onFailure: { _ in }) {
+                #expect(race.athletes.count == 10)
+                #expect(race.updatedAt != nil)
+                break
+            }
+            for await race in source.follow(raceID: "BT2627SWRLCP01SMIN", onFailure: { _ in }) {
+                #expect(race == LiveRace())
+                break
+            }
+        }
+    }
+
+    extension SampleLiveRace: CustomTestStringConvertible {
+        public var testDescription: String { id }
+    }
+#endif

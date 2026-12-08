@@ -165,6 +165,9 @@
             event(id: Competition.eventID(ofRace: id)).flatMap { races(of: $0).first { $0.id == id } }
         }
 
+        /// The race being run, if one is.
+        var liveRace: Race? { liveRaceID.flatMap(race(id:)) }
+
         private func results(of race: Race) -> [String: Any] {
             response(
                 of: race,
@@ -221,10 +224,14 @@
             let nation: String
             let category: RaceCategory
 
+            /// As the IBU writes names: "VANGEN Aksel", "VANGEN A.".
+            var name: String { "\(familyName) \(givenName)" }
+            var shortName: String { "\(familyName) \(givenName.prefix(1))." }
+
             var row: [String: Any] {
                 [
-                    "IBUId": id, "Name": "\(familyName) \(givenName)", "FamilyName": familyName,
-                    "GivenName": givenName, "ShortName": "\(familyName) \(givenName.prefix(1)).", "Nat": nation,
+                    "IBUId": id, "Name": name, "FamilyName": familyName, "GivenName": givenName,
+                    "ShortName": shortName, "Nat": nation,
                 ]
             }
 
@@ -264,7 +271,7 @@
         ]
 
         /// The category's athletes, in the order of every standings table and result.
-        private static func athletes(of category: RaceCategory) -> [Athlete] {
+        static func athletes(of category: RaceCategory) -> [Athlete] {
             (names[category] ?? []).enumerated().map { index, name in
                 let nation = nations[index % nations.count].0
                 return Athlete(

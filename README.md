@@ -29,7 +29,7 @@ Le script lance `swift` dans l'image de la CI, depuis la racine du dépôt et so
 
 Tests de l'app (cible `BiathlonTests`, Swift Testing, hébergée par l'app) et de `BiathlonKit` sur le simulateur : Product > Test (⌘U) dans Xcode, ou `xcodebuild test -scheme Biathlon -destination 'platform=iOS Simulator,name=<iPhone>'`. Le transport HTTP, App Attest et le centre de notifications y sont remplacés par des doublures : tout se teste sans serveur ni course.
 
-Tests d'interface (cible `BiathlonUITests`, XCTest) dans le même schéma : ils parcourent les listes de l'app et vérifient que VoiceOver lit chaque ligne d'un seul tenant, avec l'audit d'accessibilité de Xcode (`performAccessibilityAudit`). Ils lancent l'app avec `--sample-data` : en Debug, elle lit alors une Coupe du monde fictive placée autour de la date du jour (`IBUClient.sample`, dans BiathlonKit), sans serveur ni réseau. Aucune course n'est nécessaire, et les données de l'IBU ne sont pas recopiées dans le dépôt.
+Tests d'interface (cible `BiathlonUITests`, XCTest) dans le même schéma : ils parcourent les listes de l'app et vérifient que VoiceOver lit chaque ligne d'un seul tenant, avec l'audit d'accessibilité de Xcode (`performAccessibilityAudit`). Ils lancent l'app avec `--sample-data` : en Debug, elle lit alors une Coupe du monde fictive placée autour de la date du jour (`IBUClient.sample`, dans BiathlonKit), sans serveur ni réseau. Avec `--sample-live` en plus, l'une de ses courses est en cours et se court seconde par seconde, tir par tir (`LiveRaceSource.sample`), pour voir l'écran du direct n'importe quel jour. Aucune course n'est nécessaire, et les données de l'IBU ne sont pas recopiées dans le dépôt.
 
 Mise en forme du code Swift (`swift format`, inclus dans la toolchain Swift 6 ; règles dans `.swift-format`) :
 
@@ -57,7 +57,7 @@ La branche `main` est protégée par le ruleset `.github/rulesets/main.json` (à
 
 ## Structure
 
-- `Packages/BiathlonKit` : modèles, client des données de l'IBU lues dans l'archive du serveur (`IBUClient`, mêmes chemins que l'API biathlonresults.com) et client du serveur (`ServerClient`), testés avec Swift Testing.
+- `Packages/BiathlonKit` : modèles, client des données de l'IBU lues dans l'archive du serveur (`IBUClient`, mêmes chemins que l'API biathlonresults.com) et client du serveur (`ServerClient`, dont le direct d'une course par WebSocket, `LiveRaceSource`), testés avec Swift Testing.
 - `BiathlonTests` : les tests de l'app (App Attest, Live Activities des favoris, préférences, rappels).
 - `BiathlonUITests` : les tests d'interface (lecture des listes par VoiceOver, audit d'accessibilité).
 - `App` : l'app SwiftUI (iOS 27, Swift 6, isolation `MainActor` par défaut, Observation, SwiftData pour les favoris).
