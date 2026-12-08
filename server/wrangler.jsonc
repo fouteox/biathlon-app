@@ -19,6 +19,11 @@
       "migrations_dir": "migrations",
     },
   ],
+  "r2_buckets": [
+    // The IBU API's answers, kept so the app never goes empty again (src/archive.ts). Private: no
+    // r2.dev address nor custom domain, read through this binding only.
+    { "binding": "IBU_ARCHIVE", "bucket_name": "biathlon-ibu-archive" },
+  ],
   "durable_objects": {
     "bindings": [
       // Sends the device pushes in lots, each Durable Object invocation having its own subrequests (src/pushSender.ts).
