@@ -7,3 +7,6 @@ DerivedData/
 # Left over from XcodeGen, which generated them: the project uses Configs/ now.
 App/Resources/Info.plist
 App/Resources/Biathlon.entitlements
+
+# The Cloudflare Worker's address (Configs/Project.xcconfig), written by ci_scripts/ci_post_clone.sh.
+Configs/Server.xcconfig

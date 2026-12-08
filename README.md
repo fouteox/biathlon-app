@@ -5,8 +5,11 @@ App iOS gratuite de suivi de la Coupe du monde de biathlon : course en direct, c
 ## Lancer le projet
 
 ```sh
+BIATHLON_SERVER_URL=https://<worker>.<sous-domaine>.workers.dev ci_scripts/ci_post_clone.sh
 open Biathlon.xcodeproj
 ```
+
+Le dépôt est public et ne nomme pas l'adresse du Worker Cloudflare : le script l'écrit dans `Configs/Server.xcconfig`, que git ignore et que `Configs/Project.xcconfig` inclut. Sans elle, les alertes push restent coupées et l'app interroge l'IBU sans le cache du serveur. Les tests de l'app vérifient qu'elle est lue (`BundleURLsTests`) : n'importe quelle adresse en `https` leur convient, la CI prend `https://example.invalid`.
 
 Le projet Xcode est versionné et utilise des dossiers synchronisés : tout fichier ajouté sous `App/` fait partie de l'app, sous `Widgets/` de l'extension des widgets et des Live Activities, sous `Shared/` des deux, sous `BiathlonTests/` des tests de l'app et sous `BiathlonUITests/` de ses tests d'interface, sans modifier `Biathlon.xcodeproj/project.xcproj` (format JSON5 d'Xcode 27.2, lisible avec [xcode-project-format](https://github.com/apple/xcode-project-format)). Les réglages de compilation sont dans `Configs/Project.xcconfig` (communs), `Configs/Biathlon.xcconfig` (cible de l'app) et `Configs/BiathlonWidgets.xcconfig` (extension), `Configs/BiathlonTests.xcconfig` (tests de l'app), `Configs/BiathlonUITests.xcconfig` (tests d'interface), avec `Configs/Info.plist`, `Configs/BiathlonWidgets-Info.plist` et `Configs/Biathlon.entitlements`. Modifier ces fichiers plutôt que les réglages dans l'éditeur de projet d'Xcode.
 
@@ -36,7 +39,7 @@ swift format --in-place --recursive App Shared Widgets BiathlonTests BiathlonUIT
 
 ## Xcode Cloud
 
-Xcode Cloud compile `Biathlon.xcodeproj` tel quel, sans script. Il numérote lui-même les builds à partir de 1 : n'envoyer les builds TestFlight que par Xcode Cloud, sinon les numéros se chevauchent.
+Une fois le dépôt cloné, Xcode Cloud lance `ci_scripts/ci_post_clone.sh`, qui écrit l'adresse du Worker dans `Configs/Server.xcconfig` à partir de la variable `BIATHLON_SERVER_URL`, définie dans la section Environment du workflow (cochée Secret). Sans cette variable, la build échoue plutôt que de partir sans serveur. Xcode Cloud numérote lui-même les builds à partir de 1 : n'envoyer les builds TestFlight que par Xcode Cloud, sinon les numéros se chevauchent.
 
 ## Environnement Claude Code cloud
 

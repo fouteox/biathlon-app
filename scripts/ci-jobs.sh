@@ -32,14 +32,14 @@ reads() {
     kit)
       case "$path" in
         App/* | Shared/* | Widgets/* | BiathlonTests/* | BiathlonUITests/* | \
-          Biathlon.xcodeproj/* | Configs/* | server/* | scripts/server.sh)
+          Biathlon.xcodeproj/* | Configs/* | ci_scripts/* | server/* | scripts/server.sh)
           return 1
           ;;
       esac
       ;;
     # The Xcode project's folders are App, Shared, Widgets, the two test bundles, Configs and
-    # Packages/BiathlonKit (Biathlon.xcodeproj/project.xcproj): nothing of the server's, and none
-    # of the scripts, which run containers.
+    # Packages/BiathlonKit (Biathlon.xcodeproj/project.xcproj), and ci_scripts writes its server
+    # address: nothing of the server's, and none of the scripts, which run containers.
     ios)
       case "$path" in
         server/* | scripts/server.sh | scripts/swift.sh)
@@ -51,7 +51,7 @@ reads() {
     # BiathlonKit's fixtures (server/test).
     server)
       case "$path" in
-        App/* | Widgets/* | BiathlonTests/* | BiathlonUITests/* | Configs/* | \
+        App/* | Widgets/* | BiathlonTests/* | BiathlonUITests/* | Configs/* | ci_scripts/* | \
           Packages/BiathlonKit/Sources/* | scripts/swift.sh)
           return 1
           ;;
@@ -63,7 +63,7 @@ reads() {
     deploy)
       case "$path" in
         App/* | Shared/* | Widgets/* | BiathlonTests/* | BiathlonUITests/* | Configs/* | \
-          Biathlon.xcodeproj/* | Packages/* | scripts/swift.sh)
+          ci_scripts/* | Biathlon.xcodeproj/* | Packages/* | scripts/swift.sh)
           return 1
           ;;
       esac
