@@ -3,6 +3,7 @@ import { detectChange, hasChanged, type RaceChange } from "./changes";
 import { deleteDevices } from "./devices";
 import {
   activeEvents,
+  CALENDAR_REFRESH_MS,
   fetchIBU,
   seasonId,
   seasonStart,
@@ -17,8 +18,6 @@ import { ProviderTokens } from "./providerTokens";
 import { MAX_SEND_ATTEMPTS, PushLots } from "./pushLots";
 import { SubrequestBudget } from "./subrequests";
 
-/** The calendar of events rarely changes: refresh it every 6 hours. */
-const EVENTS_TTL_MS = 6 * 60 * 60 * 1000;
 /** An alert older than this is no longer useful. */
 const OUTBOX_MAX_AGE_MS = 30 * 60 * 1000;
 
@@ -224,7 +223,7 @@ async function worldCupEvents(env: Env, now: number, budget: SubrequestBudget): 
     value: string;
     updated_at: number;
   }>();
-  if (cached && now - cached.updated_at < EVENTS_TTL_MS) return JSON.parse(cached.value) as IBUEvent[];
+  if (cached && now - cached.updated_at < CALENDAR_REFRESH_MS) return JSON.parse(cached.value) as IBUEvent[];
 
   const events = await fetchIBU<IBUEvent[]>(env, "Events", { SeasonId: season, Level: "1" }, budget);
   const slim = events.map(({ EventId, StartDate, EndDate }) => ({ EventId, StartDate, EndDate }));

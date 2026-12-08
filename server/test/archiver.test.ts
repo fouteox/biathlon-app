@@ -5,10 +5,10 @@ import {
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import athleteIndex from "../../Packages/BiathlonKit/Tests/BiathlonKitTests/Fixtures/athlete-index.json";
 import scope from "../../Packages/BiathlonKit/Tests/BiathlonKitTests/Fixtures/archive-scope.json";
-import { archiveKey } from "../src/archive";
+import { archiveKey, isArchivedFinal } from "../src/archive";
 import {
   analysisTypeIds,
   ARCHIVER_NAME,
@@ -18,17 +18,19 @@ import {
   FIRST_STANDINGS_SEASON,
   MAX_ATTEMPTS,
   migrate,
+  RACE_REFRESH_MS,
   RETRY_DELAY_MS,
   STANDINGS_REFRESH_DELAY_MS,
   standingsCupIds,
   WORLD_CUP_LEVELS,
 } from "../src/archiver";
-import { fetchIBU, IBU_BASE_URL, seasonId, seasonStartYear } from "../src/ibu";
+import { CALENDAR_REFRESH_MS, fetchIBU, IBU_BASE_URL, seasonId, seasonStartYear } from "../src/ibu";
 import worker from "../src/index";
 import { SubrequestBudget } from "../src/subrequests";
 import { answer } from "./network";
 
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const NOW = Date.now();
 const CURRENT = seasonId(new Date(NOW));
@@ -52,8 +54,23 @@ const race = (RaceId: string, StatusId: number, start: number, legs = 0) => ({
   StartTime: new Date(start).toISOString(),
   NrLegs: legs,
 });
-const results = (StatusId: number, shootings: number, legs: number, rows: unknown[]) => ({
-  Competition: { StatusId, HasAnalysis: true, NrShootings: shootings, NrLegs: legs },
+/** A race's results, as the IBU API lists them once the race is over (`IsResult`). */
+const results = (StatusId: number, shootings: number, legs: number, rows: unknown[], start = NOW - 2 * DAY) => ({
+  IsResult: StatusId >= 10,
+  Competition: {
+    StatusId,
+    HasAnalysis: true,
+    NrShootings: shootings,
+    NrLegs: legs,
+    StartTime: new Date(start).toISOString(),
+  },
+  Results: rows,
+});
+/** A race's start list, before the race. */
+const startList = (start: number, rows: unknown[]) => ({
+  IsStartList: true,
+  IsResult: false,
+  Competition: { StatusId: 1, HasAnalysis: false, StartTime: new Date(start).toISOString() },
   Results: rows,
 });
 const athleteResults = (raceIds: string[], season = "24/25") => ({
@@ -153,8 +170,9 @@ describe("the archiver", () => {
     await archiver().crawl(NOW);
 
     expect(requested.length).toBeLessThanOrEqual(CRAWL_REQUESTS_PER_RUN);
-    expect(requested.slice(0, 3)).toEqual([
+    expect(requested.slice(0, 1 + standingsCupIds(CURRENT).length + 2)).toEqual([
       `Events?Level=1&SeasonId=${CURRENT}`,
+      ...standingsCupIds(CURRENT).map((cupId) => `CupResults?CupId=${cupId}`),
       `Events?Level=1&SeasonId=${PREVIOUS}`,
       `CupResults?CupId=${standingsCupIds(PREVIOUS)[0]}`,
     ]);
@@ -171,8 +189,8 @@ describe("the archiver", () => {
     expect(requested).not.toContain(`Events?Level=1&SeasonId=${first - 1}${first}`);
     expect(requested).toContain(`CupResults?CupId=BT${FIRST_STANDINGS_SEASON}SWRLCP__SMTS`);
     expect(requested).not.toContain(`CupResults?CupId=BT${firstStandings - 1}${firstStandings}SWRLCP__SMTS`);
-    // The standings of this season wait for its first race.
-    expect(requested.filter((key) => key.startsWith(`CupResults?CupId=BT${CURRENT}`))).toEqual([]);
+    // This season's standings, read again after each race, are read once before its first.
+    for (const cupId of standingsCupIds(CURRENT)) expect(count(requested, `CupResults?CupId=${cupId}`)).toBe(1);
   });
 
   it("archives a past season's races, analyses, standings and athletes, each read once", async () => {
@@ -195,9 +213,91 @@ describe("the archiver", () => {
       answers[`Results?RaceId=${INDIVIDUAL}`],
     );
 
-    // Nothing is left to ask, the next day either.
-    await archiver().crawl(NOW + DAY);
-    expect(requested.length).toBe(new Set(requested).size);
+    // Nothing of the past season is left to ask, the next day either.
+    await crawlAll(requested, NOW + DAY);
+    const past = requested.filter((key) => !key.includes(CURRENT));
+    expect(past.length).toBe(new Set(past).size);
+  });
+
+  it("reads this season's calendar again every 6 hours", async () => {
+    const requested = fakeIBU({
+      [`Events?Level=1&SeasonId=${CURRENT}`]: [event(EVENT, NOW + 7 * DAY)],
+      [`Competitions?EventId=${EVENT}`]: [],
+    });
+
+    await crawlAll(requested);
+    await crawlAll(requested, NOW + CALENDAR_REFRESH_MS - MINUTE);
+    expect(count(requested, `Events?Level=1&SeasonId=${CURRENT}`)).toBe(1);
+    expect(count(requested, `Competitions?EventId=${EVENT}`)).toBe(1);
+
+    await crawlAll(requested, NOW + CALENDAR_REFRESH_MS);
+    expect(count(requested, `Events?Level=1&SeasonId=${CURRENT}`)).toBe(2);
+    expect(count(requested, `Competitions?EventId=${EVENT}`)).toBe(2);
+  });
+
+  it("reads the start list of each race of this season, and the newcomers on it once", async () => {
+    const start = NOW + DAY;
+    const list = startList(start, [
+      { IBUId: "BTFRA9", IsTeam: true },
+      { IBUId: "BTFRA1", IsTeam: false },
+    ]);
+    const requested = fakeIBU({
+      [`Events?Level=1&SeasonId=${CURRENT}`]: [event(EVENT, start)],
+      [`Competitions?EventId=${EVENT}`]: [race(SPRINT, 1, start)],
+      [`Results?RaceId=${SPRINT}`]: list,
+      ...athlete("BTFRA1", { Results: [] }),
+    });
+
+    await crawlAll(requested);
+    await crawlAll(requested, NOW + RACE_REFRESH_MS);
+
+    expect(await (await env.IBU_ARCHIVE.get(`Results?RaceId=${SPRINT}`))?.json()).toEqual(list);
+    expect(count(requested, `Results?RaceId=${SPRINT}`)).toBe(2);
+    expect(count(requested, "CISBios?IBUId=BTFRA1")).toBe(1);
+    expect(count(requested, "AllResults?IBUId=BTFRA1")).toBe(1);
+    expect(requested).not.toContain("CISBios?IBUId=BTFRA9");
+    expect(requested.filter((key) => key.startsWith("AnalyticResults"))).toEqual([]);
+  });
+
+  it("reads a race of this season until it is over, every 10 minutes from two days before it, every 6 hours before", async () => {
+    const far = `BT${CURRENT}SWRLCP02`;
+    const farSprint = `${far}SWSP`;
+    const cancelled = `${EVENT}SMSP`;
+    const requested = fakeIBU({
+      [`Events?Level=1&SeasonId=${CURRENT}`]: [event(EVENT, NOW - 3 * DAY), event(far, NOW + 7 * DAY)],
+      [`Competitions?EventId=${EVENT}`]: [race(SPRINT, 1, NOW + DAY), race(cancelled, 6, NOW - 2 * DAY)],
+      [`Competitions?EventId=${far}`]: [race(farSprint, 1, NOW + 7 * DAY)],
+      [`Results?RaceId=${SPRINT}`]: startList(NOW + DAY, []),
+      [`Results?RaceId=${farSprint}`]: startList(NOW + 7 * DAY, []),
+      [`Results?RaceId=${cancelled}`]: {
+        Competition: { StatusId: 6, StartTime: new Date(NOW - 2 * DAY).toISOString() },
+        Results: [],
+      },
+    });
+
+    for (let now = NOW; now < NOW + CALENDAR_REFRESH_MS; now += RACE_REFRESH_MS) await crawlAll(requested, now);
+    expect(count(requested, `Results?RaceId=${SPRINT}`)).toBe(CALENDAR_REFRESH_MS / RACE_REFRESH_MS);
+    expect(count(requested, `Results?RaceId=${farSprint}`)).toBe(1);
+
+    await crawlAll(requested, NOW + CALENDAR_REFRESH_MS);
+    expect(count(requested, `Results?RaceId=${farSprint}`)).toBe(2);
+    // Cancelled for a day past: over.
+    expect(count(requested, `Results?RaceId=${cancelled}`)).toBe(1);
+  });
+
+  it("reads a race every 10 minutes as soon as it is two days away", async () => {
+    const start = NOW + 2 * DAY + HOUR;
+    const requested = fakeIBU({
+      [`Events?Level=1&SeasonId=${CURRENT}`]: [event(EVENT, start)],
+      [`Competitions?EventId=${EVENT}`]: [race(SPRINT, 1, start)],
+      [`Results?RaceId=${SPRINT}`]: startList(start, []),
+    });
+
+    await crawlAll(requested);
+    await crawlAll(requested, NOW + HOUR);
+    await crawlAll(requested, NOW + HOUR + RACE_REFRESH_MS);
+
+    expect(count(requested, `Results?RaceId=${SPRINT}`)).toBe(3);
   });
 
   it("archives a race of this season once final, then reads its athletes and the standings again", async () => {
@@ -205,15 +305,15 @@ describe("the archiver", () => {
     const answers = {
       [`Events?Level=1&SeasonId=${CURRENT}`]: [event(EVENT, start)],
       [`Competitions?EventId=${EVENT}`]: [race(SPRINT, 1, start)],
+      [`Results?RaceId=${SPRINT}`]: startList(start, []),
       ...athlete("BTFRA1", athleteResults([INDIVIDUAL])),
     };
     let requested = fakeIBU(answers);
-    // The athlete was read before the race, by the app.
+    // The athlete was archived before the race, final then.
     await fetchIBU(env, "AllResults", { IBUId: "BTFRA1" }, new SubrequestBudget());
     await crawlAll(requested);
-    expect(requested.filter((key) => key.includes(SPRINT))).toEqual([]);
 
-    // The race is final, as the cron reads it.
+    // The race is final, as the cron reads it: read at once, whenever it was due.
     requested = fakeIBU({
       ...answers,
       [`Competitions?EventId=${EVENT}`]: [race(SPRINT, 11, start)],
@@ -221,21 +321,56 @@ describe("the archiver", () => {
       ...athlete("BTFRA1", athleteResults([INDIVIDUAL, SPRINT], "26/27")),
     });
     await fetchIBU(env, "Competitions", { EventId: EVENT }, new SubrequestBudget());
-    await crawlAll(requested);
+    await crawlAll(requested, NOW + MINUTE);
 
     expect(requested).toContain(`Results?RaceId=${SPRINT}`);
+    expect(requested).toContain(`AnalyticResults?RaceId=${SPRINT}&TypeId=CRST`);
     expect(requested).not.toContain("AllResults?IBUId=BTFRA1");
     expect(requested.filter((key) => key.startsWith("CupResults"))).toEqual([]);
 
     // Once the IBU API had time to count the race.
-    const later = NOW + Math.max(ATHLETE_REFRESH_DELAY_MS, STANDINGS_REFRESH_DELAY_MS);
+    const later = NOW + MINUTE + Math.max(ATHLETE_REFRESH_DELAY_MS, STANDINGS_REFRESH_DELAY_MS);
     await crawlAll(requested, later);
 
     expect(count(requested, "AllResults?IBUId=BTFRA1")).toBe(1);
     expect(count(requested, "CISBios?IBUId=BTFRA1")).toBe(1);
     for (const cupId of standingsCupIds(CURRENT)) expect(count(requested, `CupResults?CupId=${cupId}`)).toBe(1);
     await crawlAll(requested, later + DAY);
+    expect(count(requested, `Results?RaceId=${SPRINT}`)).toBe(1);
     expect(count(requested, "AllResults?IBUId=BTFRA1")).toBe(1);
+  });
+
+  it("reads a race's analysis once its results are in, then again until they are final", async () => {
+    const start = NOW - HOUR;
+    const analysis = `AnalyticResults?RaceId=${SPRINT}&TypeId=CRST`;
+    const answers = {
+      [`Events?Level=1&SeasonId=${CURRENT}`]: [event(EVENT, start)],
+      [`Competitions?EventId=${EVENT}`]: [race(SPRINT, 1, start)],
+      // Live: the results are not in yet.
+      [`Results?RaceId=${SPRINT}`]: results(1, 2, 0, [], start),
+    };
+    let requested = fakeIBU(answers);
+    await crawlAll(requested);
+    expect(count(requested, analysis)).toBe(0);
+
+    requested = fakeIBU({
+      ...answers,
+      [`Results?RaceId=${SPRINT}`]: results(10, 2, 0, [], start),
+      [analysis]: results(10, 2, 0, [], start),
+    });
+    await crawlAll(requested, NOW + RACE_REFRESH_MS);
+    await crawlAll(requested, NOW + 2 * RACE_REFRESH_MS);
+    expect(count(requested, analysis)).toBe(2);
+
+    requested = fakeIBU({
+      ...answers,
+      [`Results?RaceId=${SPRINT}`]: results(11, 2, 0, [], start),
+      [analysis]: results(11, 2, 0, [], start),
+    });
+    await crawlAll(requested, NOW + 3 * RACE_REFRESH_MS);
+    await crawlAll(requested, NOW + 4 * RACE_REFRESH_MS);
+    expect(count(requested, analysis)).toBe(1);
+    expect(count(requested, `Results?RaceId=${SPRINT}`)).toBe(1);
   });
 
   it("reads an athlete again a few times while their results lack a race of this season", async () => {
@@ -262,39 +397,26 @@ describe("the archiver", () => {
       [`Events?Level=1&SeasonId=${CURRENT}`]: [event(EVENT, start)],
       // Results not official yet.
       [`Competitions?EventId=${EVENT}`]: [race(SPRINT, 10, start)],
-      [`Results?RaceId=${SPRINT}`]: results(11, 2, 0, []),
+      [`Results?RaceId=${SPRINT}`]: results(10, 2, 0, [], start),
     });
     await crawlAll(requested);
-    expect(requested).not.toContain(`Results?RaceId=${SPRINT}`);
+    expect(isArchivedFinal(await env.IBU_ARCHIVE.head(`Results?RaceId=${SPRINT}`))).toBe(false);
 
-    await crawlAll(requested, Date.UTC(seasonStartYear(CURRENT) + 1, 6, 1));
+    // The archive tells final answers by the clock.
+    const nextSeason = Date.UTC(seasonStartYear(CURRENT) + 1, 6, 1);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(nextSeason);
+      await crawlAll(requested, nextSeason);
+    } finally {
+      vi.useRealTimers();
+    }
 
     expect(count(requested, `Events?Level=1&SeasonId=${CURRENT}`)).toBe(2);
     expect(count(requested, `Competitions?EventId=${EVENT}`)).toBe(2);
-    expect(requested).toContain(`Results?RaceId=${SPRINT}`);
-    for (const cupId of standingsCupIds(CURRENT)) expect(count(requested, `CupResults?CupId=${cupId}`)).toBe(1);
-  });
-
-  it("reads a race of this season again while its results are not yet official", async () => {
-    const start = NOW - 2 * DAY;
-    const answers = {
-      [`Events?Level=1&SeasonId=${CURRENT}`]: [event(EVENT, start)],
-      [`Competitions?EventId=${EVENT}`]: [race(SPRINT, 11, start)],
-      [`Results?RaceId=${SPRINT}`]: results(10, 2, 0, [{ IBUId: "BTFRA1", IsTeam: false }]),
-    };
-    let requested = fakeIBU(answers);
-    await crawlAll(requested);
-    expect(requested.filter((key) => key.includes(SPRINT) && key.startsWith("AnalyticResults"))).toEqual([]);
-    expect(requested).not.toContain("AllResults?IBUId=BTFRA1");
-
-    requested = fakeIBU({
-      ...answers,
-      [`Results?RaceId=${SPRINT}`]: results(11, 2, 0, [{ IBUId: "BTFRA1", IsTeam: false }]),
-    });
-    await crawlAll(requested, NOW + RETRY_DELAY_MS);
-
-    expect(count(requested, `Results?RaceId=${SPRINT}`)).toBe(1);
-    expect(requested).toContain(`AnalyticResults?RaceId=${SPRINT}&TypeId=CRST`);
+    expect(count(requested, `Results?RaceId=${SPRINT}`)).toBe(2);
+    expect(isArchivedFinal(await env.IBU_ARCHIVE.head(`Results?RaceId=${SPRINT}`))).toBe(true);
+    for (const cupId of standingsCupIds(CURRENT)) expect(count(requested, `CupResults?CupId=${cupId}`)).toBe(2);
   });
 
   it("reads the races of the season that just ended again, once the next starts", async () => {
@@ -352,6 +474,24 @@ describe("the archiver", () => {
     expect(requested).toContain(`Results?RaceId=${RELAY}`);
   });
 
+  it("keeps trying a race of this season that fails, whose results the app shows until it ends", async () => {
+    const start = NOW - 2 * DAY;
+    const failing = `Results?RaceId=${SPRINT}`;
+    const requested = fakeIBU({
+      [`Events?Level=1&SeasonId=${CURRENT}`]: [event(EVENT, start)],
+      [`Competitions?EventId=${EVENT}`]: [race(SPRINT, 11, start)],
+      [failing]: new Response(null, { status: 503 }),
+    });
+
+    let now = NOW;
+    for (let attempt = 0; attempt <= MAX_ATTEMPTS + 1; attempt += 1) {
+      await crawlAll(requested, now);
+      now += RETRY_DELAY_MS * 2 ** attempt;
+    }
+
+    expect(count(requested, failing)).toBe(MAX_ATTEMPTS + 2);
+  });
+
   it("indexes the athletes it archives, with their results on the World Cup circuit", async () => {
     const requested = fakeIBU({
       ...pastSeason(),
@@ -379,6 +519,7 @@ describe("the archiver", () => {
       [`Events?Level=1&SeasonId=${CURRENT}`]: [event(EVENT, start)],
       [`Competitions?EventId=${EVENT}`]: [race(SPRINT, 11, start), race(pursuit, 1, start + DAY)],
       [`Results?RaceId=${SPRINT}`]: results(11, 2, 0, [{ IBUId: "BTFRA1", IsTeam: false }]),
+      [`Results?RaceId=${pursuit}`]: startList(start + DAY, []),
       ...athlete("BTFRA1", athleteResults([SPRINT], "26/27")),
     };
     let requested = fakeIBU(answers);
@@ -411,6 +552,23 @@ describe("the archiver", () => {
     await crawlAll(fakeIBU(answers), NOW + DAY);
 
     expect((await archiver().athletes()).map(({ id }) => id)).toEqual(["BTFRA1", "BTFRA3", "BTNOR2"]);
+  });
+
+  it("reads again every 6 hours this season's calendar, which it read once before", async () => {
+    await crawlAll(fakeIBU({}));
+    // As the archiver that read this season's calendar once left its storage.
+    await runInDurableObject(archiver(), (_, state) => {
+      state.storage.sql.exec(
+        `UPDATE units SET done = 1 WHERE unit = 'season:${CURRENT}'; DELETE FROM migrations WHERE id > 2`,
+      );
+      migrate(state.storage.sql);
+    });
+
+    const requested = fakeIBU({});
+    await crawlAll(requested, NOW + MINUTE);
+    await crawlAll(requested, NOW + MINUTE + CALENDAR_REFRESH_MS);
+
+    expect(requested).toEqual([`Events?Level=1&SeasonId=${CURRENT}`, `Events?Level=1&SeasonId=${CURRENT}`]);
   });
 
   it("crawls at each cron run", async () => {

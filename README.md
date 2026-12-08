@@ -63,7 +63,7 @@ La branche `main` est protégée par le ruleset `.github/rulesets/main.json` (à
 - `App` : l'app SwiftUI (iOS 27, Swift 6, isolation `MainActor` par défaut, Observation, SwiftData pour les favoris).
 - `Widgets` : l'extension WidgetKit : le widget « Prochaine course » (écran d'accueil et écran verrouillé) et la Live Activity d'une course sur l'écran verrouillé et dans la Dynamic Island.
 - `Shared` : le code et le String Catalog communs à l'app et à l'extension.
-- `server` : Cloudflare Worker qui envoie les alertes d'annulation et de départ décalé, met à jour les Live Activities des courses par des canaux de diffusion APNs, et sert de cache à l'API IBU (voir `server/README.md`).
+- `server` : Cloudflare Worker qui envoie les alertes d'annulation et de départ décalé, met à jour les Live Activities des courses par des canaux de diffusion APNs, et garde toutes les données de l'IBU dans une archive que l'app lit à la place de l'IBU : seul le serveur interroge l'IBU, à son rythme (voir `server/README.md`).
 
 ## Données
 

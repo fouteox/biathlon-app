@@ -5,6 +5,9 @@ import { NoSubrequestLeft, type SubrequestBudget } from "./subrequests";
 
 export const IBU_BASE_URL = "https://biathlonresults.com/modules/sportapi/api/";
 
+/** The calendar of a season rarely changes: the server reads it again every 6 hours. */
+export const CALENDAR_REFRESH_MS = 6 * 60 * 60 * 1000;
+
 /**
  * Requests `url` from the IBU API with the `IBU_API_KEY` secret in an `apikey` header, as
  * biathlonresults.com's own page sends the `window.ApiKey` of its script. The API answers 401 to a
@@ -176,17 +179,23 @@ export function isFinalAnswer(path: string, query: URLSearchParams, body: unknow
   }
 }
 
-/** Whether every race is Final, or was cancelled for a day past. */
+/** Whether every race is over. */
 function racesAreOver(races: IBUCompetition[], now: number): boolean {
+  return Array.isArray(races) && races.length > 0 && races.every((race) => isRaceOver(race, now));
+}
+
+/**
+ * Whether the race can no longer change at `now`: Final, or cancelled for a day past, a
+ * cancellation being sometimes called off before the race.
+ */
+export function isRaceOver(
+  race: { StatusId?: IBUCompetition["StatusId"]; StartTime?: string | null } | null | undefined,
+  now: number,
+): boolean {
   const day = 24 * 60 * 60 * 1000;
   return (
-    Array.isArray(races) &&
-    races.length > 0 &&
-    races.every(
-      (race) =>
-        isFinalRace(race) ||
-        (Number(race.StatusId) === CANCELLED_STATUS_ID && parseIBUDate(race.StartTime) + day <= now),
-    )
+    isFinalRace(race) ||
+    (Number(race?.StatusId) === CANCELLED_STATUS_ID && parseIBUDate(race?.StartTime ?? "") + day <= now)
   );
 }
 

@@ -25,8 +25,17 @@ import { SUBREQUESTS_PER_RUN, SubrequestBudget } from "./subrequests";
  */
 const END_RESEND_INTERVAL_MS = 10 * 60_000;
 const END_GRACE_MS = 60 * 60_000;
+/** The interval of the cron's runs, each of which hands the object the race (`sync`). */
+const CRON_INTERVAL_MS = 60_000;
 /** How long a failed request to APNs waits before it goes again: the cron's interval. */
-const RETRY_MS = 60_000;
+const RETRY_MS = CRON_INTERVAL_MS;
+/**
+ * How often the results of a live race are read, for the archive the app reads (src/archive.ts):
+ * as often as the app refreshes a live race (`refreshingWhileLive`). Each cron run reads them,
+ * and the object's alarm in between, without publishing them: the Live Activities keep the
+ * cron's pace, its APNs provider tokens with it.
+ */
+export const LIVE_RESULTS_INTERVAL_MS = 20_000;
 /**
  * How long the APNs and IBU API requests of an update may wait, at most: the object is reset
  * once an update has run 30 s (`blockConcurrencyWhile`), and a subrequest has no time limit of
@@ -35,12 +44,14 @@ const RETRY_MS = 60_000;
 const REQUESTS_TIME_MS = 20_000;
 /** The storage key of the channels left to delete at APNs (`RetiredChannel`). */
 const RETIRED_KEY = "retiredChannels";
+/** The storage key of the times the alarm reads a live race's results until the next cron run. */
+const LIVE_READS_KEY = "liveReads";
 
 /**
  * The Live Activity of one race, in a Durable Object named after it (`getByName(raceId)`):
- * each cron run hands it the race as the calendar lists it (`sync`), and its alarm sends the
- * ends again, deletes the channels at APNs, and ends the activity of a race the calendar
- * stopped listing. The object runs one update at a time, so overlapping cron runs never
+ * each cron run hands it the race as the calendar lists it (`sync`), and its alarm reads the
+ * results of a live race between the runs, sends the ends again, deletes the channels at APNs,
+ * and ends the activity of a race the calendar stopped listing. The object runs one update at a time, so overlapping cron runs never
  * interleave on a race, and each invocation has its own subrequests: a race never waits
  * for another's (https://developers.cloudflare.com/workers/platform/limits/#subrequests).
  * Its channels stay in D1 (`live_channels`), which only this object writes, for the app's
@@ -112,8 +123,9 @@ interface RetiredChannel {
  * state of the race is broadcast on them; a race over, or unlisted for longer than its activity
  * can last, has its activity ended. The activity then starts on the devices that follow the
  * race or whose favorites race it (liveStarts.ts), the ends are sent, again for the devices that were offline, and the
- * channels are deleted at APNs an hour after; the alarm is set for the next of them. The requests
- * still unanswered at `deadline` are given up, for a later update.
+ * channels are deleted at APNs an hour after; the alarm is set for the next of them, and for the
+ * reads of a live race's results until the next cron run. The requests still unanswered at
+ * `deadline` are given up, for a later update.
  */
 export async function syncRace(
   env: Env,
@@ -137,6 +149,9 @@ export async function syncRace(
     const over = rows.filter((row) => row.endedAt === null && (race || !mayStillBeShown(row, now)));
     if (over.length > 0) await end(env.DB, over, await currentState(raceId, race, results), now);
   }
+  const liveReads = listed
+    ? planLiveReads(storage, !!followed && listed.race.status === "live", now)
+    : await readLive(storage, raceId, results, now);
   const current = await readChannels(env.DB, raceId);
   if (followed) {
     const open = current.filter((row) => row.endedAt === null && !isDropped(row));
@@ -155,7 +170,44 @@ export async function syncRace(
   }
   await sendEnds(env, tokens, current, now);
   const retired = await deleteRetired(env, storage, tokens, now);
-  await schedule(storage, current, retired, now);
+  await schedule(storage, current, retired, liveReads, now);
+}
+
+/**
+ * Plans the reads of the race's results until the next cron run, every `LIVE_RESULTS_INTERVAL_MS`
+ * while it is live, for the alarm (`readLive`); none otherwise. Returns them.
+ */
+function planLiveReads(storage: DurableObjectStorage, live: boolean, now: number): number[] {
+  const reads: number[] = [];
+  for (let at = now + LIVE_RESULTS_INTERVAL_MS; live && at < now + CRON_INTERVAL_MS; at += LIVE_RESULTS_INTERVAL_MS) {
+    reads.push(at);
+  }
+  if (reads.length > 0) storage.kv.put(LIVE_READS_KEY, reads);
+  else storage.kv.delete(LIVE_READS_KEY);
+  return reads;
+}
+
+/**
+ * Reads the race's results, archiving them, once a planned read is due (`planLiveReads`); a
+ * failure waits for the next. Returns the reads left.
+ */
+async function readLive(
+  storage: DurableObjectStorage,
+  raceId: string,
+  results: () => Promise<IBUResults>,
+  now: number,
+): Promise<number[]> {
+  const planned = storage.kv.get<number[]>(LIVE_READS_KEY) ?? [];
+  const left = planned.filter((at) => at > now);
+  if (left.length === planned.length) return planned;
+  try {
+    await results();
+  } catch (error) {
+    console.warn("Live results unavailable", raceId, String(error));
+  }
+  if (left.length > 0) storage.kv.put(LIVE_READS_KEY, left);
+  else storage.kv.delete(LIVE_READS_KEY);
+  return left;
 }
 
 async function readChannels(db: D1Database, raceId: string): Promise<ChannelRow[]> {
@@ -431,10 +483,17 @@ async function deleteRetired(
 }
 
 /**
- * Sets the alarm for the next end, deletion or retry due, or for the end of the activity of a
- * race followed, in case the calendar stops listing it; none once the race needs nothing more.
+ * Sets the alarm for the next read of a live race's results, end, deletion or retry due, or for
+ * the end of the activity of a race followed, in case the calendar stops listing it; none once
+ * the race needs nothing more.
  */
-async function schedule(storage: DurableObjectStorage, rows: ChannelRow[], retired: RetiredChannel[], now: number) {
+async function schedule(
+  storage: DurableObjectStorage,
+  rows: ChannelRow[],
+  retired: RetiredChannel[],
+  liveReads: number[],
+  now: number,
+) {
   const times = [
     ...rows.filter((row) => row.endedAt !== null && row.deletedAt === null).map(endDue),
     ...rows
@@ -442,14 +501,14 @@ async function schedule(storage: DurableObjectStorage, rows: ChannelRow[], retir
       .map((row) => referenceMs((JSON.parse(row.state) as LiveState).startTime) + ACTIVITY_LIFETIME_MS),
     ...retired.map((channel) => channel.attemptedAt + RETRY_MS),
   ];
-  const alarm = await storage.getAlarm();
-  if (times.length === 0) {
-    if (alarm !== null) await storage.deleteAlarm();
-    return;
-  }
   // What is due already, a request the update had no subrequest left for, waits for the next try.
-  const next = Math.max(Math.min(...times), now + RETRY_MS);
-  if (alarm !== next) await storage.setAlarm(next);
+  const next = Math.min(times.length > 0 ? Math.max(Math.min(...times), now + RETRY_MS) : Infinity, ...liveReads);
+  const alarm = await storage.getAlarm();
+  if (next === Infinity) {
+    if (alarm !== null) await storage.deleteAlarm();
+  } else if (alarm !== next) {
+    await storage.setAlarm(next);
+  }
 }
 
 /**

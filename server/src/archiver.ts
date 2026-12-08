@@ -1,15 +1,20 @@
-// Reads from the IBU API, once, everything the app can show, for the archive (src/archive.ts):
-// the calendar of every season since 1957-58, each race's results and rankings, the standings
-// since 1977-78, and every athlete who raced; then, in the current season, each race once final,
-// its athletes and the standings again. The app's own reads keep archiving the rest. It indexes
-// the athletes it reads, whom the app searches (`GET /v1/athletes`).
+// Reads from the IBU API everything the app can show, for the archive it reads (src/archive.ts):
+// once, the calendar of every season since 1957-58, each race's results and rankings, the
+// standings since 1977-78, and every athlete who raced; and in the current season, as long as
+// they can change, its calendar, each race from its start list to its final results, its
+// athletes and the standings after each race. The cron and the Live Activities archive the rest:
+// the races of the events under way each minute, and the live results (src/raceActivity.ts). It
+// indexes the athletes it reads, whom the app searches (`GET /v1/athletes`).
 
 import { DurableObject } from "cloudflare:workers";
 import {
   activeEvents,
+  CALENDAR_REFRESH_MS,
   IBUAnswerError,
   isFinalRace,
   isPastSeason,
+  isRaceOver,
+  parseIBUDate,
   raceStatus,
   readIBU,
   seasonId,
@@ -46,10 +51,21 @@ export const ATHLETE_REFRESH_DELAY_MS = 10 * 60_000;
 /** How long after a race the standings are read again, for the IBU API to count the race. */
 export const STANDINGS_REFRESH_DELAY_MS = 30 * 60_000;
 
+/**
+ * How long until a race of the current season not yet over is read again, from two days before
+ * it to a day after, as the cron watches its event (`activeEvents`): for its start list, its
+ * status, then its results and analysis until they are final. Before, with the calendar
+ * (`CALENDAR_REFRESH_MS`).
+ */
+export const RACE_REFRESH_MS = 10 * 60_000;
+
 /** How long a failed unit waits before it goes again, doubled at each attempt. */
 export const RETRY_DELAY_MS = 60 * 60_000;
 
-/** Attempts after which a unit is given up, logged: about 31 hours of retries. */
+/**
+ * Attempts after which a unit is given up, logged: about 31 hours of retries. A unit read again
+ * as long as the current season lasts keeps trying, its wait doubled no further.
+ */
 export const MAX_ATTEMPTS = 5;
 
 /** The first season of biathlonresults.com, as the app shows it (`SeasonID.firstWithRaces`). */
@@ -94,9 +110,9 @@ export function standingsCupIds(season: string): string[] {
 /**
  * A unit of work, named by its kind and id, read in order of `priority`, the age of its season,
  * so that the newest seasons come first, then of `due`:
- * - `season:2627`: the calendar, then each event, and the standings of a past season;
- * - `event:BT2627SWRLCP01`: the races, then each race with results;
- * - `race:BT2627SWRLCP01SMIN`: the results, the analysis, then each athlete;
+ * - `season:2627`: the calendar, then each event and the standings;
+ * - `event:BT2627SWRLCP01`: the races, then each race;
+ * - `race:BT2627SWRLCP01SMIN`: the results or the start list, the analysis, then each athlete;
  * - `athlete:BTFRA…`: the biography and the results, which must list `race`, if any;
  * - `standings:2627`: the standings.
  */
@@ -142,6 +158,9 @@ const MIGRATIONS = [
      results INTEGER NOT NULL
    );
    UPDATE units SET done = 0, attempts = 0 WHERE unit LIKE 'athlete:%' AND done = 1;`,
+  // The current season, the only one of priority 0 (`seed`), read once before: read again from
+  // now on as long as it lasts, with each of its races (`readSeason`).
+  `UPDATE units SET done = 0, attempts = 0, due = 0 WHERE unit LIKE 'season:%' AND priority = 0 AND done = 1;`,
 ];
 
 /** Applies the migrations `sql` lacks. */
@@ -207,11 +226,11 @@ export class IBUArchiver extends DurableObject<Env> {
 }
 
 /**
- * How a unit ends: done; `late`, the IBU API doesn't count its race yet, or its results aren't
- * official yet; `failed`, a request failed, which the run leaves the IBU API alone after; or
- * `pause`, the run stops, the unit left as it is.
+ * How a unit ends: done; read again at `refreshAt`, as it can still change; `late`, the IBU API
+ * doesn't count its race yet; `failed`, a request failed, which the run leaves the IBU API alone
+ * after; or `pause`, the run stops, the unit left as it is.
  */
-type Outcome = "done" | "late" | "failed" | "pause";
+type Outcome = "done" | { refreshAt: number } | "late" | "failed" | "pause";
 
 class Crawl {
   private readonly requests = new SubrequestBudget(CRAWL_REQUESTS_PER_RUN, Date.now() + CRAWL_TIME_MS);
@@ -228,13 +247,14 @@ class Crawl {
 
   async run(): Promise<void> {
     this.seed();
-    await this.addFinalRaces();
+    await this.hastenFinalRaces();
     for (let unit = this.next(); unit; unit = this.next()) {
       const requests = REQUESTS[kind(unit)] ?? 1;
       if (!this.requests.has(requests) || this.reads < requests) return;
       const outcome = await this.work(unit);
       if (outcome === "pause") return;
       if (outcome === "done") this.finish(unit);
+      else if (typeof outcome === "object") this.refresh(unit, outcome.refreshAt);
       else this.retry(unit);
       if (outcome === "failed") return;
     }
@@ -254,14 +274,24 @@ class Crawl {
   }
 
   /**
-   * Adds each race of the current season that became final, as the cron archives the races of
-   * the events it watches (src/watcher.ts): read from the archive, without asking the IBU API.
+   * Reads at once each race of the current season that became final, as the cron archives the
+   * races of the events it watches (src/watcher.ts): read from the archive, without asking the
+   * IBU API. A race whose reads fail keeps waiting.
    */
-  private async addFinalRaces(): Promise<void> {
+  private async hastenFinalRaces(): Promise<void> {
     const events = await this.archived<IBUEvent>("Events", { Level: "1", SeasonId: this.season });
     for (const event of activeEvents(events, this.now)) {
       const races = await this.archived<IBUCompetition>("Competitions", { EventId: event.EventId });
-      for (const race of races) if (isFinalRace(race)) this.add(`race:${race.RaceId}`, 0);
+      for (const race of races) {
+        if (!isFinalRace(race)) continue;
+        this.sql.exec(
+          `INSERT INTO units (unit, priority, due) VALUES (?, 0, ?)
+           ON CONFLICT (unit) DO UPDATE SET due = excluded.due
+             WHERE done = 0 AND attempts = 0 AND due > excluded.due`,
+          `race:${race.RaceId}`,
+          this.now,
+        );
+      }
     }
   }
 
@@ -289,46 +319,62 @@ class Crawl {
     }
   }
 
+  /** The calendar, read again as long as the current season lasts. */
   private async readSeason(season: string, priority: number): Promise<Outcome> {
     const events = await this.read<IBUEvent[]>("Events", { Level: "1", SeasonId: season });
     for (const event of events) this.reopen(`event:${event.EventId}`, priority, 0);
-    // The current season's standings wait for its races.
-    if (season !== this.season && seasonStartYear(season) >= seasonStartYear(FIRST_STANDINGS_SEASON)) {
-      this.reopen(`standings:${season}`, priority, 0);
+    if (seasonStartYear(season) >= seasonStartYear(FIRST_STANDINGS_SEASON)) {
+      // The current season's standings, read again after each race (`readRace`), are read before its first.
+      if (season === this.season) this.add(`standings:${season}`, priority);
+      else this.reopen(`standings:${season}`, priority, 0);
     }
-    return "done";
+    return season === this.season ? { refreshAt: this.now + CALENDAR_REFRESH_MS } : "done";
   }
 
   private async readEvent(event: string, priority: number): Promise<Outcome> {
     const races = await this.read<IBUCompetition[]>("Competitions", { EventId: event });
     const past = isPastSeason(seasonOf(event), this.now);
     for (const race of races) {
-      // A race of the current season is read once final, as `addFinalRaces` finds it. Once the
-      // season ended, each is read again: what wasn't final yet is now (`seed`).
-      if (past ? raceStatus(race) !== "cancelled" : isFinalRace(race)) this.reopen(`race:${race.RaceId}`, priority, 0);
+      // A race of the current season is read until it is over (`readRace`). Once the season
+      // ended, each is read again: what wasn't final yet is now (`seed`).
+      if (!past) this.add(`race:${race.RaceId}`, priority);
+      else if (raceStatus(race) !== "cancelled") this.reopen(`race:${race.RaceId}`, priority, 0);
     }
     return "done";
   }
 
+  /**
+   * The race's results, or its start list before it; then its analysis once its results are in,
+   * as the app shows it (`RaceView.analysis`), and its athletes. In the current season, the race
+   * is read again until it is over (`RACE_REFRESH_MS`), as its start list, its status and its
+   * results can change; its athletes are read once, newcomers too, then again after it once
+   * final, with the standings.
+   */
   private async readRace(race: string, priority: number): Promise<Outcome> {
     const results = await this.read<RaceAnswer>("Results", { RaceId: race });
     const competition = results.Competition;
     const current = !isPastSeason(seasonOf(race), this.now);
-    // The race's status can be Final before its results are.
-    if (current && !isFinalRace(competition)) return "late";
+    const final = isFinalRace(competition);
     const shootings = Number(competition?.NrShootings);
-    // As the app shows it (`hasAnalysisRankings`): not for a relay, whose rankings list each leg apart.
-    const analysed = competition?.HasAnalysis === true && Number(competition.NrLegs ?? 0) <= 1 && shootings > 0;
+    // Not for a relay, whose rankings list each leg apart (`hasAnalysisRankings`).
+    const analysed =
+      results.IsResult === true &&
+      competition?.HasAnalysis === true &&
+      Number(competition.NrLegs ?? 0) <= 1 &&
+      shootings > 0;
     const analyses = analysed ? analysisTypeIds(shootings) : [];
     const failed = await this.readAll(analyses.map((TypeId) => ["AnalyticResults", { RaceId: race, TypeId }]));
 
     for (const row of results.Results ?? []) {
       if (row.IsTeam === true || !row.IBUId) continue;
-      if (current) this.reopen(`athlete:${row.IBUId}`, 0, this.now + ATHLETE_REFRESH_DELAY_MS, race);
-      else this.add(`athlete:${row.IBUId}`, priority);
+      if (!current) this.add(`athlete:${row.IBUId}`, priority);
+      else if (final) this.reopen(`athlete:${row.IBUId}`, 0, this.now + ATHLETE_REFRESH_DELAY_MS, race);
+      else this.add(`athlete:${row.IBUId}`, 0);
     }
-    if (current) this.reopen(`standings:${this.season}`, 0, this.now + STANDINGS_REFRESH_DELAY_MS);
-    return failed ? "failed" : "done";
+    if (current && final) this.reopen(`standings:${this.season}`, 0, this.now + STANDINGS_REFRESH_DELAY_MS);
+    if (failed) return "failed";
+    if (!current || isRaceOver(competition, this.now)) return "done";
+    return { refreshAt: this.now + raceRefreshDelay(parseIBUDate(competition?.StartTime ?? ""), this.now) };
   }
 
   /**
@@ -431,15 +477,30 @@ class Crawl {
     this.sql.exec("UPDATE units SET done = 1 WHERE unit = ?", unit.unit);
   }
 
-  /** Tries `unit` again later, or gives up after `MAX_ATTEMPTS`. */
+  /** Whether `unit` is read again as long as the current season lasts: its calendar and its races. */
+  private lasts(unit: Unit): boolean {
+    const [kind, id = ""] = unit.unit.split(":", 2);
+    return (kind === "season" && id === this.season) || (kind === "race" && seasonOf(id) === this.season);
+  }
+
+  /** Reads `unit` again at `at`. */
+  private refresh(unit: Unit, at: number): void {
+    this.sql.exec("UPDATE units SET due = ?, attempts = 0 WHERE unit = ?", at, unit.unit);
+  }
+
+  /**
+   * Tries `unit` again later, or gives up after `MAX_ATTEMPTS`, unless it is read again as long as
+   * the current season lasts: its calendar and its races.
+   */
   private retry(unit: Unit): void {
     const attempts = unit.attempts + 1;
-    if (attempts >= MAX_ATTEMPTS) console.error(`IBU archiver: gave up ${unit.unit} after ${attempts} attempts`);
+    const givenUp = attempts >= MAX_ATTEMPTS && !this.lasts(unit);
+    if (givenUp) console.error(`IBU archiver: gave up ${unit.unit} after ${attempts} attempts`);
     this.sql.exec(
       "UPDATE units SET attempts = ?, due = ?, done = ? WHERE unit = ?",
       attempts,
-      this.now + RETRY_DELAY_MS * 2 ** unit.attempts,
-      attempts >= MAX_ATTEMPTS ? 1 : 0,
+      this.now + RETRY_DELAY_MS * 2 ** Math.min(unit.attempts, MAX_ATTEMPTS - 1),
+      givenUp ? 1 : 0,
       unit.unit,
     );
   }
@@ -447,8 +508,11 @@ class Crawl {
 
 /** The fields of `Results` the archiver reads. */
 interface RaceAnswer {
+  /** Whether the rows are the race's results, as the app shows them, rather than a start list. */
+  IsResult?: boolean | null;
   Competition?: {
     StatusId?: number | string | null;
+    StartTime?: string | null;
     HasAnalysis?: boolean | null;
     NrShootings?: number | string | null;
     NrLegs?: number | string | null;
@@ -470,6 +534,17 @@ interface AthleteResults {
 
 function kind(unit: Unit): string {
   return unit.unit.slice(0, unit.unit.indexOf(":"));
+}
+
+/**
+ * How long until a race of the current season starting at `start` is read again (`RACE_REFRESH_MS`):
+ * before two days ahead of it, no later than then.
+ */
+function raceRefreshDelay(start: number, now: number): number {
+  const day = 24 * 60 * 60 * 1000;
+  const near = start - 2 * day;
+  if (now < near) return Math.min(CALENDAR_REFRESH_MS, near - now);
+  return now <= start + day ? RACE_REFRESH_MS : CALENDAR_REFRESH_MS;
 }
 
 /** The id of the season starting in `year`, like "2627". */
