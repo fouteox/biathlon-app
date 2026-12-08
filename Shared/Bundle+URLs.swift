@@ -25,8 +25,8 @@ nonisolated extension Bundle {
 }
 
 nonisolated extension IBUClient {
-    /// IBU data goes through the server's cache when there is a server, to spare the IBU API.
-    init(cachedBy server: ServerClient?) {
-        self.init(baseURL: server?.baseURL.appending(path: "ibu/") ?? IBUClient.ibuBaseURL)
+    /// The IBU's data, from the server's archive alone: a build without a server reads none.
+    init(archiveOf server: ServerClient?) {
+        self.init(baseURL: server?.baseURL.appending(path: "ibu/"))
     }
 }

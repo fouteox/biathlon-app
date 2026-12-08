@@ -18,7 +18,7 @@ struct AppDelegateTests {
         #expect(delegate.settingsPresentation.isPresented)
     }
 
-    /// IBU data goes through the server's cache.
+    /// IBU data comes from the server's archive.
     @Test func readsThroughTheServer() {
         let (ibu, server) = AppDelegate.clients(sampleData: false)
         #expect(server?.baseURL == Bundle.main.serverURL)

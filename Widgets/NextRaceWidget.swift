@@ -59,12 +59,12 @@ nonisolated struct NextRaceEntry: TimelineEntry {
     }
 }
 
-/// Reads the calendar through the server's cache, as the app does.
+/// Reads the calendar from the server's archive, as the app does.
 nonisolated struct NextRaceProvider: TimelineProvider {
     /// After a failed load, as often as while a race is live.
     private static let retryInterval = HomeFeed.widgetLiveInterval
 
-    private let ibu = IBUClient(cachedBy: Bundle.main.serverURL.map { ServerClient(baseURL: $0) })
+    private let ibu = IBUClient(archiveOf: Bundle.main.serverURL.map { ServerClient(baseURL: $0) })
 
     func placeholder(in context: Context) -> NextRaceEntry { .sample(now: .now) }
 
