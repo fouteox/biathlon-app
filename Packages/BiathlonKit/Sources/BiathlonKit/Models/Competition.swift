@@ -61,6 +61,13 @@ public struct Competition: Decodable, Identifiable, Hashable, Sendable {
 
     public enum State: String, CaseIterable, Codable, Sendable, Hashable {
         case scheduled, live, cancelled, finished
+
+        /// A race's state by its results, the latest word but in one case: the server archives
+        /// the calendar and the results at their own pace, and the results can still say the
+        /// race is upcoming once the calendar has it live.
+        public init(calendar: Self, results: Self?) {
+            self = calendar == .live && results == .scheduled ? .live : results ?? calendar
+        }
     }
 
     public var eventID: String { Self.eventID(ofRace: id) }

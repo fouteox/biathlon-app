@@ -176,20 +176,48 @@ struct TopResults: View {
     }
 }
 
+/// A line of results: rank, nation, name with the penalties of each shooting, then time and gap.
 struct ResultLine: View {
-    let row: ResultRow
-    var highlighted = false
+    /// The rank, or why the athlete is out of the race (DNF…).
+    let rank: String?
+    let nation: String?
+    let name: String
+    let shootings: String?
+    let time: String?
+    /// The gap to the first, none for the first.
+    let behind: String?
+    let highlighted: Bool
     @ScaledMetric(relativeTo: .headline) private var rankWidth = 36.0
+
+    init(
+        rank: String?, nation: String?, name: String, shootings: String?, time: String?, behind: String?,
+        highlighted: Bool
+    ) {
+        self.rank = rank
+        self.nation = nation
+        self.name = name
+        self.shootings = shootings
+        self.time = time
+        self.behind = behind
+        self.highlighted = highlighted
+    }
+
+    /// A row of the IBU's results, which write the first's gap "0.0".
+    init(row: ResultRow, highlighted: Bool = false) {
+        self.init(
+            rank: row.irm ?? row.rank, nation: row.nation, name: row.shortName ?? row.name, shootings: row.shootings,
+            time: row.totalTime, behind: row.behind == "0.0" ? nil : row.behind, highlighted: highlighted)
+    }
 
     var body: some View {
         RowStack(spacing: 12) { columns in
             HStack(spacing: 12) {
-                RankText(rank: row.irm ?? row.rank).frame(width: rankWidth, alignment: .leading)
-                NationMark(code: row.nation)
+                RankText(rank: rank).frame(width: rankWidth, alignment: .leading)
+                NationMark(code: nation)
             }
             VStack(alignment: .leading, spacing: 2) {
-                RowName(name: row.shortName ?? row.name, highlighted: highlighted)
-                if let shootings = row.shootings {
+                RowName(name: name, highlighted: highlighted)
+                if let shootings {
                     Text(shootings)
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -197,10 +225,10 @@ struct ResultLine: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: columns.trailingAlignment, spacing: 2) {
-                if let time = row.totalTime {
+                if let time {
                     Text(time).font(.subheadline.monospacedDigit())
                 }
-                if let behind = row.behind, behind != "0.0" {
+                if let behind {
                     Text(behind)
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)

@@ -1,0 +1,166 @@
+import Foundation
+import Testing
+
+@testable import BiathlonKit
+
+/// `Fixtures/live-race.json` is shared with the server (`server/test/liveRace.test.ts`): its `race`
+/// is what the server sends, and each `update` what it makes of a race's results.
+struct LiveRaceTests {
+    struct Fixture: Decodable {
+        struct FromResults: Decodable {
+            let name: String
+            let update: LiveRace
+        }
+
+        let fromResults: [FromResults]
+        let race: LiveRace
+    }
+
+    static func fixture() throws -> Fixture {
+        let url = try #require(
+            Bundle.module.url(forResource: "live-race", withExtension: "json", subdirectory: "Fixtures"))
+        return try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+    }
+
+    static func point(_ id: String, in race: LiveRace) throws -> LiveRace.Point {
+        try #require(race.points.first { $0.id == id })
+    }
+
+    @Test func decodesTheServersRace() throws {
+        let race = try Self.fixture().race
+        #expect(race.points.map(\.kind) == [.split, .shooting, .split, .shooting, .finish])
+        #expect(race.points.first?.km == 2.5)
+        let martin = try #require(race.athletes.first)
+        #expect(martin.athleteID == "BTFRA00000000011")
+        #expect(martin.start == Date(timeIntervalSince1970: 1_796_908_500))
+        #expect(
+            martin.passings.first
+                == LiveRace.Passing(point: "I1", time: .milliseconds(395_400), rank: 1, behind: .zero))
+        let weber = race.athletes[1].shootings.last
+        #expect(
+            weber
+                == LiveRace.Shooting(
+                    lane: 9, shots: [true, true, false], targets: [true, true, false, false, false], penalties: 0,
+                    done: false))
+        #expect(race.athletes.map(\.irm) == [nil, nil, nil, "DNF"])
+        #expect(race.updatedAt == nil)
+    }
+
+    /// The server's race made of results, before the IBU's live feed tells more.
+    @Test func decodesTheRacesTheServerMakesOfResults() throws {
+        let cases = try Self.fixture().fromResults
+        #expect(cases.map { $0.update.athletes.count } == [4, 3])
+        let relay = try #require(cases.last?.update)
+        let finish = try Self.point("finish", in: relay)
+        // Italy, still racing, follows the teams timed.
+        #expect(relay.standings(at: finish).map(\.shootings) == ["0+2 0+1", "0+5 0+3", "1+3"])
+        #expect(relay.standings(at: finish).map(\.rank) == ["1", "2", nil])
+    }
+
+    @Test func messagesCarryTheirTimeOfChange() throws {
+        let race = try JSONDecoder().decode(
+            LiveMessage.self,
+            from: Data(#"{"type":"race","race":{"points":[],"athletes":[]},"updatedAt":1796908800000}"#.utf8))
+        #expect(race == .race(LiveRace(updatedAt: Date(timeIntervalSince1970: 1_796_908_800))))
+        let empty = try JSONDecoder().decode(
+            LiveMessage.self, from: Data(#"{"type":"race","race":{"points":[],"athletes":[]}}"#.utf8))
+        #expect(empty == .race(LiveRace()))
+        let athletes = try JSONDecoder().decode(
+            LiveMessage.self, from: Data(#"{"type":"athletes","athletes":[],"updatedAt":1796908800500}"#.utf8))
+        #expect(athletes == .athletes([], updatedAt: Date(timeIntervalSince1970: 1_796_908_800.5)))
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(LiveMessage.self, from: Data(#"{"type":"news"}"#.utf8))
+        }
+    }
+
+    @Test func changedAthletesReplaceTheirsAndNewOnesFollow() throws {
+        var race = LiveRace()
+        let fixture = try Self.fixture().race
+        race.apply(.race(LiveRace(points: fixture.points, athletes: Array(fixture.athletes.prefix(2)))))
+        let changedAt = Date(timeIntervalSince1970: 1_796_909_000)
+        race.apply(.athletes([fixture.athletes[3], fixture.athletes[0]], updatedAt: changedAt))
+        #expect(race.athletes.map(\.bib) == ["1", "2", "4"])
+        #expect(race.athletes[0] == fixture.athletes[0])
+        #expect(race.updatedAt == changedAt)
+        race.apply(.race(LiveRace()))
+        #expect(race == LiveRace())
+    }
+
+    @Test func standingsRankTheAthletesTimedAtAPoint() throws {
+        let race = try Self.fixture().race
+        #expect(race.latestPoint?.id == "finish")
+        let split = try race.standings(at: Self.point("I1", in: race))
+        // An athlete out of the race keeps the passings before.
+        #expect(split.map(\.rank) == ["1", "2", "3", "4"])
+        #expect(split.map(\.shootings) == [nil, nil, nil, nil])
+        let range = try race.standings(at: Self.point("ST1", in: race))
+        #expect(range.map(\.athlete.bib) == ["2", "1"])
+        #expect(range.map(\.gap) == [nil, .milliseconds(2_300)])
+        #expect(range.map(\.shootings) == ["0", "0"])
+        // Everyone at the finish, as in the results: those still racing, then those out of it.
+        let finish = try race.standings(at: Self.point("finish", in: race))
+        #expect(finish.map(\.athlete.bib) == ["1", "2", "3", "4"])
+        #expect(finish.map(\.rank) == ["1", nil, nil, "DNF"])
+        // Not the shooting under way, whose penalties can still change.
+        #expect(finish.map(\.shootings) == ["0+1", "0", nil, "3"])
+    }
+
+    @Test func shootingsCountUpToThePoint() throws {
+        let race = try Self.fixture().race
+        let martin = race.athletes[0]
+        #expect(try race.shootingSummary(of: martin, at: Self.point("I2", in: race)) == "0")
+        #expect(try race.shootingSummary(of: martin, at: Self.point("ST2", in: race)) == "0+1")
+        #expect(try race.number(of: Self.point("ST2", in: race)) == 2)
+        #expect(try race.number(of: Self.point("I2", in: race)) == 2)
+        #expect(try race.number(of: Self.point("finish", in: race)) == 1)
+    }
+
+    @Test func theRangeShowsWhoIsShootingByLane() throws {
+        let race = try Self.fixture().race
+        #expect(race.onRange.map(\.bib) == ["2"])
+        #expect(race.onRange.first?.shootings.last?.hitTargets == [true, true, false, false, false])
+    }
+
+    /// The first five shots at the targets in order, the spare rounds at those still standing.
+    @Test func targetsFollowTheShotsWhenOnlyTheyAreKnown() {
+        #expect(
+            LiveRace.Shooting(shots: [false, true], penalties: 4, done: false).hitTargets
+                == [false, true, false, false, false])
+        #expect(
+            LiveRace.Shooting(shots: [true, false, true, false, true, false, true], penalties: 1, done: false)
+                .hitTargets == [true, true, true, false, true])
+        #expect(LiveRace.Shooting(penalties: 1, done: true).hitTargets == nil)
+    }
+
+    /// The results tell as much as a race known only at the finish, or before anyone reaches a point.
+    @Test func aRaceTellsMoreThanItsResultsOncePastAPointBeforeTheFinish() throws {
+        let fixture = try Self.fixture()
+        #expect(fixture.race.tellsMoreThanResults)
+        #expect(fixture.fromResults.allSatisfy { !$0.update.tellsMoreThanResults })
+        let started = LiveRace(
+            points: fixture.race.points,
+            athletes: fixture.race.athletes.map {
+                LiveRace.Athlete(
+                    bib: $0.bib, athleteID: $0.athleteID, name: $0.name, shortName: $0.shortName, nation: $0.nation,
+                    start: $0.start, passings: [], shootings: [])
+            })
+        #expect(!started.tellsMoreThanResults)
+    }
+
+    @Test func favoritesAreTheAthletesOrTheirNations() throws {
+        let martin = try Self.fixture().race.athletes[0]
+        #expect(FavoriteSet(athleteIDs: ["BTFRA00000000011"], nations: []).contains(martin))
+        #expect(FavoriteSet(athleteIDs: [], nations: ["FRA"]).contains(martin))
+        #expect(!FavoriteSet(athleteIDs: ["BTGER00000000012"], nations: ["NOR"]).contains(martin))
+    }
+
+    @Test func timesReadAsTheIBUWritesThem() {
+        #expect(Duration.milliseconds(41_250).raceTime == "41.2")
+        #expect(Duration.milliseconds(1_395_699).raceTime == "23:15.6")
+        #expect(Duration.milliseconds(4_069_900).raceTime == "1:07:49.9")
+        #expect(Duration.milliseconds(3_605_000).raceTime == "1:00:05.0")
+        #expect(Duration.zero.raceTime == "0.0")
+        #expect(Duration.milliseconds(1_800).raceGap == "+1.8")
+        #expect(Duration.milliseconds(80_100).raceGap == "+1:20.1")
+    }
+}

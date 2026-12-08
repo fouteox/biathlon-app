@@ -8,8 +8,11 @@ struct RaceView: View {
     let race: Competition
     @Environment(\.ibu) private var ibu
     @Environment(\.server) private var server
+    @Environment(\.liveRaces) private var liveRaces
     @Environment(LiveActivities.self) private var liveActivities
     @State private var loader = Loader<RaceResults>()
+    /// The race as it is run, shot by shot, while it is live.
+    @State private var live = LiveRace()
     @State private var tvGuide = Loader<TVGuide>()
     /// When the results last loaded, which the list says while the race is live.
     @State private var updatedAt: Date?
@@ -21,7 +24,13 @@ struct RaceView: View {
     /// The race as its results last gave it, or as the calendar did.
     private var latest: Competition { loader.state.value?.competition ?? race }
 
-    private var isLive: Bool { latest.state == .live }
+    /// By the results, unless they lag behind the calendar entry that opened the screen: until
+    /// they catch up, a race the calendar has live is followed and reloaded as one.
+    private var state: Competition.State {
+        Competition.State(calendar: race.state, results: loader.state.value?.competition?.state)
+    }
+
+    private var isLive: Bool { state == .live }
 
     var body: some View {
         LoadableView(state: loader.state, retry: load) { results in
@@ -31,7 +40,7 @@ struct RaceView: View {
                 // its state once it is no longer upcoming.
                 Section {
                     LabeledContent {
-                        competition.state.badge
+                        state.badge
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             if let event = results.event {
@@ -48,7 +57,10 @@ struct RaceView: View {
                 if competition.state.canBeFollowedLive, let listings = tvListings(of: competition) {
                     TVCoverageSection(listings: listings)
                 }
-                if !results.rows.isEmpty {
+                // Once the race being run tells more than the results, which it does sooner.
+                if isLive, live.tellsMoreThanResults {
+                    LiveRaceSections(race: live, favorites: FavoriteSet(favorites))
+                } else if !results.rows.isEmpty {
                     Section {
                         ForEach(results.standings) { row in
                             if competition.isRelay {
@@ -101,7 +113,7 @@ struct RaceView: View {
                         .accessibilityIdentifier("share")
                 }
             }
-            if latest.state == .scheduled {
+            if state == .scheduled {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Add to Calendar", systemImage: "calendar.badge.plus") {
                         calendarEntry = RaceCalendarEntry(race: latest, event: loader.state.value?.event)
@@ -111,7 +123,7 @@ struct RaceView: View {
             // A followed race keeps its toggle to stop following.
             if liveActivities.isAvailable, canBeFollowed || liveActivities.followedRaceIDs.contains(race.id) {
                 // A state, apart from the actions before it.
-                if analysis != nil || podium != nil || latest.state == .scheduled {
+                if analysis != nil || podium != nil || state == .scheduled {
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -132,6 +144,13 @@ struct RaceView: View {
             await tvGuide.load { try await server.tvGuide() }
         }
         .refreshingWhileLive(isLive, action: load)
+        .task(id: isLive) {
+            guard isLive, let liveRaces else { return }
+            let updates = liveRaces.follow(raceID: race.id) { error in
+                Logger.data.error("Following the live race failed: \(String(describing: error), privacy: .public)")
+            }
+            for await state in updates { live = state }
+        }
     }
 
     /// The analysis of the results, once they are in and the IBU has timed the race.
@@ -224,12 +243,24 @@ struct ResultLink: View {
     let highlighted: Bool
 
     var body: some View {
-        if let id = row.athleteID {
-            NavigationLink(value: Route.athlete(id: id, name: row.name)) {
-                ResultLine(row: row, highlighted: highlighted)
-            }
-        } else {
+        AthleteLink(id: row.athleteID, name: row.name) {
             ResultLine(row: row, highlighted: highlighted)
+        }
+    }
+}
+
+/// A row leading to the athlete `id`, when there is one: a relay team has none.
+struct AthleteLink<Label: View>: View {
+    let id: String?
+    /// The athlete's screen's title until it loads.
+    let name: String
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        if let id {
+            NavigationLink(value: Route.athlete(id: id, name: name)) { label }
+        } else {
+            label
         }
     }
 }
