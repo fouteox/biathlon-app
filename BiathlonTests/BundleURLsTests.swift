@@ -5,8 +5,11 @@ import Testing
 @testable import Biathlon
 
 struct BundleURLsTests {
-    @Test func readsTheServerURLFromTheInfoPlist() {
-        #expect(Bundle.main.serverURL == URL(string: "https://biathlon-server.fouteox.workers.dev"))
+    /// xcconfig files read // as the start of a comment: the address must keep its host.
+    @Test func readsTheServerURLFromTheInfoPlist() throws {
+        let url = try #require(Bundle.main.serverURL)
+        #expect(url.scheme == "https")
+        #expect(url.host()?.isEmpty == false)
     }
 
     /// Wikimedia asks for the app's name and version, with a way to reach its developer.

@@ -4,7 +4,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-10-01",
   "observability": { "enabled": true },
-  // Public URL the app registers devices with: https://biathlon-server.fouteox.workers.dev
+  // The workers.dev address, which the app registers devices with (BIATHLON_SERVER_URL in
+  // Configs/Project.xcconfig).
   "workers_dev": true,
   // Not used: new versions are deployed with `wrangler deploy`, never previewed.
   "preview_urls": false,
