@@ -1,4 +1,5 @@
 import { isEnvironment, probe } from "./apns";
+import { archivedResponse, archiveKey, bestEffort, isArchivedFinal } from "./archive";
 import {
   deleteOwnedDevice,
   isDeviceToken,
@@ -17,6 +18,7 @@ import {
 } from "./liveStarts";
 import { IBU_BASE_URL, requestIBU } from "./ibu";
 import { isPurpose, issueChallenge } from "./challenges";
+import { hex } from "./hex";
 import { authorize, pruneKeys, registerKey } from "./keys";
 import { channelFor, pruneChannels } from "./live";
 import { TV_COVERAGE } from "./tvCoverage";
@@ -165,6 +167,68 @@ async function proxyIBU(request: Request, url: URL, env: Env, ctx: ExecutionCont
   const cacheKey = new Request(url.toString());
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
+
+  const { answer, stale } = await answerIBU(request, url, path, env, ctx);
+  if (!answer.ok) return answer;
+  // A stale answer stands in for the IBU API's, which can be back at the next request.
+  const response = new Response(answer.body, {
+    headers: {
+      "content-type": answer.headers.get("content-type") ?? "application/json",
+      "cache-control": stale ? "no-store" : `public, max-age=${ttl}`,
+    },
+  });
+  if (!stale) ctx.waitUntil(cache.put(cacheKey, response.clone()));
+  return response;
+}
+
+/**
+ * The answer to `path?…`: from the archive once final, without asking the IBU API again;
+ * otherwise from the IBU API, or the archived one, stale, while the IBU API fails, refuses the
+ * key or can't be reached (src/archive.ts). The archive's failures don't stop the IBU API's
+ * answer. A request never writes to the archive: only the server's own reads, whose queries no
+ * request chooses, fill it (`fetchIBU`), so that nobody can fill it with queries of their own.
+ */
+async function answerIBU(
+  request: Request,
+  url: URL,
+  path: string,
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<{ answer: Response; stale: boolean }> {
+  const archive = bestEffort(env.IBU_ARCHIVE);
+  const key = archiveKey(path, url.searchParams);
+  const archived = await archive.head(key);
+  /** The archived answer, read only when it serves. */
+  const fromArchive = async () => {
+    const body = archived && (await archive.get(key));
+    return body ? archivedResponse(body) : undefined;
+  };
+  if (isArchivedFinal(archived)) {
+    const final = await fromArchive();
+    if (final) return { answer: final, stale: false };
+  }
+
+  let upstream: Response;
+  try {
+    upstream = await askIBU(request, url, path, env, ctx);
+  } catch (error) {
+    const stale = await fromArchive();
+    if (stale) return { answer: stale, stale: true };
+    throw error;
+  }
+  if (upstream.ok) return { answer: upstream, stale: false };
+  const stale = await fromArchive();
+  if (!stale) return { answer: upstream, stale: false };
+  await upstream.body?.cancel();
+  return { answer: stale, stale: true };
+}
+
+/**
+ * The IBU API's answer, or a 401 without asking it while it refuses the key, and a 429 past the
+ * client's rate, which spares the IBU API.
+ */
+async function askIBU(request: Request, url: URL, path: string, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const cache = caches.default;
   const refusal = await keyRefusal(url, env.IBU_API_KEY);
   if (await cache.match(refusal)) return new Response(null, { status: 401 });
   const limited = await rateLimited(env.IBU_RATE_LIMITER, request);
@@ -175,15 +239,8 @@ async function proxyIBU(request: Request, url: URL, env: Env, ctx: ExecutionCont
     const note = new Response(null, { headers: { "cache-control": `public, max-age=${KEY_REFUSAL_SECONDS}` } });
     ctx.waitUntil(cache.put(refusal, note));
   }
-  if (!upstream.ok) return new Response(upstream.body, { status: upstream.status });
-  const response = new Response(upstream.body, {
-    headers: {
-      "content-type": upstream.headers.get("content-type") ?? "application/json",
-      "cache-control": `public, max-age=${ttl}`,
-    },
-  });
-  ctx.waitUntil(cache.put(cacheKey, response.clone()));
-  return response;
+  // Its error, without its headers.
+  return upstream.ok ? upstream : new Response(upstream.body, { status: upstream.status });
 }
 
 /**
@@ -197,10 +254,9 @@ const KEY_REFUSAL_SECONDS = 60;
  * so that a new key has no note and serves at once.
  */
 async function keyRefusal(url: URL, key: string): Promise<Request> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)));
-  const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
   // No endpoint has this path, which `proxyIBU` answers 404 before reading the cache.
-  return new Request(new URL(`/ibu/refused/${hex}`, url));
+  return new Request(new URL(`/ibu/refused/${hex(digest)}`, url));
 }
 
 /**

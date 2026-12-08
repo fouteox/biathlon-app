@@ -1,4 +1,5 @@
 import { isEnvironment, type APNsEnvironment, type PushOutcome } from "./apns";
+import { hex } from "./hex";
 import { parseIBUDate, type RaceSnapshot } from "./ibu";
 import { isFollowable, relevanceScore, type IBUResults, type LiveState } from "./live";
 import { LOC_KEYS, raceTitleKey } from "./payload";
@@ -310,7 +311,7 @@ async function startList(
 /** Identifies the entrants `lists` a check was made against, in hex. */
 async function digest(lists: string[]): Promise<string> {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(lists)));
-  return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return hex(hash);
 }
 
 /**

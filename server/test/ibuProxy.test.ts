@@ -134,7 +134,7 @@ describe("fetchIBU", () => {
     stubIBU();
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    const events = fetchIBU({ IBU_API_KEY: "old key" }, "Events", { SeasonId: "2627" }, new SubrequestBudget());
+    const events = fetchIBU({ ...env, IBU_API_KEY: "old key" }, "Events", { SeasonId: "2627" }, new SubrequestBudget());
 
     await expect(events).rejects.toThrow("IBU Events answered 401");
     expect(logged).toHaveBeenCalledWith(IBU_KEY_REFUSED, "/modules/sportapi/api/Events");

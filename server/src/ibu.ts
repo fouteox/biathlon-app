@@ -1,5 +1,6 @@
 // Minimal client for the undocumented biathlonresults.com API.
 
+import { archiveKey, bestEffort, isArchivedFinal, keep, type ArchiveBucket } from "./archive";
 import type { SubrequestBudget } from "./subrequests";
 
 export const IBU_BASE_URL = "https://biathlonresults.com/modules/sportapi/api/";
@@ -48,21 +49,115 @@ export interface RaceSnapshot {
 
 export type RaceStatus = "scheduled" | "live" | "cancelled" | "finished";
 
+const CANCELLED_STATUS_ID = 6;
 const FIRST_RESULT_STATUS_ID = 10;
+const FINAL_STATUS_ID = 11;
 
-/** Spends one subrequest of the run's budget; throws once none is left. */
+/**
+ * The IBU API's answer to `path?query`, through the archive: read from it once final, without
+ * spending a subrequest of the run's budget; otherwise from the IBU API, archived, or not while
+ * the archive fails. Throws once the budget is spent, or when the IBU API fails: the run carries
+ * on with the answers it got.
+ */
 export async function fetchIBU<T>(
-  env: Pick<Env, "IBU_API_KEY">,
+  env: { IBU_API_KEY: string; IBU_ARCHIVE: ArchiveBucket },
   path: string,
   query: Record<string, string>,
   budget: SubrequestBudget,
 ): Promise<T> {
+  const archive = bestEffort(env.IBU_ARCHIVE);
+  const search = new URLSearchParams(query);
+  const key = archiveKey(path, search);
+  const archived = await archive.head(key);
+  const final = isArchivedFinal(archived) ? await archive.get(key) : null;
+  if (final) return final.json<T>();
   if (!budget.take()) throw new Error(`IBU ${path}: no subrequest left in this run`);
   const url = new URL(path, IBU_BASE_URL);
-  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+  url.search = search.toString();
   const response = await requestIBU(env, url, budget.signal());
   if (!response.ok) throw new Error(`IBU ${path} answered ${response.status}`);
-  return response.json<T>();
+  const bytes = await response.arrayBuffer();
+  const contentType = response.headers.get("content-type") ?? "application/json";
+  return (await archiveAnswer(archive, path, search, bytes, contentType, archived, Date.now())) as T;
+}
+
+/**
+ * Archives `bytes`, the IBU API's successful answer to `path?search`, final or not at `now`,
+ * over `archived`, the answer the archive held, and returns its JSON.
+ */
+async function archiveAnswer(
+  bucket: ArchiveBucket,
+  path: string,
+  search: URLSearchParams,
+  bytes: ArrayBuffer,
+  contentType: string,
+  archived: R2Object | null,
+  now: number,
+): Promise<unknown> {
+  const body: unknown = JSON.parse(new TextDecoder().decode(bytes));
+  await keep(bucket, archiveKey(path, search), bytes, isFinalAnswer(path, search, body, now), contentType, archived);
+  return body;
+}
+
+/** The fields of the IBU API's answers that tell whether they can still change. */
+interface RaceAnswer {
+  Competition?: Pick<IBUCompetition, "StatusId"> | null;
+}
+
+/**
+ * Whether the IBU API's answer `body` to `path?query` can no longer change at `now`, so the
+ * archive answers for it from then on. Everything of a past season is final; in the current
+ * season, a race's results and analysis once its status is Final, and an event's races once each
+ * is Final or was cancelled for a day past, a cancellation being sometimes called off before the
+ * race. The calendar and the standings of the current season, and an athlete, who can race again
+ * after seasons away, can always change.
+ */
+export function isFinalAnswer(path: string, query: URLSearchParams, body: unknown, now: number): boolean {
+  switch (path) {
+    case "Events":
+      return isPastSeason(query.get("SeasonId"), now);
+    case "Competitions":
+      return isPastSeason(seasonOf(query.get("EventId")), now) || racesAreOver(body as IBUCompetition[], now);
+    case "Results":
+    case "AnalyticResults":
+      return (
+        isPastSeason(seasonOf(query.get("RaceId")), now) ||
+        Number((body as RaceAnswer | null)?.Competition?.StatusId) === FINAL_STATUS_ID
+      );
+    case "CupResults":
+      return isPastSeason(seasonOf(query.get("CupId")), now);
+    default:
+      return false;
+  }
+}
+
+/** Whether every race is Final, or was cancelled for a day past. */
+function racesAreOver(races: IBUCompetition[], now: number): boolean {
+  const day = 24 * 60 * 60 * 1000;
+  return (
+    Array.isArray(races) &&
+    races.length > 0 &&
+    races.every(
+      (race) =>
+        Number(race.StatusId) === FINAL_STATUS_ID ||
+        (Number(race.StatusId) === CANCELLED_STATUS_ID && parseIBUDate(race.StartTime) + day <= now),
+    )
+  );
+}
+
+/** The season of an `EventId`, a `RaceId` or a `CupId`, which start with "BT" and the season's id. */
+function seasonOf(id: string | null): string | null {
+  return id === null ? null : id.slice(2, 6);
+}
+
+function isPastSeason(season: string | null, now: number): boolean {
+  return season !== null && seasonStartYear(season) < seasonStartYear(seasonId(new Date(now)));
+}
+
+/** The year a season starts, from its id ("2627"), as the app reads it (`SeasonID.start`): the seasons start in 1957-58. */
+function seasonStartYear(season: string): number {
+  const year = Number(season.slice(0, 2));
+  return year < 50 ? 2000 + year : 1900 + year;
 }
 
 /** A race's event: a `RaceId` starts with its 14-character `EventId`, as biathlonresults.com reads it. */
@@ -119,7 +214,7 @@ export function snapshot(race: IBUCompetition): RaceSnapshot {
 export function raceStatus(race: Omit<IBUCompetition, "RaceId" | "ShortDescription">): RaceStatus {
   if (race.IsLive) return "live";
   const text = `${race.ScheduleStatus ?? ""} ${race.StatusText ?? ""}`.toUpperCase();
-  if (text.includes("CANCEL") || Number(race.StatusId) === 6) return "cancelled";
+  if (text.includes("CANCEL") || Number(race.StatusId) === CANCELLED_STATUS_ID) return "cancelled";
   if (text.includes("FINISHED") || Number(race.StatusId) >= FIRST_RESULT_STATUS_ID) return "finished";
   return "scheduled";
 }

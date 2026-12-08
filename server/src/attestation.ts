@@ -6,6 +6,7 @@ import { SubjectPublicKeyInfo } from "@peculiar/asn1-x509";
 import { AsnEcSignatureFormatter, BasicConstraintsExtension, X509Certificate } from "@peculiar/x509";
 import { Constructed, fromBER, Integer, OctetString, Sequence, Set, verifySchema } from "asn1js";
 import { decode, decodeFirst, type DecodeOptions } from "cborg";
+import { hex } from "./hex";
 
 /**
  * Apple App Attest verification, following "Validating apps that connect to
@@ -215,7 +216,7 @@ export async function verifyReceipt(input: {
       id &&
       certificates.find(
         (certificate) =>
-          certificate.serialNumber === hex(new Uint8Array(id.serialNumber)) &&
+          certificate.serialNumber === hex(id.serialNumber) &&
           equal(
             new Uint8Array(certificate.issuerName.toArrayBuffer()),
             new Uint8Array(AsnConvert.serialize(id.issuer)),
@@ -456,10 +457,6 @@ function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
   result.set(a);
   result.set(b, a.length);
   return result;
-}
-
-function hex(data: Uint8Array): string {
-  return Array.from(data, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function equal(a: Uint8Array, b: Uint8Array): boolean {
