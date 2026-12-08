@@ -27,28 +27,66 @@ struct HeadlinesSection: View {
     }
 }
 
-/// An article's headline, outlet and age, which opens the article: the app shows nothing else of it.
+/// An article's outlet, headline and age, which opens the article: the app shows nothing else of it.
+/// The outlet with its icon above the headline, and the headline in bold on three lines at most,
+/// set each article apart from the next.
 struct HeadlineRow: View {
     let headline: Headline
+    @ScaledMetric(relativeTo: .footnote) private var iconSize = 16.0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         Link(destination: headline.url) {
             // The list's colors, not the link's tint: `.primary` would name the tint here.
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: headline.title)
-                    .foregroundStyle(Color.primary)
-                byline
-                    .font(.caption)
+            VStack(alignment: .leading, spacing: 4) {
+                if !headline.source.isEmpty {
+                    HStack(spacing: 6) {
+                        OutletIcon(url: headline.icon)
+                            .frame(width: iconSize, height: iconSize)
+                        Text(verbatim: headline.source)
+                            .font(.footnote.weight(.semibold))
+                            .lineLimit(1)
+                    }
                     .foregroundStyle(Color.secondary)
+                }
+                Text(verbatim: headline.title)
+                    .font(.headline)
+                    .foregroundStyle(Color.primary)
+                    // At the accessibility sizes, three lines hold only a few words.
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
+                if let date = headline.date {
+                    Text(date, format: .relative(presentation: .named))
+                        .font(.footnote)
+                        .foregroundStyle(Color.secondary)
+                }
             }
+            .padding(.vertical, 6)
         }
+        .accessibilityLabel(spokenLabel)
     }
 
-    /// The outlet and how long ago it published the article, either one when the other is missing.
-    private var byline: Text {
-        let source = Text(verbatim: headline.source)
-        guard let date = headline.date else { return source }
-        let age = Text(date, format: .relative(presentation: .named))
-        return headline.source.isEmpty ? age : Text("\(source) · \(age)")
+    /// The headline first, then where and when it was published: VoiceOver reads the outlet after
+    /// what the article is about.
+    private var spokenLabel: String {
+        let age = headline.date?.formatted(.relative(presentation: .named))
+        return [headline.title, headline.source, age].compactMap { $0 }.filter { !$0.isEmpty }
+            .joined(separator: ", ")
+    }
+}
+
+/// An outlet's icon, or a newspaper while it loads and when there is none.
+private struct OutletIcon: View {
+    let url: URL?
+
+    var body: some View {
+        AsyncImage(url: url) { phase in
+            if let image = phase.image {
+                image.resizable().scaledToFit()
+            } else {
+                Image(systemName: "newspaper").resizable().scaledToFit()
+            }
+        }
+        .clipShape(.rect(cornerRadius: 3))
+        .accessibilityHidden(true)
     }
 }
