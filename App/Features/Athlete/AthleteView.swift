@@ -211,8 +211,8 @@ struct AthleteView: View {
 
     private func loadHeadlines() async {
         guard let newsName = bio.state.value?.name else { return }
-        await headlines.load {
-            try await NewsSubject.athlete(newsName, title: name).headlines(ibu: ibu, news: news, in: pressLanguage)
+        await headlines.load(in: pressLanguage) {
+            try await NewsSubject.athlete(newsName, title: name).headlines(ibu: ibu, news: news, in: $0)
         }
     }
 

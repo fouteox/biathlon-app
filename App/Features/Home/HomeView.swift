@@ -102,7 +102,9 @@ struct HomeView: View {
     private var favoriteSet: FavoriteSet { FavoriteSet(favorites) }
 
     private func loadHeadlines() async {
-        await headlines.load { try await NewsSubject.biathlon.headlines(ibu: ibu, news: news, in: pressLanguage) }
+        await headlines.load(in: pressLanguage) {
+            try await NewsSubject.biathlon.headlines(ibu: ibu, news: news, in: $0)
+        }
     }
 
     /// The top of the standings, then the favorites ranked below it.

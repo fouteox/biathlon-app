@@ -92,8 +92,8 @@ struct NationView: View {
     /// The team's press, once the standings name its athletes.
     private func loadHeadlines() async {
         guard let standings = loader.state.value else { return }
-        await headlines.load {
-            try await news.headlines(about: .team(nation: nation, standings: standings), in: pressLanguage.editions)
+        await headlines.load(in: pressLanguage) {
+            try await news.headlines(about: .team(nation: nation, standings: standings), in: $0.editions)
         }
     }
 }

@@ -18,6 +18,12 @@ enum PressLanguage: String, CaseIterable, Identifiable {
     /// Where the choice is kept.
     static let storageKey = "pressLanguage"
 
+    /// The one picked last, as a load reads it when it ends: the copy of a view that started the
+    /// load may hold an older one.
+    static var current: PressLanguage {
+        UserDefaults.standard.string(forKey: storageKey).flatMap(Self.init) ?? .automatic
+    }
+
     /// The languages a reader picks one of, in the order the menu lists them.
     static let languages: [PressLanguage] = [.french, .german, .english]
 
@@ -77,6 +83,14 @@ struct PressLanguageMenu: View {
         } label: {
             Label("Press language", systemImage: "globe")
         }
+    }
+}
+
+extension Loader<[Headline]> {
+    /// The press in `language`, unless another is picked while it loads: a pull to refresh
+    /// started before would otherwise replace the new language's articles with the old's.
+    func load(in language: PressLanguage, _ fetch: (PressLanguage) async throws -> [Headline]) async {
+        await load({ try await fetch(language) }, unless: { PressLanguage.current != language })
     }
 }
 
