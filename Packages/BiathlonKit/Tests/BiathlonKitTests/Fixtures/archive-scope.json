@@ -1,0 +1,24 @@
+{
+  "firstSeason": "5758",
+  "firstStandingsSeason": "7778",
+  "standings": {
+    "season": "2627",
+    "cupIds": [
+      "BT2627SWRLCP__SMTS", "BT2627SWRLCP__SMSP", "BT2627SWRLCP__SMPU",
+      "BT2627SWRLCP__SMIN", "BT2627SWRLCP__SMMS", "BT2627SWRLCP__SMNC",
+      "BT2627SWRLCP__SWTS", "BT2627SWRLCP__SWSP", "BT2627SWRLCP__SWPU",
+      "BT2627SWRLCP__SWIN", "BT2627SWRLCP__SWMS", "BT2627SWRLCP__SWNC"
+    ]
+  },
+  "analyses": [
+    {"shootings": 2, "typeIds": ["CRST", "CRS1", "CRS2", "CRS3", "RNGT", "RNG1", "RNG2", "STTM", "S1TM", "S2TM"]},
+    {
+      "shootings": 4,
+      "typeIds": [
+        "CRST", "CRS1", "CRS2", "CRS3", "CRS4", "CRS5",
+        "RNGT", "RNG1", "RNG2", "RNG3", "RNG4",
+        "STTM", "S1TM", "S2TM", "S3TM", "S4TM"
+      ]
+    }
+  ]
+}

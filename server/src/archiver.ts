@@ -1,0 +1,412 @@
+// Reads from the IBU API, once, everything the app can show, for the archive (src/archive.ts):
+// the calendar of every season since 1957-58, each race's results and rankings, the standings
+// since 1977-78, and every athlete who raced; then, in the current season, each race once final,
+// its athletes and the standings again. The app's own reads keep archiving the rest.
+
+import { DurableObject } from "cloudflare:workers";
+import {
+  activeEvents,
+  IBUAnswerError,
+  isFinalRace,
+  isPastSeason,
+  raceStatus,
+  readIBU,
+  seasonId,
+  seasonOf,
+  seasonStartYear,
+  type IBUCompetition,
+  type IBUEvent,
+} from "./ibu";
+import { archiveKey } from "./archive";
+import { NoSubrequestLeft, SubrequestBudget } from "./subrequests";
+
+/** The one archiver's name (`getByName`). */
+export const ARCHIVER_NAME = "ibu";
+
+/**
+ * IBU API requests a run makes at most, one after the other: about 43,000 a day while there is
+ * history left to read, then a few after each race.
+ */
+export const CRAWL_REQUESTS_PER_RUN = 30;
+
+/**
+ * Reads through the archive a run makes at most, from the IBU API or not, each up to two R2
+ * operations of the 1,000 an invocation may make to Cloudflare services
+ * (https://developers.cloudflare.com/workers/platform/limits/#subrequests).
+ */
+const READS_PER_RUN = 200;
+
+/** How long a run may last: the next run starts a minute after this one. */
+const CRAWL_TIME_MS = 40_000;
+
+/** How long after a race its athletes are read again, for the IBU API to count the race in their results. */
+export const ATHLETE_REFRESH_DELAY_MS = 10 * 60_000;
+
+/** How long after a race the standings are read again, for the IBU API to count the race. */
+export const STANDINGS_REFRESH_DELAY_MS = 30 * 60_000;
+
+/** How long a failed unit waits before it goes again, doubled at each attempt. */
+export const RETRY_DELAY_MS = 60 * 60_000;
+
+/** Attempts after which a unit is given up, logged: about 31 hours of retries. */
+export const MAX_ATTEMPTS = 5;
+
+/** The first season of biathlonresults.com, as the app shows it (`SeasonID.firstWithRaces`). */
+export const FIRST_SEASON = "5758";
+
+/** The first World Cup season, the oldest with standings, as the app shows it (`SeasonID.firstWorldCup`). */
+export const FIRST_STANDINGS_SEASON = "7778";
+
+/** The most shootings of a race: an individual's four. */
+const MAX_SHOOTINGS = 4;
+
+/**
+ * The rankings of a race's analysis with `shootings` shootings, as the app shows them
+ * (`RaceAnalysis.all`): each measure's total, then a lap before each shooting and after the last,
+ * each range and each shooting.
+ */
+export function analysisTypeIds(shootings: number): string[] {
+  const segments = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
+  return [
+    "CRST",
+    ...segments(shootings + 1).map((lap) => `CRS${lap}`),
+    "RNGT",
+    ...segments(shootings).map((range) => `RNG${range}`),
+    "STTM",
+    ...segments(shootings).map((shooting) => `S${shooting}TM`),
+  ];
+}
+
+/** The standings of a season the app shows (`Cup.worldCupID`): men's and women's, overall, by discipline and by nation. */
+export function standingsCupIds(season: string): string[] {
+  return ["SM", "SW"].flatMap((category) =>
+    ["TS", "SP", "PU", "IN", "MS", "NC"].map((discipline) => `BT${season}SWRLCP__${category}${discipline}`),
+  );
+}
+
+/**
+ * A unit of work, named by its kind and id, read in order of `priority`, the age of its season,
+ * so that the newest seasons come first, then of `due`:
+ * - `season:2627`: the calendar, then each event, and the standings of a past season;
+ * - `event:BT2627SWRLCP01`: the races, then each race with results;
+ * - `race:BT2627SWRLCP01SMIN`: the results, the analysis, then each athlete;
+ * - `athlete:BTFRA…`: the biography and the results, which must list `race`, if any;
+ * - `standings:2627`: the standings.
+ */
+type Unit = {
+  unit: string;
+  priority: number;
+  due: number;
+  attempts: number;
+  race: string | null;
+};
+
+/** IBU API requests a unit makes at most. */
+const REQUESTS: Record<string, number> = {
+  season: 1,
+  event: 1,
+  race: 1 + analysisTypeIds(MAX_SHOOTINGS).length,
+  athlete: 2,
+  standings: standingsCupIds(FIRST_SEASON).length,
+};
+
+const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS units (
+    unit TEXT PRIMARY KEY,
+    priority INTEGER NOT NULL,
+    due INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    race TEXT,
+    done INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS units_pending ON units (priority, due) WHERE done = 0;
+`;
+
+/**
+ * The archiver, one Durable Object (`getByName(ARCHIVER_NAME)`) that each cron run hands a run
+ * (`crawl`): its units of work wait in its SQLite storage, a few rows written for each, well
+ * under the 100,000 a day of the Workers Free plan
+ * (https://developers.cloudflare.com/durable-objects/platform/pricing/). Each invocation has
+ * its own subrequests (https://developers.cloudflare.com/workers/platform/limits/#subrequests).
+ */
+export class IBUArchiver extends DurableObject<Env> {
+  /** A run is going: a cron run that comes meanwhile leaves it alone. */
+  private crawling = false;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.storage.sql.exec(SCHEMA);
+  }
+
+  /** Reads what is due at `now`, as much as a run may. Logs its failures, and never throws. */
+  async crawl(now: number): Promise<void> {
+    if (this.crawling) return;
+    this.crawling = true;
+    try {
+      await new Crawl(this.ctx.storage.sql, this.env, now).run();
+    } catch (error) {
+      console.error("IBU archiver", error);
+    } finally {
+      this.crawling = false;
+    }
+  }
+}
+
+/**
+ * How a unit ends: done; `late`, the IBU API doesn't count its race yet; `failed`, a request
+ * failed, which the run leaves the IBU API alone after; or `pause`, the run stops, the unit
+ * left as it is.
+ */
+type Outcome = "done" | "late" | "failed" | "pause";
+
+class Crawl {
+  private readonly requests = new SubrequestBudget(CRAWL_REQUESTS_PER_RUN, Date.now() + CRAWL_TIME_MS);
+  private reads = READS_PER_RUN;
+  private readonly season: string;
+
+  constructor(
+    private readonly sql: SqlStorage,
+    private readonly env: Env,
+    private readonly now: number,
+  ) {
+    this.season = seasonId(new Date(now));
+  }
+
+  async run(): Promise<void> {
+    this.seed();
+    await this.addFinalRaces();
+    for (let unit = this.next(); unit; unit = this.next()) {
+      const requests = REQUESTS[kind(unit)] ?? 1;
+      if (!this.requests.has(requests) || this.reads < requests) return;
+      const outcome = await this.work(unit);
+      if (outcome === "pause") return;
+      if (outcome === "done") this.finish(unit);
+      else this.retry(unit);
+      if (outcome === "failed") return;
+    }
+  }
+
+  /**
+   * Adds every season, once a season starts, with the one that just ended again: its last races,
+   * its standings and its calendar are final now.
+   */
+  private seed(): void {
+    if (this.sql.exec("SELECT 1 FROM units WHERE unit = ?", `season:${this.season}`).toArray().length > 0) return;
+    const current = seasonStartYear(this.season);
+    for (let year = current; year >= seasonStartYear(FIRST_SEASON); year -= 1) {
+      this.add(`season:${seasonOfYear(year)}`, current - year);
+    }
+    this.reopen(`season:${seasonOfYear(current - 1)}`, 1, 0);
+  }
+
+  /**
+   * Adds each race of the current season that became final, as the cron archives the races of
+   * the events it watches (src/watcher.ts): read from the archive, without asking the IBU API.
+   */
+  private async addFinalRaces(): Promise<void> {
+    const events = await this.archived<IBUEvent>("Events", { Level: "1", SeasonId: this.season });
+    for (const event of activeEvents(events, this.now)) {
+      const races = await this.archived<IBUCompetition>("Competitions", { EventId: event.EventId });
+      for (const race of races) if (isFinalRace(race)) this.add(`race:${race.RaceId}`, 0);
+    }
+  }
+
+  private async work(unit: Unit): Promise<Outcome> {
+    const [, id = ""] = unit.unit.split(":", 2);
+    try {
+      switch (kind(unit)) {
+        case "season":
+          return await this.readSeason(id, unit.priority);
+        case "event":
+          return await this.readEvent(id, unit.priority);
+        case "race":
+          return await this.readRace(id, unit.priority);
+        case "athlete":
+          return await this.readAthlete(id, unit.race);
+        case "standings":
+          return await this.readStandings(id);
+        default:
+          throw new Error("unknown unit");
+      }
+    } catch (error) {
+      if (pauses(error)) return "pause";
+      console.error(`IBU archiver: ${unit.unit} failed`, error);
+      return "failed";
+    }
+  }
+
+  private async readSeason(season: string, priority: number): Promise<Outcome> {
+    const events = await this.read<IBUEvent[]>("Events", { Level: "1", SeasonId: season });
+    for (const event of events) this.reopen(`event:${event.EventId}`, priority, 0);
+    // The current season's standings wait for its races.
+    if (season !== this.season && seasonStartYear(season) >= seasonStartYear(FIRST_STANDINGS_SEASON)) {
+      this.reopen(`standings:${season}`, priority, 0);
+    }
+    return "done";
+  }
+
+  private async readEvent(event: string, priority: number): Promise<Outcome> {
+    const races = await this.read<IBUCompetition[]>("Competitions", { EventId: event });
+    const past = isPastSeason(seasonOf(event), this.now);
+    for (const race of races) {
+      // A race of the current season is read once final, as `addFinalRaces` finds it.
+      if (past ? raceStatus(race) !== "cancelled" : isFinalRace(race)) this.add(`race:${race.RaceId}`, priority);
+    }
+    return "done";
+  }
+
+  private async readRace(race: string, priority: number): Promise<Outcome> {
+    const results = await this.read<RaceAnswer>("Results", { RaceId: race });
+    const competition = results.Competition;
+    const shootings = Number(competition?.NrShootings);
+    // As the app shows it (`hasAnalysisRankings`): not for a relay, whose rankings list each leg apart.
+    const analysed = competition?.HasAnalysis === true && Number(competition.NrLegs ?? 0) <= 1 && shootings > 0;
+    const analyses = analysed ? analysisTypeIds(shootings) : [];
+    const failed = await this.readAll(analyses.map((TypeId) => ["AnalyticResults", { RaceId: race, TypeId }]));
+
+    const current = !isPastSeason(seasonOf(race), this.now);
+    for (const row of results.Results ?? []) {
+      if (row.IsTeam === true || !row.IBUId) continue;
+      if (current) this.reopen(`athlete:${row.IBUId}`, 0, this.now + ATHLETE_REFRESH_DELAY_MS, race);
+      else this.add(`athlete:${row.IBUId}`, priority);
+    }
+    if (current) this.reopen(`standings:${this.season}`, 0, this.now + STANDINGS_REFRESH_DELAY_MS);
+    return failed ? "failed" : "done";
+  }
+
+  /**
+   * The athlete's biography and results: read again from the IBU API after `race`, if any, which
+   * their results must then list, or the athlete is read again later.
+   */
+  private async readAthlete(athlete: string, race: string | null): Promise<Outcome> {
+    const refresh = race !== null;
+    const failed = await this.readAll([["CISBios", { IBUId: athlete }]], refresh);
+    const results = await this.read<AthleteResults>("AllResults", { IBUId: athlete }, refresh);
+    if (failed) return "failed";
+    return race === null || (results.Results ?? []).some((row) => row.RaceId === race) ? "done" : "late";
+  }
+
+  private async readStandings(season: string): Promise<Outcome> {
+    const failed = await this.readAll(standingsCupIds(season).map((CupId) => ["CupResults", { CupId }]));
+    return failed ? "failed" : "done";
+  }
+
+  /** The IBU API's answer, through the archive, which a failure of throws. */
+  private read<T>(path: string, query: Record<string, string>, refresh = false): Promise<T> {
+    if (this.reads === 0) throw new NoSubrequestLeft(`IBU archiver ${path}: no read left in this run`);
+    this.reads -= 1;
+    return readIBU<T>(this.env, path, query, this.requests, { refresh });
+  }
+
+  /**
+   * Reads each of `requests`, one failing not stopping the others, and tells whether one failed.
+   * Throws when the run must stop.
+   */
+  private async readAll(requests: [string, Record<string, string>][], refresh = false): Promise<boolean> {
+    let failed = false;
+    for (const [path, query] of requests) {
+      try {
+        await this.read(path, query, refresh);
+      } catch (error) {
+        if (pauses(error)) throw error;
+        console.error(`IBU archiver: ${archiveKey(path, new URLSearchParams(query))} failed`, error);
+        failed = true;
+      }
+    }
+    return failed;
+  }
+
+  /** The archived list answering `path?query`, without asking the IBU API: empty without one. */
+  private async archived<T>(path: string, query: Record<string, string>): Promise<T[]> {
+    const archived = await this.env.IBU_ARCHIVE.get(archiveKey(path, new URLSearchParams(query)));
+    const list: unknown = archived ? await archived.json() : [];
+    return Array.isArray(list) ? (list as T[]) : [];
+  }
+
+  private next(): Unit | undefined {
+    return this.sql
+      .exec<Unit>(
+        `SELECT unit, priority, due, attempts, race FROM units
+         WHERE done = 0 AND due <= ? ORDER BY priority, due, rowid LIMIT 1`,
+        this.now,
+      )
+      .toArray()[0];
+  }
+
+  /** Adds `unit`, unless it was ever added. */
+  private add(unit: string, priority: number): void {
+    this.sql.exec("INSERT INTO units (unit, priority, due) VALUES (?, ?, 0) ON CONFLICT DO NOTHING", unit, priority);
+  }
+
+  /**
+   * Adds `unit` due at `due`, or adds it again once done; a unit not yet done waits until the
+   * later due, for the latest `race`.
+   */
+  private reopen(unit: string, priority: number, due: number, race: string | null = null): void {
+    this.sql.exec(
+      `INSERT INTO units (unit, priority, due, race) VALUES (?, ?, ?, ?)
+       ON CONFLICT (unit) DO UPDATE SET
+         priority = excluded.priority,
+         due = CASE WHEN done = 1 THEN excluded.due ELSE MAX(due, excluded.due) END,
+         race = excluded.race,
+         attempts = 0,
+         done = 0`,
+      unit,
+      priority,
+      due,
+      race,
+    );
+  }
+
+  private finish(unit: Unit): void {
+    this.sql.exec("UPDATE units SET done = 1 WHERE unit = ?", unit.unit);
+  }
+
+  /** Tries `unit` again later, or gives up after `MAX_ATTEMPTS`. */
+  private retry(unit: Unit): void {
+    const attempts = unit.attempts + 1;
+    if (attempts >= MAX_ATTEMPTS) console.error(`IBU archiver: gave up ${unit.unit} after ${attempts} attempts`);
+    this.sql.exec(
+      "UPDATE units SET attempts = ?, due = ?, done = ? WHERE unit = ?",
+      attempts,
+      this.now + RETRY_DELAY_MS * 2 ** unit.attempts,
+      attempts >= MAX_ATTEMPTS ? 1 : 0,
+      unit.unit,
+    );
+  }
+}
+
+/** The fields of `Results` the archiver reads. */
+interface RaceAnswer {
+  Competition?: {
+    StatusId?: number | string | null;
+    HasAnalysis?: boolean | null;
+    NrShootings?: number | string | null;
+    NrLegs?: number | string | null;
+  } | null;
+  Results?: { IBUId?: string | null; IsTeam?: boolean | null }[] | null;
+}
+
+/** The field of `AllResults` the archiver reads. */
+interface AthleteResults {
+  Results?: { RaceId?: string | null }[] | null;
+}
+
+function kind(unit: Unit): string {
+  return unit.unit.slice(0, unit.unit.indexOf(":"));
+}
+
+/** The id of the season starting in `year`, like "2627". */
+function seasonOfYear(year: number): string {
+  return seasonId(new Date(Date.UTC(year, 6, 1)));
+}
+
+/**
+ * Whether `error` stops the run, the unit left for the next: the run spent its requests or its
+ * time, or the IBU API refused the key or the rate, which no unit can help.
+ */
+function pauses(error: unknown): boolean {
+  if (error instanceof NoSubrequestLeft) return true;
+  if (error instanceof IBUAnswerError) return error.status === 401 || error.status === 429;
+  return error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError");
+}

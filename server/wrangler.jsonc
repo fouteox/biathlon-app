@@ -30,11 +30,14 @@
       { "name": "PUSH_SENDER", "class_name": "PushSender" },
       // One per race, named after it, for its Live Activity (src/raceActivity.ts).
       { "name": "RACE_ACTIVITY", "class_name": "RaceActivity" },
+      // Reads all the IBU API's history into the archive, a little at each cron run (src/archiver.ts).
+      { "name": "IBU_ARCHIVER", "class_name": "IBUArchiver" },
     ],
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["PushSender"] },
     { "tag": "v2", "new_sqlite_classes": ["RaceActivity"] },
+    { "tag": "v3", "new_sqlite_classes": ["IBUArchiver"] },
   ],
   // Requests per minute and client IP address, counted in each Cloudflare location (src/index.ts):
   // the IBU API requests the cache can't answer, and the App Attest challenges.
