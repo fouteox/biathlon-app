@@ -102,7 +102,7 @@ struct HomeView: View {
     private var favoriteSet: FavoriteSet { FavoriteSet(favorites) }
 
     private func loadHeadlines() async {
-        await headlines.load(in: pressLanguage) {
+        await headlines.loadPress {
             try await NewsSubject.biathlon.headlines(ibu: ibu, news: news, in: $0)
         }
     }

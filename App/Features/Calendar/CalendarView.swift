@@ -130,7 +130,7 @@ struct EventView: View {
     }
 
     private func loadHeadlines() async {
-        await headlines.load(in: pressLanguage) {
+        await headlines.loadPress {
             try await NewsSubject.event(event).headlines(ibu: ibu, news: news, in: $0)
         }
     }

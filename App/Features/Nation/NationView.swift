@@ -57,14 +57,21 @@ struct NationView: View {
             loader.reset()
             headlines.reset()
         }
-        .task(id: category) {
-            await load()
-            await loadHeadlines()
-        }
+        .task(id: category) { await load() }
         // The articles of another language replace the list, not follow it.
         .onChange(of: pressLanguage) { headlines.reset() }
-        // Not at first: the standings aren't loaded yet, and the category's task loads the press after them.
-        .task(id: pressLanguage) { await loadHeadlines() }
+        // The team's press once the standings name its athletes, again for another category or
+        // language: one task, which a change cancels, whatever order the loads end in.
+        .task(id: TeamPressSearch(category: category, language: pressLanguage, ranked: loader.state.value != nil)) {
+            await loadHeadlines()
+        }
+    }
+
+    private struct TeamPressSearch: Equatable {
+        let category: RaceCategory
+        let language: PressLanguage
+        /// Whether the category's standings are loaded.
+        let ranked: Bool
     }
 
     /// The nation's athletes in the category's overall standings.
@@ -92,7 +99,7 @@ struct NationView: View {
     /// The team's press, once the standings name its athletes.
     private func loadHeadlines() async {
         guard let standings = loader.state.value else { return }
-        await headlines.load(in: pressLanguage) {
+        await headlines.loadPress {
             try await news.headlines(about: .team(nation: nation, standings: standings), in: $0.editions)
         }
     }

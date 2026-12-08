@@ -26,7 +26,7 @@ struct NewsView: View {
     }
 
     private func load() async {
-        await loader.load(in: language) { try await subject.headlines(ibu: ibu, news: news, in: $0) }
+        await loader.loadPress { try await subject.headlines(ibu: ibu, news: news, in: $0) }
     }
 }
 

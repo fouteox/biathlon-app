@@ -94,6 +94,35 @@ final class NewsUITests: XCTestCase {
         XCTAssertTrue(all.isSelected)
     }
 
+    /// A nation's press follows its category and the press's language, picked on its press tab.
+    @MainActor func testNationsPressFollowsItsCategoryAndLanguage() throws {
+        let app = XCUIApplication.launchInEnglish()
+        app.openTab("Standings")
+        app.navigationBars.buttons["discipline"].tap()
+        app.buttons["Nations"].tap()
+        let nation = app.cells.containing(.button, identifier: nil).firstMatch
+        XCTAssertTrue(nation.waitForExistence(timeout: Self.timeout))
+        nation.tap()
+        let tabs = app.segmentedControls.firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout: Self.timeout))
+        tabs.buttons["News"].tap()
+        let article = app.links.firstMatch
+        XCTAssertTrue(article.waitForExistence(timeout: Self.timeout))
+
+        app.buttons["Press language"].tap()
+        app.buttons["Deutsch"].tap()
+        XCTAssertTrue(Self.credit("German", in: app).waitForExistence(timeout: Self.timeout))
+        XCTAssertTrue(article.waitForExistence(timeout: Self.timeout))
+
+        // Another category reloads the press of its athletes, still in German.
+        let category = app.navigationBars.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Category"))
+            .firstMatch
+        category.tap()
+        app.buttons["Women"].tap()
+        XCTAssertTrue(Self.credit("German", in: app).waitForExistence(timeout: Self.timeout))
+        XCTAssertTrue(article.waitForExistence(timeout: Self.timeout))
+    }
+
     /// An event's screen opens on its schedule, its press about its place a tab away.
     @MainActor func testEventHasItsPressInATab() throws {
         let app = XCUIApplication.launchInEnglish()
