@@ -16,6 +16,9 @@ describe("isFinalAnswer", () => {
     ["a past season's calendar", "Events", { SeasonId: "2526", Level: "1" }, [], true],
     ["the first season's calendar", "Events", { SeasonId: "5758", Level: "1" }, [], true],
     ["the current season's calendar", "Events", { SeasonId: "2627", Level: "1" }, [], false],
+    ["a past season's IBU Cup calendar", "Events", { SeasonId: "2526", Level: "2" }, [], true],
+    ["a past season's list of standings", "Cups", { SeasonId: "2526" }, [], true],
+    ["the current season's list of standings", "Cups", { SeasonId: "2627" }, [], false],
     ["a past season's races, whatever their status", "Competitions", { EventId: "BT2526SWRLCP01" }, [race(1)], true],
     ["races all final", "Competitions", { EventId: "BT2627SWRLCP01" }, [race(11), race(11)], true],
     ["races with one still to come", "Competitions", { EventId: "BT2627SWRLCP03" }, [race(11), race(1)], false],
@@ -48,6 +51,7 @@ describe("isFinalAnswer", () => {
     ],
     ["a past season's standings", "CupResults", { CupId: "BT2526SWRLCP__SMTS" }, { Rows: [] }, true],
     ["the current standings", "CupResults", { CupId: "BT2627SWRLCP__SMTS" }, { Rows: [] }, false],
+    ["a past season's IBU Cup standings", "CupResults", { CupId: "BT2526SIBUCP__SWTS" }, { Rows: [] }, true],
     [
       "results of an athlete who last raced two seasons ago",
       "AllResults",
