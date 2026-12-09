@@ -351,7 +351,8 @@ export class LiveRace extends DurableObject<Env> {
     const message = applyUpdate(this.ctx.storage, update, now);
     if (!message) return;
     const text = JSON.stringify(message);
-    for (const socket of this.ctx.getWebSockets()) socket.send(text);
+    // A connection the object closed stays listed until the app answers its Close frame.
+    for (const socket of this.ctx.getWebSockets()) if (socket.readyState === WebSocket.OPEN) socket.send(text);
     await this.showActivity();
   }
 

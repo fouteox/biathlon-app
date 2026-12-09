@@ -2,15 +2,14 @@ import { DurableObject } from "cloudflare:workers";
 import { parseIBUDate, type RaceSnapshot } from "./ibu";
 import {
   CONTROL,
-  decodeFeedText,
   feedURL,
   LIVE_FEED_SERVERS,
   raceUnit,
   raceUpdate,
+  readChangeSets,
   SessionGraph,
   sessionRaces,
   signalR,
-  splitChangeSets,
   type ChangeSet,
   type FeedSession,
   type SignalRMessage,
@@ -19,9 +18,9 @@ import type { LiveUpdate } from "./liveRace";
 import type { SubrequestBudget } from "./subrequests";
 
 /** A race is followed from this long before its start, so that its first passings are there. */
-export const FEED_LEAD_MS = 10 * 60_000;
+const FEED_LEAD_MS = 10 * 60_000;
 /** At most this long after its start, should the calendar never tell that the race is over. */
-export const FEED_SPAN_MS = 4 * 60 * 60_000;
+const FEED_SPAN_MS = 4 * 60 * 60_000;
 /** How long the object keeps the feed once no cron run follows it: three runs missed. */
 export const FOLLOW_MS = 3 * 60_000;
 /** The hub sends a keep-alive every 5 s: a connection silent this long is dead. */
@@ -29,7 +28,7 @@ const SILENCE_MS = 30_000;
 /** The hub drops a client silent for 30 s, SignalR's default: a ping every 15 s. */
 const PING_MS = 15_000;
 /** The change sets of this long go to the races together, at most one update a second. */
-export const PUBLISH_MS = 1_000;
+const PUBLISH_MS = 1_000;
 /** The session's state is a few megabytes: read in 10 s from Paris, on 2026-12-09. */
 const SESSION_TIMEOUT_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -82,15 +81,16 @@ export async function followLiveFeeds(
 /**
  * One session of the IBU's live feed (src/ibuFeed.ts), named after it (`getByName(sessionId)`):
  * it reads the session and keeps its objects in memory, as the hub's change sets change them, and
- * hands each followed race's object (`LiveRace`) what changed in the race. The hub's messages only
- * change the objects; the races' updates and the reads of change sets missed go from the object's
- * alarm, set a second after a change, an invocation with subrequests of its own
+ * hands each followed race's object (`LiveRace`) the race as the session tells it, which that
+ * object stores and sends as far as it changed. The hub's messages only change the objects; the
+ * races' updates and the reads of change sets missed go from the object's alarm, set a second
+ * after a change, an invocation with subrequests of its own
  * (https://developers.cloudflare.com/workers/platform/limits/#subrequests), and a row written
  * (https://developers.cloudflare.com/durable-objects/platform/pricing/): the object stores
  * nothing else. Its outbound socket can't hibernate, and keeps the object in memory, billed,
  * until no cron run followed it for `FOLLOW_MS`
  * (https://developers.cloudflare.com/durable-objects/best-practices/websockets/). An object
- * evicted from memory loses the feed: the next cron run connects again.
+ * evicted from memory, or a connection lost, loses the feed: the next cron run connects again.
  */
 export class LiveFeed extends DurableObject<Env> {
   private feed: FeedConnection | undefined;
@@ -100,13 +100,14 @@ export class LiveFeed extends DurableObject<Env> {
   private alarmSet = false;
 
   /**
-   * Follows `races` in the session on `server`, as a cron run at `now` asks: connects unless the
-   * connection lives, and otherwise hands each race what it is, which tells it the feed lives.
+   * Follows `races` in the session, as a cron run at `now` asks: connects to it on `server` unless
+   * a connection lives, on either server, and otherwise hands each race what it is, which tells it
+   * the feed lives.
    */
   async follow(server: string, races: string[], now: number): Promise<void> {
-    if (this.feed?.server === server && this.feed.isAlive(Date.now())) {
+    if (this.feed?.isAlive(Date.now())) {
       this.feed.races = races;
-      await this.publish(true);
+      await this.publish();
     } else {
       this.feed?.close();
       const feed = new FeedConnection(this.ctx.id.name ?? "", server, races, () => this.wake());
@@ -117,13 +118,13 @@ export class LiveFeed extends DurableObject<Env> {
     this.release = setTimeout(() => this.letGo(), now + FOLLOW_MS - Date.now());
   }
 
-  /** Reads the change sets missed and hands the races what changed, again a second later should more wait. */
+  /** Reads the change sets missed and hands the races what they are, again a second later should more wait. */
   override async alarm(): Promise<void> {
     this.alarmSet = false;
     const feed = this.feed;
     if (!feed) return;
     await feed.catchUp();
-    await this.publish(false);
+    await this.publish();
     if (feed.waiting) this.wake();
   }
 
@@ -132,53 +133,62 @@ export class LiveFeed extends DurableObject<Env> {
     this.feed = undefined;
   }
 
-  /** A change set, or a gap before one: the alarm goes off within a second. */
+  /** A change set, or a gap before one: the alarm goes off within a second. A failure waits for the next one. */
   private wake(): void {
     if (this.alarmSet) return;
     this.alarmSet = true;
-    this.ctx.waitUntil(this.ctx.storage.setAlarm(Date.now() + PUBLISH_MS));
+    this.ctx.waitUntil(
+      this.ctx.storage.setAlarm(Date.now() + PUBLISH_MS).catch((error: unknown) => {
+        this.alarmSet = false;
+        console.error("Live feed alarm unavailable", this.ctx.id.name, String(error));
+      }),
+    );
   }
 
   /**
-   * Hands each followed race what changed in it, or nothing but that the feed lives
-   * (`heartbeat`), which keeps the race's results from replacing it. A failure waits for the
-   * next change, or the next cron run.
+   * Hands each followed race the race as the session tells it, whole: its object stores and sends
+   * what changed, whatever wrote the race last, and learns that the feed lives, which keeps the
+   * race's results from replacing it. A failure waits for the next change, or the next cron run.
    */
-  private async publish(heartbeat: boolean): Promise<void> {
-    for (const { raceId, update, given } of this.feed?.changes(heartbeat) ?? []) {
-      try {
-        await this.env.LIVE_RACE.getByName(raceId).update(update, "feed");
-        given();
-      } catch (error) {
-        console.error("Live race update failed", raceId, String(error));
+  private async publish(): Promise<void> {
+    const updates = this.feed?.updates() ?? [];
+    const outcomes = await Promise.allSettled(
+      updates.map(({ raceId, update }) => this.env.LIVE_RACE.getByName(raceId).update(update, "feed")),
+    );
+    outcomes.forEach((outcome, index) => {
+      if (outcome.status === "rejected") {
+        console.error("Live race update failed", updates[index]!.raceId, String(outcome.reason));
       }
-    }
+    });
   }
 }
 
 /**
  * One connection to a session: the hub's socket, and the session's objects once read. The change
- * sets apply in their order, each once: those the hub sends before the session is read wait for
- * it, and a gap waits for the alarm to read the change sets missed (`catchUp`).
+ * sets apply in their order, each once: those the hub sends while the session is read wait for
+ * it, and a gap waits for the alarm to read the change sets missed (`catchUp`). What the
+ * connection can't make sense of, it lets the session go for (`lose`), for the next cron run to
+ * read the session again.
  */
 class FeedConnection {
   races: string[];
-  /** Whether the races wait for a change, or the change sets missed for a read. */
+  /** Whether a change set, or a gap before one, waits for the alarm. */
   waiting = false;
   private graph: SessionGraph | undefined;
   private socket: WebSocket | undefined;
+  /** The last change set applied. */
   private last = -1;
+  /** The last change set a keep-alive told of. */
+  private latest = -1;
   private guid: string | undefined;
   private pending: ChangeSet[] = [];
-  private behind = false;
   private joined = false;
   private loading = true;
   private closed = false;
+  /** When the session last sent a change set or a keep-alive: the hub's pings don't tell it is followed. */
   private heardAt = Date.now();
   private ping: ReturnType<typeof setInterval> | undefined;
   private queue: Promise<void> = Promise.resolve();
-  /** What each race was last handed: its points, and each athlete, by bib, as JSON. */
-  private readonly given = new Map<string, { points?: string; athletes: Map<string, string> }>();
   private readonly described = new Set<string>();
 
   constructor(
@@ -190,7 +200,7 @@ class FeedConnection {
     this.races = races;
   }
 
-  /** Alive until closed, and while the keep-alives come. */
+  /** Alive until closed, and while the session's change sets and keep-alives come. */
   isAlive(now: number): boolean {
     return !this.closed && (this.loading || now - this.heardAt < SILENCE_MS);
   }
@@ -198,16 +208,11 @@ class FeedConnection {
   /** Joins the session's group on the hub, then reads the session, which the change sets sent meanwhile follow. */
   async start(): Promise<void> {
     try {
-      const upgrade = await fetch(feedURL.hub(this.server), {
-        headers: { upgrade: "websocket" },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      const socket = upgrade.webSocket;
-      if (!socket) throw new Error(`the hub answered ${upgrade.status}`);
+      const socket = await this.upgrade();
       socket.accept();
       this.socket = socket;
       if (this.closed) {
-        this.socket.close(1000, "Session no longer followed");
+        socket.close(1000, "Session no longer followed");
         return;
       }
       socket.addEventListener("message", (event) => {
@@ -222,7 +227,7 @@ class FeedConnection {
         signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
       });
       if (!response.ok) throw new Error(`the session answered ${response.status}`);
-      const [state] = splitChangeSets(await decodeFeedText(await response.text()));
+      const [state] = await readChangeSets(await response.text());
       if (state?.N === undefined) throw new Error("the session came without its state");
       // The change sets received so far wait in `pending`.
       await this.queue;
@@ -253,12 +258,12 @@ class FeedConnection {
   }
 
   /**
-   * Reads the change sets after the last applied, when a gap or a keep-alive showed some missed.
-   * A failure waits for the next keep-alive.
+   * Reads the change sets after the last applied, when a gap or a keep-alive showed some missed,
+   * and lets the session go should they still leave a gap. A failed read waits for the next
+   * keep-alive.
    */
   async catchUp(): Promise<void> {
-    if (!this.behind || !this.graph || this.closed) return;
-    this.behind = false;
+    if (!this.graph || this.closed || !this.isBehind()) return;
     try {
       const response = await fetch(feedURL.changeSetsAfter(this.server, this.session), {
         method: "POST",
@@ -267,47 +272,46 @@ class FeedConnection {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (!response.ok) throw new Error(`answered ${response.status}`);
-      for (const changeSet of splitChangeSets(await decodeFeedText(await response.text()))) this.take(changeSet);
+      for (const changeSet of await readChangeSets(await response.text())) this.take(changeSet);
     } catch (error) {
       console.warn("Live feed change sets missed unavailable", this.session, String(error));
+      return;
     }
+    if (this.isBehind()) this.lose(`the server's change sets leave a gap after ${this.last}`);
   }
 
-  /**
-   * What changed in each race since it was last handed, with `given` to call once handed: its
-   * points if they changed, and the athletes who did. With `heartbeat`, a race unchanged is
-   * handed nothing, which tells it the feed lives.
-   */
-  changes(heartbeat: boolean): { raceId: string; update: LiveUpdate; given: () => void }[] {
+  /** Each followed race as the session tells it, which leaves nothing waiting; logs the form of a relay once. */
+  updates(): { raceId: string; update: LiveUpdate }[] {
     const graph = this.graph;
     if (!graph) return [];
     this.waiting = false;
     this.describeRelays(graph);
     return this.races.flatMap((raceId) => {
       const update = raceUpdate(graph, raceId);
-      if (!update) return [];
-      const given = this.given.get(raceId) ?? { athletes: new Map<string, string>() };
-      const points = JSON.stringify(update.points);
-      const athletes = update.athletes.map((athlete) => ({ athlete, json: JSON.stringify(athlete) }));
-      const changed = athletes.filter(({ athlete, json }) => given.athletes.get(athlete.bib) !== json);
-      const newPoints = given.points !== points;
-      if (!newPoints && changed.length === 0 && !heartbeat) return [];
-      return [
-        {
-          raceId,
-          update: { ...(newPoints ? { points: update.points } : {}), athletes: changed.map(({ athlete }) => athlete) },
-          given: () => {
-            given.points = points;
-            for (const { athlete, json } of changed) given.athletes.set(athlete.bib, json);
-            this.given.set(raceId, given);
-          },
-        },
-      ];
+      return update ? [{ raceId, update }] : [];
     });
   }
 
+  /** The hub's socket: only the upgrade is timed out, as the request's signal may stay tied to the socket. */
+  private async upgrade(): Promise<WebSocket> {
+    const timeout = new AbortController();
+    const timer = setTimeout(
+      () => timeout.abort(new DOMException("The hub didn't answer", "TimeoutError")),
+      REQUEST_TIMEOUT_MS,
+    );
+    try {
+      const response = await fetch(feedURL.hub(this.server), {
+        headers: { upgrade: "websocket" },
+        signal: timeout.signal,
+      });
+      if (!response.webSocket) throw new Error(`the hub answered ${response.status}`);
+      return response.webSocket;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private receive(data: string): void {
-    this.heardAt = Date.now();
     let messages: SignalRMessage[];
     try {
       messages = signalR.messages(data);
@@ -316,21 +320,16 @@ class FeedConnection {
       return;
     }
     for (const message of messages) {
+      // A refused handshake or join, or the hub closing the connection.
+      if (message.error !== undefined || message.type === 7) {
+        this.lose(`the hub ended the connection: ${message.error ?? "closed"}`);
+        return;
+      }
       if (!this.joined) {
         // The first message ends the handshake.
         this.joined = true;
-        if (message.error) {
-          console.error("Live feed hub refused the handshake", this.session, message.error);
-          this.close();
-          return;
-        }
         this.send(signalR.join(this.session));
         continue;
-      }
-      if (message.type === 7) {
-        console.warn("Live feed hub closed the connection", this.session, message.error);
-        this.close();
-        return;
       }
       if (message.type !== 1 || message.target !== "newChangeSet") continue;
       for (const argument of message.arguments ?? []) {
@@ -343,29 +342,32 @@ class FeedConnection {
   private enqueue(text: string): void {
     this.queue = this.queue
       .then(async () => {
-        for (const changeSet of splitChangeSets(await decodeFeedText(text))) this.take(changeSet);
+        for (const changeSet of await readChangeSets(text)) this.take(changeSet);
       })
       .catch((error: unknown) => console.warn("Live feed change set unreadable", this.session, String(error)));
   }
 
   /** A change set of the session: applied in turn, kept until then; a keep-alive tells of those missed. */
   private take(changeSet: ChangeSet): void {
-    if (this.closed || (changeSet.S !== undefined && changeSet.S !== this.session)) return;
-    if (this.guid !== undefined && changeSet.G !== undefined && changeSet.G !== this.guid) {
-      // The server started the session again: the next cron run reads it again.
-      console.warn("Live feed session started again", this.session);
-      this.close();
-      return;
-    }
     const number = changeSet.N;
-    if (number === undefined) return;
-    if (changeSet.C === CONTROL.keepAlive) {
-      if (this.graph && number > this.last) this.fallBehind();
+    if (this.closed || number === undefined || (changeSet.S !== undefined && changeSet.S !== this.session)) return;
+    if (this.isOtherInstance(changeSet)) {
+      this.lose("the server started the session again");
       return;
     }
-    if (changeSet.C !== undefined && changeSet.C !== CONTROL.normal) return;
-    if (number > this.last && !this.pending.some((other) => other.N === number)) this.pending.push(changeSet);
-    if (this.graph) this.drain();
+    this.heardAt = Date.now();
+    switch (changeSet.C ?? CONTROL.normal) {
+      case CONTROL.keepAlive:
+        this.latest = Math.max(this.latest, number);
+        if (this.graph && this.isBehind()) this.changed();
+        return;
+      case CONTROL.init:
+        this.lose("the hub sent the session's state again");
+        return;
+      case CONTROL.normal:
+        if (number > this.last && !this.pending.some((other) => other.N === number)) this.pending.push(changeSet);
+        if (this.graph) this.drain();
+    }
   }
 
   /** Applies the change sets that come next, in order; a gap before the others calls for those missed. */
@@ -376,23 +378,43 @@ class FeedConnection {
     while (this.pending.length > 0 && (this.pending[0]!.N ?? 0) <= this.last + 1) {
       const changeSet = this.pending.shift()!;
       if ((changeSet.N ?? 0) <= this.last) continue;
-      graph.apply(changeSet);
+      // Those the hub sent while the session was read, of an instance known only now.
+      if (this.isOtherInstance(changeSet)) {
+        this.lose("the server started the session again while it was read");
+        return;
+      }
+      try {
+        graph.apply(changeSet);
+      } catch (error) {
+        this.lose(`change set ${changeSet.N} can't be applied: ${String(error)}`);
+        return;
+      }
       this.last = changeSet.N!;
       applied = true;
     }
-    if (this.pending.length > 0) this.fallBehind();
-    if (applied) this.changed();
+    if (applied || this.isBehind()) this.changed();
   }
 
+  /** Whether change sets are missing: before those kept, or up to the last a keep-alive told of. */
+  private isBehind(): boolean {
+    return this.pending.length > 0 || this.latest > this.last;
+  }
+
+  /** Whether a change set is of another instance of the session, which the server started again. */
+  private isOtherInstance(changeSet: ChangeSet): boolean {
+    return this.guid !== undefined && changeSet.G !== undefined && changeSet.G !== this.guid;
+  }
+
+  /** A change set, or a gap before one, waits for the alarm. */
   private changed(): void {
     this.waiting = true;
     this.wake();
   }
 
-  private fallBehind(): void {
-    this.behind = true;
-    this.waiting = true;
-    this.wake();
+  /** Lets the session go, for the next cron run to read it again. */
+  private lose(reason: string): void {
+    console.warn("Live feed session let go", this.session, reason);
+    this.close();
   }
 
   private send(text: string): void {

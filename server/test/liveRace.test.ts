@@ -212,6 +212,21 @@ describe("The race's Live Activity", () => {
   });
 });
 
+describe("The race's connections", () => {
+  it("still hear of each change once one of them is closing", async () => {
+    await watch();
+    const closing = await connect();
+    await closing.next();
+    const open = await connect();
+    await open.next();
+
+    // The object closes a connection that sends anything.
+    closing.socket.send("hello");
+    await liveRace().update(race);
+    expect(await open.next()).toMatchObject({ type: "race", race });
+  });
+});
+
 describe("The race's sources", () => {
   it("keep the results from replacing what the feed tells, until the feed stops", async () => {
     await watch();
@@ -227,6 +242,25 @@ describe("The race's sources", () => {
     await runInDurableObject(liveRace(), (_, state) => state.storage.kv.put("fedAt", Date.now() - FEED_FRESH_MS));
     await liveRace().update(results);
     expect(await next()).toMatchObject({ type: "race", race: { points: results.points } });
+  });
+
+  it("note when the feed last handed the race anything at most every 30 seconds, a row written each time", async () => {
+    const fedAt = () => runInDurableObject(liveRace(), (_, state) => state.storage.kv.get<number>("fedAt"));
+    const setFedAt = (time: number) =>
+      runInDurableObject(liveRace(), (_, state) => state.storage.kv.put("fedAt", time));
+    const before = Date.now();
+    await liveRace().update(race, "feed");
+    expect(await fedAt()).toBeGreaterThanOrEqual(before);
+
+    const recently = Date.now() - 29_000;
+    await setFedAt(recently);
+    await liveRace().update(race, "feed");
+    expect(await fedAt()).toBe(recently);
+
+    await setFedAt(Date.now() - 30_000);
+    const now = Date.now();
+    await liveRace().update(race, "feed");
+    expect(await fedAt()).toBeGreaterThanOrEqual(now);
   });
 });
 

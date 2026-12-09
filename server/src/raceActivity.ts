@@ -291,7 +291,7 @@ function lazyResults(
 async function shareLive(env: Env, raceId: string, results: IBUResults | undefined): Promise<void> {
   if (!results) return;
   try {
-    await env.LIVE_RACE.getByName(raceId).update(liveUpdateFromResults(results), "results");
+    await env.LIVE_RACE.getByName(raceId).update(liveUpdateFromResults(results));
   } catch (error) {
     console.error("Live race update failed", raceId, String(error));
   }

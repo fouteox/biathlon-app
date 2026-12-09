@@ -1,30 +1,32 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { http, ws } from "msw";
+import { http } from "msw";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { toBase64 } from "../src/base64";
 import { snapshot } from "../src/ibu";
 import {
-  decodeFeedText,
   feedURL,
   LIVE_FEED_SERVERS,
   raceUpdate,
+  readChangeSets,
   SessionGraph,
   signalR,
-  splitChangeSets,
   type ChangeSet,
+  type SignalRMessage,
 } from "../src/ibuFeed";
 import { followLiveFeeds, FOLLOW_MS, isFeedDue, LiveFeed } from "../src/liveFeed";
-import type { LiveAthlete, LiveUpdate } from "../src/liveRace";
+import { FEED_FRESH_MS, type LiveAthlete, type LiveUpdate } from "../src/liveRace";
 import { SubrequestBudget } from "../src/subrequests";
+import { runCron } from "../src/watcher";
 import fixture from "./fixtures/ibu-feed-session.json";
 import { connect, liveRace, watch } from "./liveSocket";
-import { network } from "./network";
+import { answer, network } from "./network";
 
 /**
  * A session of the IBU's live feed, read from it on 2026-12-09 (Vuokatti's para sprints): its
  * state as the feed sends it, cut down to one race, the men's sitting sprint, and four of its
- * starters as they stood when bib 1 had fired two shots of his second shooting; then the feed's
- * two next change sets for him, the range left, then a point passed.
+ * starters as they stood when bib 1 had fired two shots of their second shooting; then the feed's
+ * two next change sets for them, the range left, then a point passed.
  */
 const session = fixture.session;
 const RACE = fixture.race;
@@ -171,22 +173,21 @@ const keyOf = (property: string, value: unknown) => init.O!.find((op) => op.X ==
 describe("The live feed's texts", () => {
   it("are plain, or compressed after a D", async () => {
     const text = JSON.stringify(rangeLeft);
+    // As the feed's server compresses them, with the platform's own deflate.
     const deflated = new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("deflate-raw")));
-    const base64 = btoa(String.fromCharCode(...new Uint8Array(await deflated.arrayBuffer())));
-    expect(await decodeFeedText(`D${base64}`)).toBe(text);
-    expect(await decodeFeedText(`P${text}`)).toBe(text);
-    expect(await decodeFeedText(text)).toBe(text);
+    const compressed = `D${toBase64(new Uint8Array(await deflated.arrayBuffer()))}`;
+    for (const sent of [compressed, `P${text}`, text]) expect(await readChangeSets(sent)).toEqual([rangeLeft]);
   });
 
-  it("hold one change set, or several after their lengths in UTF-16 code units", () => {
+  it("hold one change set, or several after their lengths in UTF-16 code units", async () => {
+    // "Ø" is one UTF-16 code unit and two UTF-8 bytes.
     const [one, two] = [
       { S: "s", N: 1, O: [{ O: 2, I: "a", T: 12, X: "Name", V: "BØ Johannes" }] },
       { S: "s", N: 2 },
     ];
     const [first, second] = [JSON.stringify(one), JSON.stringify(two)];
-    expect(splitChangeSets(first)).toEqual([one]);
-    expect(splitChangeSets(`2|${first.length}|${second.length}|${first}${second}`)).toEqual([one, two]);
-    expect(splitChangeSets("")).toEqual([]);
+    expect(await readChangeSets(`2|${first.length}|${second.length}|${first}${second}`)).toEqual([one, two]);
+    expect(await readChangeSets("0|")).toEqual([]);
   });
 
   it("come from the hub's messages, each ended by a record separator", () => {
@@ -213,7 +214,9 @@ describe("A session of the live feed", () => {
   it("tells nothing of a race it doesn't hold, nor of a relay, which its results tell for now", () => {
     const graph = stateRead();
     expect(raceUpdate(graph, "BT2627SWRLCP03SWSP")).toBeUndefined();
-    expect(raceUpdate(graph, fixture.otherRace)).toEqual({ points: [], athletes: [] });
+    // The other race of the session, which the fixture holds without its timing points nor its
+    // starters, as a race the feed has yet to draw: its results tell it meanwhile.
+    expect(raceUpdate(graph, fixture.otherRace)).toBeUndefined();
     graph.apply({ O: [{ O: 2, I: keyOf("IBURaceId", RACE), T: 8, X: "NrLegs", V: 4 }] });
     expect(raceUpdate(graph, RACE)).toBeUndefined();
   });
@@ -225,7 +228,7 @@ describe("A session of the live feed", () => {
         { O: 7, X: "$:0", V: "root" },
         { O: 7, X: "$:1", V: "Siwidata.Sessions.Model.RaceSession, Siwidata.Sessions" },
         { O: 1, I: "$:0", N: "$:1", T: 1 },
-        { O: 2, I: "$:0", T: 12, X: "Name", V: "$:$:not a key" },
+        { O: 2, I: "$:0", T: 12, X: "Name", V: "$:$:not a key, $:$: kept" },
         { O: 2, I: "$:0", T: 12, X: "Type", V: "$:1" },
         { O: 2, I: "$:0", T: 14, X: "Points", V: "78,77" },
         { O: 1, I: "list", N: "List", T: 2 },
@@ -244,7 +247,7 @@ describe("A session of the live feed", () => {
     });
     const root = graph.root!;
     expect([root.string("Name"), root.string("Type"), root.number("Points")]).toEqual([
-      "$:not a key",
+      "$:not a key, $:$: kept",
       "Siwidata.Sessions.Model.RaceSession, Siwidata.Sessions",
       78.77,
     ]);
@@ -272,13 +275,15 @@ describe("A session of the live feed", () => {
   });
 });
 
+const iso = (time: number) => new Date(time).toISOString();
+
 describe("The races the feed follows", () => {
   const race = (status: string, startsIn: number) =>
     snapshot({
       RaceId: RACE,
       catId: "IM",
       ShortDescription: "Men's 7.5km Sprint Sitting",
-      StartTime: new Date(Date.now() + startsIn).toISOString(),
+      StartTime: iso(Date.now() + startsIn),
       StatusId: status === "live" ? 1 : status === "finished" ? 11 : 0,
       IsLive: status === "live",
     });
@@ -316,55 +321,108 @@ describe("The races the feed follows", () => {
     );
     expect(follow.mock.calls).toEqual([[second, [RACE], now]]);
   });
+
+  it("are followed at each cron run, from the races of the calendar", async () => {
+    const follow = vi.spyOn(LiveFeed.prototype, "follow").mockResolvedValue();
+    const now = Date.now();
+    const day = 24 * 60 * 60_000;
+    answer(({ url }) => {
+      if (url.includes("/Events?"))
+        return Response.json([{ EventId: "PB2627SWRLCP01", StartDate: iso(now - day), EndDate: iso(now + day) }]);
+      if (url.includes("/Competitions?"))
+        return Response.json([
+          { RaceId: RACE, ShortDescription: "Men's 7.5km Sprint Sitting", StartTime: iso(now - 600_000), IsLive: true },
+        ]);
+      if (url === feedURL.status(SERVER))
+        return Response.json({ Sessions: [{ SessionId: session, IsActive: true, MetaInfo: `BTH:${RACE}` }] });
+      // The race's Live Activity, which reads its results and opens its channels.
+      return new Response(null, { status: 503 });
+    });
+    await runCron(env, now);
+    expect(follow.mock.calls).toEqual([[SERVER, [RACE], now]]);
+  });
 });
 
 describe("Following a session of the live feed", () => {
-  /** The hub's end of the object's socket: what it receives, and what it sends. */
-  function hub() {
+  const feed = () => env.LIVE_FEED.getByName(session);
+
+  /**
+   * The feed's SignalR hub, which answers the object's upgrade as a Worker would: what it
+   * receives, what it sends, and whether its end of the socket was closed. It answers the join with
+   * a completion, `joinError` if any, then sends `joined`.
+   */
+  function hub({ joined = [], joinError }: { joined?: ChangeSet[]; joinError?: string } = {}) {
     const received: string[] = [];
-    const link = ws.link(feedURL.hub(SERVER).replace(/^https/, "wss"));
-    let send: (text: string) => void = () => {};
+    let socket: WebSocket | undefined;
     let closed = false;
+    const { promise: sentJoined, resolve } = Promise.withResolvers<void>();
+    const frame = (message: SignalRMessage) => JSON.stringify(message) + "\u001e";
+    const changeSetFrame = (changeSet: ChangeSet) =>
+      frame({ type: 1, target: "newChangeSet", arguments: [`P${JSON.stringify(changeSet)}`] });
     network.use(
-      link.addEventListener("connection", ({ client }) => {
-        send = (text) => client.send(text);
-        client.addEventListener("message", (event) => {
-          received.push(String(event.data));
+      http.get(feedURL.hub(SERVER), () => {
+        const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
+        server.accept();
+        server.addEventListener("message", ({ data }) => {
+          received.push(String(data));
+          if (data === signalR.handshake) server.send(frame({}));
+          if (data === signalR.join(session)) {
+            server.send(frame({ type: 3, invocationId: "0", ...(joinError ? { error: joinError } : {}) }));
+            for (const changeSet of joined) server.send(changeSetFrame(changeSet));
+            resolve();
+          }
         });
-        client.addEventListener("close", () => (closed = true));
-        // Ends the handshake ahead: the hub's end of the socket only takes what it receives once it sent something.
-        client.send("{}\u001e");
+        server.addEventListener("close", () => (closed = true));
+        socket = server;
+        return new Response(null, { status: 101, webSocket: client });
       }),
     );
-    // The hub's end of the socket belongs to the object, which opened it.
+    // The hub's end of the socket belongs to the object, whose request opened it.
+    const send = (message: SignalRMessage) => runInDurableObject(feed(), () => socket!.send(frame(message)));
     const changeSet = (changeSet: ChangeSet) =>
-      runInDurableObject(feed(), () =>
-        send(
-          JSON.stringify({ type: 1, target: "newChangeSet", arguments: [`P${JSON.stringify(changeSet)}`] }) + "\u001e",
-        ),
-      );
-    return { received, changeSet, closed: () => closed };
+      runInDurableObject(feed(), () => socket!.send(changeSetFrame(changeSet)));
+    return { received, send, changeSet, sentJoined, closed: () => closed };
   }
+  type Hub = ReturnType<typeof hub>;
 
-  /** The feed's server: the session's state, then the change sets after the last applied. */
-  function server(missed: ChangeSet[] = []) {
+  /**
+   * The feed's server: the session's state, once `ready` (resolved in the object, as the hub's
+   * events are), then the change sets after the last applied.
+   */
+  function server(options: { state?: ChangeSet; missed?: ChangeSet[]; ready?: Promise<void> } = {}) {
     const asked: unknown[] = [];
     network.use(
-      http.get(feedURL.session(SERVER, session), () => new Response(JSON.stringify(init))),
+      http.get(feedURL.session(SERVER, session), async () => {
+        await options.ready;
+        return new Response(JSON.stringify(options.state ?? init));
+      }),
       http.post(feedURL.changeSetsAfter(SERVER, session), async ({ request }) => {
         asked.push(await request.json());
-        const texts = missed.map((changeSet) => JSON.stringify(changeSet));
+        const texts = (options.missed ?? []).map((changeSet) => JSON.stringify(changeSet));
         return new Response(`${texts.length}|${texts.map((text) => text.length).join("|")}|${texts.join("")}`);
       }),
     );
     return asked;
   }
 
-  const feed = () => env.LIVE_FEED.getByName(session);
+  /** The app's socket to the race, past the race as stored before the feed: none. */
+  async function follower() {
+    await watch(RACE);
+    const app = await connect(RACE);
+    expect(await app.next()).toEqual({ type: "race", race: { points: [], athletes: [] } });
+    return app;
+  }
+
+  const raceMessage = (athletes: LiveAthlete[]) => ({
+    type: "race",
+    race: { points, athletes },
+    updatedAt: expect.any(Number),
+  });
+  const athletesMessage = (athletes: LiveAthlete[]) => ({ type: "athletes", athletes, updatedAt: expect.any(Number) });
 
   /**
-   * Has the object let the session go, as no cron run would follow it for a while: the object
-   * outlives the test, and would keep the hub's socket of this test's. The hub's events run in the
+   * Has the object let the session go, as it does once no cron run followed it for a while: the
+   * object outlives the test, and would keep this test's socket. The hub's events run in the
    * object's context, which a promise they resolve would hand on to the test: the test looks.
    */
   const letGo = async (closed: () => boolean) => {
@@ -372,47 +430,155 @@ describe("Following a session of the live feed", () => {
     await vi.waitFor(() => expect(closed()).toBe(true));
   };
 
-  it("hands the race what the feed tells, then each change, and reads again the change sets missed", async () => {
+  it("hands the race what the feed tells, then each change set the hub sends", async () => {
     const { received, changeSet, closed } = hub();
-    const asked = server([pointPassed!]);
-    await watch(RACE);
-    const app = await connect(RACE);
-    expect(await app.next()).toEqual({ type: "race", race: { points: [], athletes: [] } });
+    server();
+    const app = await follower();
 
     await feed().follow(SERVER, [RACE], Date.now());
-    expect(await app.next()).toEqual({
-      type: "race",
-      race: { points, athletes: [onRange, ...others] },
-      updatedAt: expect.any(Number),
-    });
+    expect(await app.next()).toEqual(raceMessage([onRange, ...others]));
     expect(received).toEqual([signalR.handshake, signalR.join(session)]);
 
     await changeSet(rangeLeft!);
-    expect(await app.next()).toEqual({ type: "athletes", athletes: [offRange], updatedAt: expect.any(Number) });
-
-    // A keep-alive tells of a change set the hub didn't send.
-    await changeSet({ S: session, N: pointPassed!.N, C: 3, G: init.G });
-    expect(await app.next()).toEqual({ type: "athletes", athletes: [pastShooting], updatedAt: expect.any(Number) });
-    expect(asked).toEqual([{ LastChangeSetId: rangeLeft!.N, Guid: init.G }]);
+    expect(await app.next()).toEqual(athletesMessage([offRange]));
     await letGo(closed);
   });
 
-  it("lets the session go once no cron run followed it for a while", async () => {
+  it("applies the change sets the hub sends while it reads the session, once read", async () => {
+    const { sentJoined, closed } = hub({ joined: [rangeLeft!] });
+    server({ ready: sentJoined });
+    const app = await follower();
+
+    await feed().follow(SERVER, [RACE], Date.now());
+    expect(await app.next()).toEqual(raceMessage([offRange, ...others]));
+    await letGo(closed);
+  });
+
+  it.each([
+    ["a keep-alive tells of one the hub didn't send", { S: session, N: pointPassed!.N, C: 3, G: init.G }],
+    ["one comes after a gap", pointPassed!],
+  ])("reads again the change sets missed when %s", async (_, sent) => {
+    const { changeSet, closed } = hub();
+    const asked = server({ missed: [rangeLeft!, pointPassed!] });
+    const app = await follower();
+    await feed().follow(SERVER, [RACE], Date.now());
+    await app.next();
+
+    await changeSet(sent);
+    expect(await app.next()).toEqual(athletesMessage([pastShooting]));
+    expect(asked).toEqual([{ LastChangeSetId: init.N, Guid: init.G }]);
+    await letGo(closed);
+  });
+
+  it.each<{
+    when: string;
+    hub?: Parameters<typeof hub>[0];
+    missed?: ChangeSet[];
+    /** What the hub does once the race was handed what the feed tells. */
+    end?: (hub: Hub) => Promise<void>;
+  }>([
+    { when: "the hub refuses to join the session's group", hub: { joinError: "Unknown session" } },
+    { when: "the hub closes the connection", end: (hub) => hub.send({ type: 7, error: "Server is shutting down" }) },
+    {
+      when: "the server starts the session again",
+      end: (hub) => hub.changeSet({ ...rangeLeft!, G: "another instance" }),
+    },
+    {
+      when: "the server started the session again while it was read",
+      hub: { joined: [{ ...rangeLeft!, G: "another instance" }] },
+    },
+    { when: "the hub sends the session's state again", end: (hub) => hub.changeSet({ ...init, N: pointPassed!.N }) },
+    { when: "the server can't fill a gap", end: (hub) => hub.changeSet(pointPassed!), missed: [] },
+    {
+      when: "a change set can't be applied",
+      end: (hub) => hub.changeSet({ ...rangeLeft!, O: [{ O: 4, I: keyOf("IBURaceId", RACE), T: 17, V: "{not JSON" }] }),
+    },
+  ])(
+    "lets the session go when $when, for the next cron run to read it again",
+    async ({ hub: options, missed, end }) => {
+      const hubEnd = hub(options);
+      server({ missed, ready: options?.joined && hubEnd.sentJoined });
+      const app = end && (await follower());
+      await feed().follow(SERVER, [RACE], Date.now());
+      if (end) {
+        await app!.next();
+        await end(hubEnd);
+      }
+      await vi.waitFor(() => expect(hubEnd.closed()).toBe(true), { timeout: 3000 });
+    },
+  );
+
+  it("keeps a connection that lives when a cron run finds the session on the other server", async () => {
+    const { changeSet, closed } = hub();
+    server();
+    const app = await follower();
+    await feed().follow(SERVER, [RACE], Date.now());
+    await app.next();
+
+    await feed().follow(LIVE_FEED_SERVERS[1]!, [RACE], Date.now());
+    await changeSet(rangeLeft!);
+    expect(await app.next()).toEqual(athletesMessage([offRange]));
+    await letGo(closed);
+  });
+
+  it("hands the race whole again at the next cron run once its results replaced it", async () => {
     const { closed } = hub();
     server();
+    const app = await follower();
     await feed().follow(SERVER, [RACE], Date.now());
+    await app.next();
+
+    // No cron run followed the race for 3 minutes, and its results replaced it.
+    await runInDurableObject(liveRace(RACE), (_, state) => state.storage.kv.put("fedAt", Date.now() - FEED_FRESH_MS));
+    const results: LiveUpdate = { points: [{ id: "finish", kind: "finish" }], athletes: [] };
+    await liveRace(RACE).update(results);
+    expect(await app.next()).toMatchObject({ type: "race", race: { points: results.points } });
+
+    await feed().follow(SERVER, [RACE], Date.now());
+    expect(await app.next()).toEqual(raceMessage([onRange, ...others]));
     await letGo(closed);
   });
 
   it("keeps the race's results from replacing it while it follows the race", async () => {
     const { closed } = hub();
     server();
-    await watch(RACE);
+    const app = await follower();
     await feed().follow(SERVER, [RACE], Date.now());
-    const app = await connect(RACE);
-    while (((await app.next()) as { race?: LiveUpdate }).race?.points?.length !== points.length);
+    await app.next();
+
     await liveRace(RACE).update({ points: [{ id: "finish", kind: "finish" }], athletes: [] });
-    expect(await (await connect(RACE)).next()).toMatchObject({ type: "race", race: { points } });
+    expect(await (await connect(RACE)).next()).toEqual(raceMessage([onRange, ...others]));
+    await letGo(closed);
+  });
+
+  it("leaves a relay to its results, and logs its form once", async () => {
+    const log = vi.spyOn(console, "log");
+    const relay = { ...init, O: [...init.O!, { O: 2, I: keyOf("IBURaceId", RACE), T: 8, X: "NrLegs", V: 4 }] };
+    const { closed } = hub();
+    server({ state: relay });
+    const app = await follower();
+
+    await feed().follow(SERVER, [RACE], Date.now());
+    // From the alarm, a second after the session is read.
+    await vi.waitFor(
+      () => expect(log).toHaveBeenCalledWith("Relay in the live feed, not followed yet", RACE, expect.any(String)),
+      { timeout: 3000 },
+    );
+    // A cron run follows the race again, and has the object hand it what it is.
+    await feed().follow(SERVER, [RACE], Date.now());
+    const logged = log.mock.calls.filter(([message]) => message === "Relay in the live feed, not followed yet");
+    expect(logged).toHaveLength(1);
+    expect(JSON.parse(logged[0]![2] as string)).toMatchObject({
+      data: {
+        type: "RealTimeObservableDictionary",
+        entries: { R1SN: { type: "UnitPassing", props: { IntermediateNr: 1 } } },
+      },
+      starter: { type: "Starter", props: { Bib: "1", RaceData: { type: "RealTimeObservableDictionary" } } },
+    });
+
+    const results: LiveUpdate = { points: [{ id: "finish", kind: "finish" }], athletes: [] };
+    await liveRace(RACE).update(results);
+    expect(await app.next()).toEqual({ type: "race", race: results, updatedAt: expect.any(Number) });
     await letGo(closed);
   });
 });

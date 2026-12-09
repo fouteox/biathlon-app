@@ -1,3 +1,4 @@
+import { fromBase64 } from "./base64";
 import {
   parseRaceTime,
   type LiveAthlete,
@@ -81,15 +82,19 @@ const VALUE = { object: 1, collection: 2, dictionary: 3, string: 12, decimal: 14
 /** The prefix of a short key, and its escape in a string that starts with it. */
 const SHORT_KEY = "$:";
 
+/** The change sets of a text the feed sends, the hub as its requests. */
+export async function readChangeSets(text: string): Promise<ChangeSet[]> {
+  return splitChangeSets(await decodeFeedText(text));
+}
+
 /**
- * The text of a change set as the feed sends it: plain after "P" or as is from "{", or
- * compressed (raw deflate, then base64) after "D".
+ * A text as the feed sends it: plain after "P" or as is from "{", or compressed (raw deflate,
+ * then base64) after "D".
  */
-export async function decodeFeedText(text: string): Promise<string> {
+async function decodeFeedText(text: string): Promise<string> {
   if (text.startsWith("P")) return text.slice(1);
   if (!text.startsWith("D")) return text;
-  const bytes = Uint8Array.from(atob(text.slice(1)), (char) => char.charCodeAt(0));
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  const stream = new Blob([fromBase64(text.slice(1))]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
   return new Response(stream).text();
 }
 
@@ -97,7 +102,7 @@ export async function decodeFeedText(text: string): Promise<string> {
  * The change sets of a text: one ("{…}"), or several, after their count and lengths
  * ("2|180|180|{…}{…}"), in UTF-16 code units like JavaScript's strings.
  */
-export function splitChangeSets(text: string): ChangeSet[] {
+function splitChangeSets(text: string): ChangeSet[] {
   if (text.startsWith("{")) return [JSON.parse(text) as ChangeSet];
   const fields = text.split("|");
   const count = Number(fields[0]);
@@ -127,9 +132,13 @@ export const signalR = {
       .map((frame) => JSON.parse(frame) as SignalRMessage),
 };
 
-/** A hub message: 1 invocation (`newChangeSet`), 3 completion, 6 ping, 7 close; `{}` ends the handshake. */
+/**
+ * A hub message: 1 invocation (`newChangeSet`), 3 completion of the client's invocation, 6 ping,
+ * 7 close; `{}` ends the handshake.
+ */
 export interface SignalRMessage {
   type?: number;
+  invocationId?: string;
   target?: string;
   arguments?: unknown[];
   error?: string;
@@ -236,9 +245,7 @@ export class SessionGraph {
       if (base === VALUE.decimal) return Number.parseFloat(raw.replaceAll(",", "."));
       if (!raw.startsWith(SHORT_KEY)) return raw;
       // A string that starts like a short key has it doubled.
-      return raw.startsWith(SHORT_KEY + SHORT_KEY)
-        ? raw.replaceAll(SHORT_KEY + SHORT_KEY, SHORT_KEY)
-        : this.resolve(raw)!;
+      return raw.startsWith(SHORT_KEY + SHORT_KEY) ? raw.slice(SHORT_KEY.length) : this.resolve(raw)!;
     }
     return typeof raw === "number" || typeof raw === "boolean" ? raw : null;
   }
@@ -353,18 +360,24 @@ export class FeedNode {
   }
 }
 
-/** A .NET type without its namespace nor its assembly: "Siwidata.Sessions.Model.Starter, …" is "Starter". */
+/**
+ * A .NET type without its namespace, its assembly nor its type arguments:
+ * "Siwidata.Sessions.Model.Starter, …" is "Starter", and
+ * "Siwidata.ObjectServer.RealTimeObservableDictionary`2[[System.String, …],[…]], …" is
+ * "RealTimeObservableDictionary".
+ */
 function shortType(type: string): string {
-  return type.split(",")[0]!.split(".").at(-1)!;
+  return type.split(/[[,]/)[0]!.split(".").at(-1)!.replace(/`\d+$/, "");
 }
 
 /** The feed's times of day and race times are in microseconds. */
 const MICROSECONDS_PER_MS = 1000;
 
 /**
- * The race `raceId` (its IBU id) as the session tells it: its timing points the IBU ranks, and
+ * The race `raceId`, its IBU id, as the session tells it: its timing points the IBU ranks, and
  * each starter's passings there and shootings, shot by shot. `undefined` when the session has no
- * such race, and for a relay, whose legs the feed's form for is still to be seen.
+ * such race or has neither its points nor its starters yet, for its results to tell it meanwhile,
+ * and for a relay, whose legs the feed's form for is still to be seen.
  */
 export function raceUpdate(graph: SessionGraph, raceId: string): LiveUpdate | undefined {
   const unit = raceUnit(graph, raceId);
@@ -374,6 +387,7 @@ export function raceUpdate(graph: SessionGraph, raceId: string): LiveUpdate | un
   const shootings = data.filter(([, node]) => isShootingData(node)).map(([code]) => code);
   const intervalStart = unit.node("UnitTiming")?.node("StartMode")?.string("Code") === "I";
   const starters = (unit.node("Starters")?.entries() ?? []).map(([, starter]) => starter);
+  if (points.length === 0 || starters.length === 0) return undefined;
   starters.sort((one, other) => (one.number("StartOrder") ?? 0) - (other.number("StartOrder") ?? 0));
   return {
     points,
@@ -402,22 +416,21 @@ const isShootingData = (node: FeedNode) => node.number("ShootingNr") !== undefin
 
 /**
  * The points the IBU ranks (`IntermediateNr`), in race order: the last is the finish, one after a
- * shooting is its way out (once past the penalty loop, which the IBU's "Shooting 1" ranks), the
+ * shooting is its way out past the penalty loop, which the IBU's "Shooting 1" ranks, and the
  * others are splits on the course. The range's entrance and exit, which it doesn't rank, are left out.
  */
 function pointsOf(data: [string, FeedNode][]): LivePoint[] {
-  const ranked = data.filter(
-    ([, node]) => node.number("IntermediateNr") !== undefined && node.boolean("IsNullPassing") !== true,
-  );
-  return ranked.map(([code, node], index): LivePoint => {
-    if (index === ranked.length - 1) return { id: code, kind: "finish" };
-    if (node.boolean("IsAfterShooting")) {
-      const before = data.slice(
-        0,
-        data.findIndex(([other]) => other === code),
-      );
-      return { id: code, kind: "shooting", shooting: before.filter(([, other]) => isShootingData(other)).length };
+  const ranked: { code: string; node: FeedNode; shootingsBefore: number }[] = [];
+  let shootingsBefore = 0;
+  for (const [code, node] of data) {
+    if (isShootingData(node)) shootingsBefore += 1;
+    if (node.number("IntermediateNr") !== undefined && node.boolean("IsNullPassing") !== true) {
+      ranked.push({ code, node, shootingsBefore });
     }
+  }
+  return ranked.map(({ code, node, shootingsBefore }, index): LivePoint => {
+    if (index === ranked.length - 1) return { id: code, kind: "finish" };
+    if (node.boolean("IsAfterShooting")) return { id: code, kind: "shooting", shooting: shootingsBefore };
     const meters = node.number("MetersFromStart");
     return { id: code, kind: "split", ...(meters === undefined ? {} : { km: meters / 1000 }) };
   });
@@ -489,9 +502,9 @@ function shootingsOf(raceData: FeedNode, codes: string[], active: string | undef
 }
 
 /**
- * A shooting: its lane, its shots, none yet on arriving, and the targets from left to right, which `Target` gives as the
- * number of the shot that hit each one, "0" for one standing ("12305"); its penalties, final once
- * done, the misses so far until then.
+ * A shooting: its lane, its shots, none yet on arriving, and the targets from left to right,
+ * which `Target` gives as the number of the shot that hit each one, "0" for one standing
+ * ("12305"); its penalties, final once done, the misses so far until then.
  */
 function shootingOf(data: FeedNode, shots: boolean[], done: boolean): LiveShooting {
   const lane = data.number("LaneNr");
