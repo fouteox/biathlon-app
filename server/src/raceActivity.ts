@@ -284,13 +284,14 @@ function lazyResults(
 
 /**
  * Hands the results an update read to the race's live object (src/liveRace.ts), which tells the
- * app's WebSockets what changed, once the update is over: the live object hands what changed for
- * the Live Activity back to this object (`showLive`). A failure only costs the app this change.
+ * app's WebSockets what changed, once the update is over, unless the IBU's live feed follows the
+ * race: the live object hands what changed for the Live Activity back to this object
+ * (`showLive`). A failure only costs the app this change.
  */
 async function shareLive(env: Env, raceId: string, results: IBUResults | undefined): Promise<void> {
   if (!results) return;
   try {
-    await env.LIVE_RACE.getByName(raceId).update(liveUpdateFromResults(results));
+    await env.LIVE_RACE.getByName(raceId).update(liveUpdateFromResults(results), "results");
   } catch (error) {
     console.error("Live race update failed", raceId, String(error));
   }

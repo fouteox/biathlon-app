@@ -24,6 +24,7 @@ import { TV_COVERAGE } from "./tvCoverage";
 import { claimCronRun, pruneRaces, runCron } from "./watcher";
 
 export { IBUArchiver } from "./archiver";
+export { LiveFeed } from "./liveFeed";
 export { LiveRace } from "./liveRace";
 export { PushSender } from "./pushSender";
 export { RaceActivity } from "./raceActivity";

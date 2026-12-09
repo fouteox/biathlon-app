@@ -63,11 +63,11 @@ La branche `main` est protégée par le ruleset `.github/rulesets/main.json` (à
 - `App` : l'app SwiftUI (iOS 27, Swift 6, isolation `MainActor` par défaut, Observation, SwiftData pour les favoris).
 - `Widgets` : l'extension WidgetKit : le widget « Prochaine course » (écran d'accueil et écran verrouillé) et la Live Activity d'une course sur l'écran verrouillé et dans la Dynamic Island.
 - `Shared` : le code et le String Catalog communs à l'app et à l'extension.
-- `server` : Cloudflare Worker qui envoie les alertes d'annulation et de départ décalé, met à jour les Live Activities des courses par des canaux de diffusion APNs, et garde toutes les données de l'IBU dans une archive que l'app lit à la place de l'IBU : seul le serveur interroge l'IBU, à son rythme (voir `server/README.md`).
+- `server` : Cloudflare Worker qui envoie les alertes d'annulation et de départ décalé, suit chaque course en cours dans le flux direct de l'IBU et l'envoie à l'app par WebSocket, met à jour les Live Activities des courses par des canaux de diffusion APNs, et garde toutes les données de l'IBU dans une archive que l'app lit à la place de l'IBU : seul le serveur interroge l'IBU, à son rythme (voir `server/README.md`).
 
 ## Données
 
-Données issues de l'IBU Datacenter (biathlonresults.com). L'API n'est pas documentée officiellement ; voir `docs/etape1-faisabilite.md`.
+Données issues de l'IBU Datacenter (biathlonresults.com). L'API n'est pas documentée officiellement ; voir `docs/etape1-faisabilite.md`. Le flux direct de live.biathlonresults.com ne l'est pas non plus : le serveur le lit comme les scripts de ce site (`server/src/ibuFeed.ts`).
 
 Recherche d'athlète : l'app télécharge l'index des athlètes que l'archive du serveur garde (`GET /v1/athletes`), le conserve sur l'iPhone pour le lancement suivant et le cherche sur place à chaque lettre tapée (`AthleteIndex`, dans BiathlonKit), avec les réglages par défaut de [Typesense](https://typesense.org/docs/29.0/api/search.html) : dernier mot en préfixe, jusqu'à deux fautes de frappe quand rien ne correspond sans, accents ignorés, mots dans n'importe quel ordre. La recherche ne passe jamais par l'IBU.
 

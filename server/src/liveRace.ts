@@ -296,24 +296,38 @@ function lastRangeExit(race: LiveRaceState): RangeExit | undefined {
 }
 
 /**
- * The storage keys: the points, the athletes' bibs in the order they came, each athlete, the last
- * change, and what the Live Activity shows of the race.
+ * The storage keys: the race and its last change, written whole for one row written by change
+ * (https://developers.cloudflare.com/durable-objects/platform/pricing/), and what the Live Activity
+ * shows of it.
  */
-const POINTS_KEY = "points";
-const BIBS_KEY = "bibs";
-const ATHLETE_PREFIX = "athlete:";
-const UPDATED_AT_KEY = "updatedAt";
+const RACE_KEY = "race";
 const ACTIVITY_KEY = "activity";
+/** When the live feed last handed the race anything, which it does at least every cron run. */
+const FED_AT_KEY = "fedAt";
+/** `fedAt` is written at most this often, a row written each time. */
+const FED_AT_STEP_MS = 30_000;
+
+/**
+ * What tells the race: the IBU's live feed (src/liveFeed.ts), or its results, which the Live
+ * Activity reads every 20 seconds (src/raceActivity.ts).
+ */
+export type LiveSource = "feed" | "results";
+
+/**
+ * The results tell less than the feed: they don't replace a race the feed handed anything this
+ * recently, which it does each cron run while it follows the race. Once it stops, they do again.
+ */
+export const FEED_FRESH_MS = 3 * 60_000;
 
 /**
  * One race followed live, named after it (`getByName(raceId)`): it keeps the race as its sources
  * tell it (`update`), and sends each change to the app's WebSockets, which it accepts with the
  * Hibernation API: between two changes the object leaves memory, and the connections bill no
  * duration (https://developers.cloudflare.com/durable-objects/best-practices/websockets/).
- * The race outlives the object in its storage, for a new connection to start from. Its source is
- * the race's results, which the Live Activity hands on (src/raceActivity.ts); the IBU's live feed,
- * once connected, gives `update` its points and athletes the same way. Each change of what the
- * race's Live Activity shows of it (`activityOf`) goes to the activity at once.
+ * The race outlives the object in its storage, for a new connection to start from. Its sources are
+ * the IBU's live feed while it follows the race (src/liveFeed.ts), and otherwise the race's
+ * results, which the Live Activity hands on (src/raceActivity.ts). Each change of what the race's
+ * Live Activity shows of it (`activityOf`) goes to the activity at once.
  */
 export class LiveRace extends DurableObject<Env> {
   /** Accepts the app's WebSocket, which the Worker checked is one, and sends it the race. */
@@ -324,9 +338,17 @@ export class LiveRace extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  /** Records what a source tells of the race, and sends what changed to the app and its Live Activity. */
-  async update(update: LiveUpdate): Promise<void> {
-    const message = applyUpdate(this.ctx.storage, update, Date.now());
+  /**
+   * Records what a source tells of the race, and sends what changed to the app and its Live
+   * Activity: the results only once the feed no longer follows the race (`FEED_FRESH_MS`).
+   */
+  async update(update: LiveUpdate, source: LiveSource = "results"): Promise<void> {
+    const now = Date.now();
+    const fedAt = this.ctx.storage.kv.get<number>(FED_AT_KEY) ?? -Infinity;
+    if (source === "feed") {
+      if (now - fedAt >= FED_AT_STEP_MS) this.ctx.storage.kv.put(FED_AT_KEY, now);
+    } else if (now - fedAt < FEED_FRESH_MS) return;
+    const message = applyUpdate(this.ctx.storage, update, now);
     if (!message) return;
     const text = JSON.stringify(message);
     for (const socket of this.ctx.getWebSockets()) socket.send(text);
@@ -374,38 +396,45 @@ export class LiveRace extends DurableObject<Env> {
   }
 }
 
-/** The whole race, as stored. */
-function raceMessage(storage: DurableObjectStorage): LiveMessage {
-  const updatedAt = storage.kv.get<number>(UPDATED_AT_KEY);
-  return { type: "race", race: storedRace(storage), ...(updatedAt === undefined ? {} : { updatedAt }) };
+/** The race as stored, with its last change. */
+interface StoredRace extends LiveRaceState {
+  updatedAt?: number;
 }
 
-function storedRace(storage: DurableObjectStorage): LiveRaceState {
-  const bibs = storage.kv.get<string[]>(BIBS_KEY) ?? [];
-  return {
-    points: storage.kv.get<LivePoint[]>(POINTS_KEY) ?? [],
-    athletes: bibs.flatMap((bib) => storage.kv.get<LiveAthlete>(ATHLETE_PREFIX + bib) ?? []),
-  };
+function storedRace(storage: DurableObjectStorage): StoredRace {
+  return storage.kv.get<StoredRace>(RACE_KEY) ?? { points: [], athletes: [] };
+}
+
+/** The whole race, as stored. */
+function raceMessage(storage: DurableObjectStorage): LiveMessage {
+  const { updatedAt, ...race } = storedRace(storage);
+  return { type: "race", race, ...(updatedAt === undefined ? {} : { updatedAt }) };
 }
 
 /**
  * Stores what changed in `update` at `now`, and returns the message that tells the app: the
  * whole race when its points changed, otherwise the athletes that did; none when nothing did.
+ * The athletes keep the order they came in.
  */
 export function applyUpdate(storage: DurableObjectStorage, update: LiveUpdate, now: number): LiveMessage | undefined {
-  const pointsChanged = update.points !== undefined && !same(update.points, storage.kv.get(POINTS_KEY));
-  const changed = update.athletes.filter((athlete) => !same(athlete, storage.kv.get(ATHLETE_PREFIX + athlete.bib)));
+  const stored = storedRace(storage);
+  const pointsChanged = update.points !== undefined && !same(update.points, stored.points);
+  const athletes = [...stored.athletes];
+  const index = new Map(athletes.map((athlete, position) => [athlete.bib, position]));
+  const changed: LiveAthlete[] = [];
+  for (const athlete of update.athletes) {
+    const position = index.get(athlete.bib);
+    if (position !== undefined && same(athlete, athletes[position])) continue;
+    changed.push(athlete);
+    if (position === undefined) index.set(athlete.bib, athletes.push(athlete) - 1);
+    else athletes[position] = athlete;
+  }
   if (!pointsChanged && changed.length === 0) return undefined;
 
-  if (pointsChanged) storage.kv.put(POINTS_KEY, update.points);
-  const bibs = storage.kv.get<string[]>(BIBS_KEY) ?? [];
-  const added = changed.map((athlete) => athlete.bib).filter((bib) => !bibs.includes(bib));
-  if (added.length > 0) storage.kv.put(BIBS_KEY, [...bibs, ...added]);
-  for (const athlete of changed) storage.kv.put(ATHLETE_PREFIX + athlete.bib, athlete);
-  storage.kv.put(UPDATED_AT_KEY, now);
-
+  const race: LiveRaceState = { points: update.points && pointsChanged ? update.points : stored.points, athletes };
+  storage.kv.put(RACE_KEY, { ...race, updatedAt: now });
   return pointsChanged
-    ? { type: "race", race: storedRace(storage), updatedAt: now }
+    ? { type: "race", race, updatedAt: now }
     : { type: "athletes", athletes: changed, updatedAt: now };
 }
 

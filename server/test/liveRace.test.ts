@@ -1,21 +1,21 @@
-import { createExecutionContext } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import fixture from "../../Packages/BiathlonKit/Tests/BiathlonKitTests/Fixtures/live-race.json";
-import worker from "../src/index";
 import type { IBUResults, LiveContent } from "../src/live";
 import {
   activityOf,
+  FEED_FRESH_MS,
   formatRaceGap,
   formatRaceTime,
   liveUpdateFromResults,
   parseRaceTime,
   type LiveAthlete,
-  type LiveMessage,
   type LiveRaceState,
 } from "../src/liveRace";
 import { RaceActivity } from "../src/raceActivity";
 import { snapshot } from "../src/ibu";
+import { connect, liveRace, RACE_ID, request, watch } from "./liveSocket";
 import { answer } from "./network";
 
 // Shared with the app's BiathlonKit tests, which decode `race` and follow the races these updates make.
@@ -23,7 +23,6 @@ const cases: { name: string; results: IBUResults; update: unknown }[] = fixture.
 const race = fixture.race as LiveRaceState;
 // Shared with the app's BiathlonKit tests, which decode each `activity` as part of a Live Activity's state.
 const activities = fixture.activities as { name: string; race: LiveRaceState; activity: LiveContent }[];
-const RACE_ID = "BT2627SWRLCP03SWSP";
 
 describe("A race from its results, shared with the app", () => {
   for (const { name, results, update } of cases) {
@@ -100,57 +99,6 @@ describe("What the Live Activity shows of a race as it is run, shared with the a
     });
   });
 });
-
-/** Stores the race in the watcher's table, which only lets the app follow the races it watches. */
-async function watch(raceId = RACE_ID): Promise<void> {
-  await env.DB.prepare(
-    "INSERT INTO races (id, category, name, start_time, status, updated_at) VALUES (?1, 'SW', 'Women''s 7.5km Sprint', '2026-12-10T13:15:00Z', 'live', 0)",
-  )
-    .bind(raceId)
-    .run();
-}
-
-const request = (raceId = RACE_ID, headers: HeadersInit = { upgrade: "websocket" }) =>
-  worker.fetch(new Request(`https://server.test/v1/races/${raceId}/live`, { headers }), env, createExecutionContext());
-
-/** The sockets a test opened, closed after it once the object answered their Close frame. */
-const sockets: WebSocket[] = [];
-afterEach(async () => {
-  const open = sockets.splice(0).filter((socket) => socket.readyState === WebSocket.OPEN);
-  await Promise.all(
-    open.map((socket) => {
-      const closed = new Promise((resolve) => socket.addEventListener("close", resolve));
-      socket.close(1000, "Test over");
-      return closed;
-    }),
-  );
-});
-
-/** The app's end of a WebSocket to the race, and the messages it receives. */
-async function connect(
-  raceId = RACE_ID,
-): Promise<{ socket: WebSocket; messages: LiveMessage[]; next: () => Promise<LiveMessage> }> {
-  const response = await request(raceId);
-  expect(response.status).toBe(101);
-  const socket = response.webSocket!;
-  sockets.push(socket);
-  const messages: LiveMessage[] = [];
-  const waiting: ((message: LiveMessage) => void)[] = [];
-  socket.addEventListener("message", (event) => {
-    const message = JSON.parse(event.data as string) as LiveMessage;
-    const resolve = waiting.shift();
-    if (resolve) resolve(message);
-    else messages.push(message);
-  });
-  socket.accept();
-  const next = () => {
-    const message = messages.shift();
-    return message ? Promise.resolve(message) : new Promise<LiveMessage>((resolve) => waiting.push(resolve));
-  };
-  return { socket, messages, next };
-}
-
-const liveRace = (raceId = RACE_ID) => env.LIVE_RACE.getByName(raceId);
 
 const withAthlete = (bib: string, change: (athlete: LiveAthlete) => LiveAthlete): LiveAthlete[] =>
   race.athletes.map((athlete) => (athlete.bib === bib ? change(athlete) : athlete));
@@ -261,6 +209,24 @@ describe("The race's Live Activity", () => {
     await liveRace().update(liveUpdateFromResults(cases[0]!.results));
     expect(shown).not.toHaveBeenCalled();
     expect(await liveRace().activity()).toBeUndefined();
+  });
+});
+
+describe("The race's sources", () => {
+  it("keep the results from replacing what the feed tells, until the feed stops", async () => {
+    await watch();
+    await liveRace().update(race, "feed");
+    const { next } = await connect();
+    expect(await next()).toMatchObject({ type: "race", race });
+
+    const results = liveUpdateFromResults(cases[0]!.results);
+    await liveRace().update(results);
+    expect(await (await connect()).next()).toMatchObject({ type: "race", race });
+
+    // The feed handed the race nothing for as long as three cron runs: it no longer follows it.
+    await runInDurableObject(liveRace(), (_, state) => state.storage.kv.put("fedAt", Date.now() - FEED_FRESH_MS));
+    await liveRace().update(results);
+    expect(await next()).toMatchObject({ type: "race", race: { points: results.points } });
   });
 });
 

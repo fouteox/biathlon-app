@@ -13,6 +13,7 @@ import {
   type RaceSnapshot,
 } from "./ibu";
 import { syncLiveActivities } from "./live";
+import { followLiveFeeds } from "./liveFeed";
 import type { AlertInput } from "./payload";
 import { ProviderTokens } from "./providerTokens";
 import { MAX_SEND_ATTEMPTS, PushLots } from "./pushLots";
@@ -43,8 +44,9 @@ export async function claimCronRun(db: D1Database, scheduledTime: number): Promi
 
 /**
  * One cron run: detect race changes and queue alerts, send a batch of alerts, then hand
- * each race to its Live Activity's Durable Object, which has its own subrequests. Alerts
- * go out in lots (`PushLots`), outside the run's budget.
+ * each race to its Live Activity's Durable Object, which has its own subrequests, and have
+ * the IBU's live feed follow the races about to start or under way. Alerts go out in lots
+ * (`PushLots`), outside the run's budget.
  */
 export async function runCron(env: Env, now: number): Promise<void> {
   const budget = new SubrequestBudget();
@@ -58,7 +60,11 @@ export async function runCron(env: Env, now: number): Promise<void> {
     try {
       await drainOutbox(env, now, new PushLots(env, tokens));
     } finally {
-      if (races) await syncLiveActivities(env, races, now, tokens);
+      try {
+        if (races) await syncLiveActivities(env, races, now, tokens);
+      } finally {
+        if (races) await followLiveFeeds(env, races, now, budget);
+      }
     }
   }
 }
