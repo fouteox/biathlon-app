@@ -105,39 +105,64 @@ export function analysisTypeIds(shootings: number): string[] {
 
 /**
  * A circuit the app follows, as biathlonresults.com groups the events in its script (`Levels`):
- * its calendar is `Events?Level=` its `level`, and its standings' ids go on after the season with
- * its `cup` (`BT2627SWRLCP__SMTS`).
+ * its calendar is `Events?Level=` its `level`, and so are its standings in a season's list
+ * (`Cups?SeasonId=`).
  */
 export interface Circuit {
   level: string;
-  cup: string;
   /**
-   * The season of its first standings, the app showing all of them from then on. Without one,
-   * the standings of a season with events are those its `Cups?SeasonId=` lists, as
+   * Its standings' ids, the same each season since the first, the app showing all of them. Without
+   * them, the standings of a season with events are those of its level the season lists, as
    * biathlonresults.com lists them.
    */
-  firstStandingsSeason?: string;
+  standings?: StandingsIds;
 }
 
+/** Standings' ids from `firstSeason` on: the season, then `cup` (`BT2627SWRLCP__SMTS`). */
+export interface StandingsIds {
+  cup: string;
+  firstSeason: string;
+}
+
+/** The World Cup's standings since the first World Cup. */
+export const WORLD_CUP_STANDINGS: StandingsIds = { cup: "SWRLCP", firstSeason: FIRST_STANDINGS_SEASON };
+
 /** The World Cup, with the World Championships and the Olympics: "WORLD CUP/WCH". */
-export const WORLD_CUP: Circuit = { level: "1", cup: "SWRLCP", firstStandingsSeason: FIRST_STANDINGS_SEASON };
+export const WORLD_CUP: Circuit = { level: "1", standings: WORLD_CUP_STANDINGS };
 
 /**
- * The IBU Cup, with the Open European Championships: "IBU CUP/ECH". The IBU publishes no list of
- * its standings across seasons: each season's are those the season lists.
+ * The IBU Cup, with the Open European Championships: "IBU CUP/ECH". Its standings' ids are listed:
+ * its races had the European Cup's code until 2011-12 (`BT1112SCEUCP…`), the IBU Cup's since.
  */
-export const IBU_CUP: Circuit = { level: "2", cup: "SIBUCP" };
+export const IBU_CUP: Circuit = { level: "2" };
 
 /** The circuits the archiver reads, in order. */
 export const CIRCUITS = [WORLD_CUP, IBU_CUP];
 
+/** The standings the app can show: men's and women's, overall, by discipline and by nation. */
+const STANDINGS_CATEGORIES = ["SM", "SW"];
+const STANDINGS_DISCIPLINES = ["TS", "SP", "PU", "IN", "MS", "NC"];
+
+/** The standings of a season the app can show among `ids` (`Cup.worldCupID`). */
+export function standingsCupIds(ids: StandingsIds, season: string): string[] {
+  return STANDINGS_CATEGORIES.flatMap((category) =>
+    STANDINGS_DISCIPLINES.map((discipline) => `BT${season}${ids.cup}__${category}${discipline}`),
+  );
+}
+
 /**
- * The standings of a season of `circuit` the app can show (`Cup.worldCupID`): men's and women's,
- * overall, by discipline and by nation.
+ * The standings of `level` the app can show among `cups`, a season's list (`Cups?SeasonId=`), in
+ * its order (`Cup.listed`).
  */
-export function standingsCupIds(circuit: Circuit, season: string): string[] {
-  return ["SM", "SW"].flatMap((category) =>
-    ["TS", "SP", "PU", "IN", "MS", "NC"].map((discipline) => `BT${season}${circuit.cup}__${category}${discipline}`),
+export function listedStandingsCupIds(level: string, cups: unknown): string[] {
+  if (!Array.isArray(cups)) return [];
+  return (cups as IBUCup[]).flatMap((cup) =>
+    cup.CupId &&
+    String(cup.Level) === level &&
+    STANDINGS_CATEGORIES.includes(cup.CatId ?? "") &&
+    STANDINGS_DISCIPLINES.includes(cup.DisciplineId ?? "")
+      ? [cup.CupId]
+      : [],
   );
 }
 
@@ -165,7 +190,7 @@ const REQUESTS: Record<string, number> = {
   race: 1 + analysisTypeIds(MAX_SHOOTINGS).length,
   athlete: 2,
   // The season's list of standings, then each.
-  standings: 1 + standingsCupIds(WORLD_CUP, FIRST_SEASON).length,
+  standings: 1 + STANDINGS_CATEGORIES.length * STANDINGS_DISCIPLINES.length,
 };
 
 /**
@@ -368,7 +393,7 @@ class Crawl {
   private async readSeason(circuit: Circuit, season: string, priority: number): Promise<Outcome> {
     const events = await this.read<IBUEvent[]>("Events", { Level: circuit.level, SeasonId: season });
     for (const event of events) this.reopen(`event:${event.EventId}`, priority, 0);
-    const first = circuit.firstStandingsSeason;
+    const first = circuit.standings?.firstSeason;
     if (first ? seasonStartYear(season) >= seasonStartYear(first) : events.length > 0) {
       const standings = `standings:${circuit.level}:${season}`;
       // The current season's standings, read again after each race (`readRace`), are read before its first.
@@ -461,14 +486,11 @@ class Crawl {
     return race === null || results.some((row) => row.RaceId === race) ? "done" : "late";
   }
 
-  /** A circuit's standings, those the season lists for a circuit without a first season of standings. */
+  /** A circuit's standings, those of its level the season lists for a circuit without standings' ids. */
   private async readStandings(circuit: Circuit, season: string): Promise<Outcome> {
-    let cupIds = standingsCupIds(circuit, season);
-    if (!circuit.firstStandingsSeason) {
-      const cups = await this.read<unknown>("Cups", { SeasonId: season });
-      const listed = new Set(Array.isArray(cups) ? cups.map((cup: IBUCup) => cup.CupId) : []);
-      cupIds = cupIds.filter((cupId) => listed.has(cupId));
-    }
+    const cupIds = circuit.standings
+      ? standingsCupIds(circuit.standings, season)
+      : listedStandingsCupIds(circuit.level, await this.read<unknown>("Cups", { SeasonId: season }));
     const failed = await this.readAll(cupIds.map((CupId) => ["CupResults", { CupId }]));
     return failed ? "failed" : "done";
   }
@@ -609,6 +631,9 @@ interface RaceAnswer {
 /** One of the standings a season lists, in `Cups?SeasonId=`. */
 interface IBUCup {
   CupId?: string | null;
+  Level?: number | null;
+  CatId?: string | null;
+  DisciplineId?: string | null;
 }
 
 /** The fields of `CISBios` the archiver reads. */

@@ -11,6 +11,19 @@
       "BT2627SWRLCP__SWIN", "BT2627SWRLCP__SWMS", "BT2627SWRLCP__SWNC"
     ]
   },
+  "listedStandings": {
+    "level": "2",
+    "cups": [
+      {"CupId": "BT2627SWRLCP__SMTS", "Level": 1, "CatId": "SM", "DisciplineId": "TS"},
+      {"CupId": "BT2627SIBUCP__SWTS", "Level": 2, "CatId": "SW", "DisciplineId": "TS"},
+      {"CupId": "BT2627SIBUCP__SWRL", "Level": 2, "CatId": "SW", "DisciplineId": "RL"},
+      {"CupId": "BT2627SIBUCP__SMSP", "Level": 2, "CatId": "SM", "DisciplineId": "SP"},
+      {"CupId": "BT2627SIBUCP__SMNC", "Level": 2, "CatId": "SM", "DisciplineId": "NC"},
+      {"CupId": "BT2627SIBUCP__MXRL", "Level": 2, "CatId": "MX", "DisciplineId": "RL"},
+      {"CupId": "PB2627SWRLCP__IWTS", "Level": 6, "CatId": "IW", "DisciplineId": "TS"}
+    ],
+    "cupIds": ["BT2627SIBUCP__SWTS", "BT2627SIBUCP__SMSP", "BT2627SIBUCP__SMNC"]
+  },
   "analyses": [
     {"shootings": 2, "typeIds": ["CRST", "CRS1", "CRS2", "CRS3", "RNGT", "RNG1", "RNG2", "STTM", "S1TM", "S2TM"]},
     {
