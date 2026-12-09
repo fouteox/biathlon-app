@@ -185,6 +185,8 @@ const CACHE_SECONDS: Record<string, number> = {
   Competitions: 60,
   CupResults: 300,
   Events: 3600,
+  // A season's standings, the IBU Cup's found there by the app.
+  Cups: 3600,
   CISBios: 3600,
   AllResults: 3600,
   // A race's rankings of course, range and shooting times, read with its results.

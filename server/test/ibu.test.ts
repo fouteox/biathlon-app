@@ -40,6 +40,7 @@ describe("GET /ibu/*", () => {
   it.each([
     ["a race's results", "Results", { RaceId: "BT2627SWRLCP01SMIN" }, 15],
     ["a race's analysis", "AnalyticResults", { RaceId: "BT2526SWRLCP01SMSP", TypeId: "CRST" }, 60],
+    ["a season's list of standings", "Cups", { SeasonId: "2526" }, 3600],
   ])(
     "serves %s from the archive, then from the cache for its lifetime, never asking the IBU API",
     async (_, path, query, ttl) => {

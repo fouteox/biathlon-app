@@ -17,6 +17,7 @@ import {
   FIRST_SEASON,
   FIRST_STANDINGS_SEASON,
   IBU_CUP,
+  listedStandingsCupIds,
   MAX_ATTEMPTS,
   migrate,
   RACE_REFRESH_MS,
@@ -25,6 +26,7 @@ import {
   standingsCupIds,
   WORLD_CUP,
   WORLD_CUP_LEVELS,
+  WORLD_CUP_STANDINGS,
 } from "../src/archiver";
 import { CALENDAR_REFRESH_MS, fetchIBU, IBU_BASE_URL, seasonId, seasonStartYear } from "../src/ibu";
 import worker from "../src/index";
@@ -173,12 +175,17 @@ function asBeforeCircuits(sql: SqlStorage): void {
   );
 }
 
-describe("the archiver", () => {
+// Most tests crawl every season of both circuits, in 2 to 3 seconds on a developer's machine and up
+// to twice as long on a busy CI runner: past the 5 seconds a test has by default.
+describe("the archiver", { timeout: 15_000 }, () => {
   it("reads what the app can show", () => {
     expect(WORLD_CUP_LEVELS).toEqual(scope.worldCupLevels);
     expect(FIRST_SEASON).toBe(scope.firstSeason);
     expect(FIRST_STANDINGS_SEASON).toBe(scope.firstStandingsSeason);
-    expect(standingsCupIds(WORLD_CUP, scope.standings.season)).toEqual(scope.standings.cupIds);
+    expect(standingsCupIds(WORLD_CUP_STANDINGS, scope.standings.season)).toEqual(scope.standings.cupIds);
+    const listed = scope.listedStandings;
+    expect(listedStandingsCupIds(listed.level, listed.cups)).toEqual(listed.cupIds);
+    expect(IBU_CUP.level).toBe(listed.level);
     for (const { shootings, typeIds } of scope.analyses) expect(analysisTypeIds(shootings)).toEqual(typeIds);
   });
 
@@ -188,13 +195,13 @@ describe("the archiver", () => {
     await archiver().crawl(NOW);
 
     expect(requested.length).toBeLessThanOrEqual(CRAWL_REQUESTS_PER_RUN);
-    expect(requested.slice(0, 2 + standingsCupIds(WORLD_CUP, CURRENT).length + 3)).toEqual([
+    expect(requested.slice(0, 2 + standingsCupIds(WORLD_CUP_STANDINGS, CURRENT).length + 3)).toEqual([
       `Events?Level=1&SeasonId=${CURRENT}`,
       `Events?Level=2&SeasonId=${CURRENT}`,
-      ...standingsCupIds(WORLD_CUP, CURRENT).map((cupId) => `CupResults?CupId=${cupId}`),
+      ...standingsCupIds(WORLD_CUP_STANDINGS, CURRENT).map((cupId) => `CupResults?CupId=${cupId}`),
       `Events?Level=1&SeasonId=${PREVIOUS}`,
       `Events?Level=2&SeasonId=${PREVIOUS}`,
-      `CupResults?CupId=${standingsCupIds(WORLD_CUP, PREVIOUS)[0]}`,
+      `CupResults?CupId=${standingsCupIds(WORLD_CUP_STANDINGS, PREVIOUS)[0]}`,
     ]);
   });
 
@@ -210,11 +217,12 @@ describe("the archiver", () => {
       expect(requested).not.toContain(`Events?Level=${level}&SeasonId=${first - 1}${first}`);
     }
     // No IBU Cup event, no IBU Cup standings.
-    expect(requested.filter((key) => key.startsWith("Cups") || key.includes(IBU_CUP.cup))).toEqual([]);
+    expect(requested.filter((key) => key.startsWith("Cups"))).toEqual([]);
+    expect(requested.filter((key) => key.startsWith("CupResults") && !key.includes("SWRLCP"))).toEqual([]);
     expect(requested).toContain(`CupResults?CupId=BT${FIRST_STANDINGS_SEASON}SWRLCP__SMTS`);
     expect(requested).not.toContain(`CupResults?CupId=BT${firstStandings - 1}${firstStandings}SWRLCP__SMTS`);
     // This season's standings, read again after each race, are read once before its first.
-    for (const cupId of standingsCupIds(WORLD_CUP, CURRENT))
+    for (const cupId of standingsCupIds(WORLD_CUP_STANDINGS, CURRENT))
       expect(count(requested, `CupResults?CupId=${cupId}`)).toBe(1);
   });
 
@@ -228,7 +236,8 @@ describe("the archiver", () => {
     for (const typeId of analysisTypeIds(4)) {
       expect(requested).toContain(`AnalyticResults?RaceId=${INDIVIDUAL}&TypeId=${typeId}`);
     }
-    for (const cupId of standingsCupIds(WORLD_CUP, PREVIOUS)) expect(requested).toContain(`CupResults?CupId=${cupId}`);
+    for (const cupId of standingsCupIds(WORLD_CUP_STANDINGS, PREVIOUS))
+      expect(requested).toContain(`CupResults?CupId=${cupId}`);
     // The relay's legs aren't ranked apart, a cancelled race has no results, a team has no biography.
     expect(requested.filter((key) => key.includes(RELAY) && key.startsWith("AnalyticResults"))).toEqual([]);
     expect(requested.filter((key) => key.includes(CANCELLED))).toEqual([]);
@@ -244,7 +253,7 @@ describe("the archiver", () => {
     expect(past.length).toBe(new Set(past).size);
   });
 
-  it("archives the IBU Cup's calendar and races, and the standings its season lists", async () => {
+  it("archives the IBU Cup's calendar and races, and the standings of its level its season lists", async () => {
     const start = NOW - 365 * DAY;
     const ibuCupEvent = `BT${PREVIOUS}SIBUCP01`;
     const sprint = `${ibuCupEvent}SWSP`;
@@ -253,12 +262,13 @@ describe("the archiver", () => {
       [`Competitions?EventId=${ibuCupEvent}`]: [race(sprint, 11, start)],
       [`Results?RaceId=${sprint}`]: results(11, 2, 0, [{ IBUId: "BTFRA3", IsTeam: false }]),
       ...athlete("BTFRA3", { Results: [{ RaceId: sprint, Season: "25/26", Level: "IBU C." }] }),
-      // As biathlonresults.com lists a season's standings: the relays', which the app doesn't show, too.
+      // As biathlonresults.com lists a season's standings, each circuit's by its level, relays too,
+      // whatever their id: the IBU Cup's races had the European Cup's code until 2011-12.
       [`Cups?SeasonId=${PREVIOUS}`]: [
-        { CupId: `BT${PREVIOUS}SWRLCP__SMTS` },
-        { CupId: `BT${PREVIOUS}SIBUCP__SMTS` },
-        { CupId: `BT${PREVIOUS}SIBUCP__SWSP` },
-        { CupId: `BT${PREVIOUS}SIBUCP__MXRL` },
+        { CupId: `BT${PREVIOUS}SWRLCP__SMTS`, Level: 1, CatId: "SM", DisciplineId: "TS" },
+        { CupId: `BT${PREVIOUS}SCEUCP__SMTS`, Level: 2, CatId: "SM", DisciplineId: "TS" },
+        { CupId: `BT${PREVIOUS}SIBUCP__SWSP`, Level: 2, CatId: "SW", DisciplineId: "SP" },
+        { CupId: `BT${PREVIOUS}SIBUCP__MXRL`, Level: 2, CatId: "MX", DisciplineId: "RL" },
       ],
     };
     const requested = fakeIBU(answers);
@@ -269,8 +279,8 @@ describe("the archiver", () => {
     for (const typeId of analysisTypeIds(2)) {
       expect(requested).toContain(`AnalyticResults?RaceId=${sprint}&TypeId=${typeId}`);
     }
-    expect(requested.filter((key) => key.startsWith("CupResults") && key.includes(IBU_CUP.cup))).toEqual([
-      `CupResults?CupId=BT${PREVIOUS}SIBUCP__SMTS`,
+    expect(requested.filter((key) => key.startsWith("CupResults") && !key.includes("SWRLCP"))).toEqual([
+      `CupResults?CupId=BT${PREVIOUS}SCEUCP__SMTS`,
       `CupResults?CupId=BT${PREVIOUS}SIBUCP__SWSP`,
     ]);
     // The World Cup's standings need no list.
@@ -380,7 +390,7 @@ describe("the archiver", () => {
       [`Events?Level=2&SeasonId=${CURRENT}`]: [event(IBU_CUP_EVENT, start)],
       [`Competitions?EventId=${IBU_CUP_EVENT}`]: [race(IBU_CUP_SPRINT, 11, start)],
       [`Results?RaceId=${IBU_CUP_SPRINT}`]: results(11, 2, 0, []),
-      [`Cups?SeasonId=${CURRENT}`]: [{ CupId: `BT${CURRENT}SIBUCP__SMTS` }],
+      [`Cups?SeasonId=${CURRENT}`]: [{ CupId: `BT${CURRENT}SIBUCP__SMTS`, Level: 2, CatId: "SM", DisciplineId: "TS" }],
     });
 
     await crawlAll(requested);
@@ -389,7 +399,7 @@ describe("the archiver", () => {
 
     expect(count(requested, `Cups?SeasonId=${CURRENT}`)).toBe(2);
     expect(count(requested, ibuCupStandings)).toBe(2);
-    for (const cupId of standingsCupIds(WORLD_CUP, CURRENT))
+    for (const cupId of standingsCupIds(WORLD_CUP_STANDINGS, CURRENT))
       expect(count(requested, `CupResults?CupId=${cupId}`)).toBe(1);
   });
 
@@ -442,7 +452,7 @@ describe("the archiver", () => {
 
     expect(count(requested, "AllResults?IBUId=BTFRA1")).toBe(1);
     expect(count(requested, "CISBios?IBUId=BTFRA1")).toBe(1);
-    for (const cupId of standingsCupIds(WORLD_CUP, CURRENT))
+    for (const cupId of standingsCupIds(WORLD_CUP_STANDINGS, CURRENT))
       expect(count(requested, `CupResults?CupId=${cupId}`)).toBe(1);
     await crawlAll(requested, later + DAY);
     expect(count(requested, `Results?RaceId=${SPRINT}`)).toBe(1);
@@ -525,7 +535,7 @@ describe("the archiver", () => {
     expect(count(requested, `Competitions?EventId=${EVENT}`)).toBe(2);
     expect(count(requested, `Results?RaceId=${SPRINT}`)).toBe(2);
     expect(isArchivedFinal(await env.IBU_ARCHIVE.head(`Results?RaceId=${SPRINT}`))).toBe(true);
-    for (const cupId of standingsCupIds(WORLD_CUP, CURRENT))
+    for (const cupId of standingsCupIds(WORLD_CUP_STANDINGS, CURRENT))
       expect(count(requested, `CupResults?CupId=${cupId}`)).toBe(2);
   });
 
@@ -702,6 +712,33 @@ describe("the archiver", () => {
       expect(count(requested, `Events?Level=2&SeasonId=${season}`)).toBe(1);
     }
     expect(requested.filter((key) => !key.startsWith("Events?Level=2&"))).toEqual([]);
+  });
+
+  it("reads again the IBU Cup standings it chose among those of the list by their ids", async () => {
+    const start = NOW - 365 * DAY;
+    const ibuCupEvent = `BT${PREVIOUS}SIBUCP01`;
+    const europeanCupStandings = `CupResults?CupId=BT${PREVIOUS}SCEUCP__SMTS`;
+    const answers = {
+      [`Events?Level=2&SeasonId=${PREVIOUS}`]: [event(ibuCupEvent, start)],
+      [`Competitions?EventId=${ibuCupEvent}`]: [],
+      [`Cups?SeasonId=${PREVIOUS}`]: [
+        { CupId: `BT${PREVIOUS}SCEUCP__SMTS`, Level: 2, CatId: "SM", DisciplineId: "TS" },
+      ],
+    };
+    await crawlAll(fakeIBU(answers));
+    // As the archiver that looked for `SIBUCP` ids in the list left its storage and its archive.
+    await runInDurableObject(archiver(), (_, state) => {
+      state.storage.sql.exec("DELETE FROM migrations WHERE id > 4");
+      migrate(state.storage.sql);
+    });
+    await env.IBU_ARCHIVE.delete(europeanCupStandings);
+
+    const requested = fakeIBU(answers);
+    await crawlAll(requested, NOW + MINUTE);
+
+    expect(requested.filter((key) => key.startsWith("Cups") || key.startsWith("CupResults"))).toEqual([
+      europeanCupStandings,
+    ]);
   });
 
   it("crawls at each cron run", async () => {
