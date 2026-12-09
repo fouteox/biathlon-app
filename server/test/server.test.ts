@@ -81,12 +81,23 @@ describe("device registration", () => {
   };
 
   it("accepts a valid registration", () => {
-    expect(parseRegistration(token, body)).toMatchObject({ token, categories: ["SM", "SW"] });
+    expect(parseRegistration(token, { ...body, levels: ["2", "1", "2"] })).toMatchObject({
+      token,
+      categories: ["SM", "SW"],
+      levels: ["2", "1"],
+    });
+  });
+
+  it("alerts for the World Cup alone an app version that doesn't name the circuits", () => {
+    expect(parseRegistration(token, body)).toMatchObject({ levels: ["1"] });
   });
 
   it("rejects bad input", () => {
     expect(parseRegistration(token, { ...body, environment: "dev" })).toBe("invalid environment");
     expect(parseRegistration(token, { ...body, categories: ["XX"] })).toBe("invalid categories");
+    expect(parseRegistration(token, { ...body, levels: ["3"] })).toBe("invalid levels");
+    expect(parseRegistration(token, { ...body, levels: [1] })).toBe("invalid levels");
+    expect(parseRegistration(token, { ...body, levels: "1" })).toBe("invalid levels");
   });
 });
 

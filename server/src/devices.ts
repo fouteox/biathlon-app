@@ -1,12 +1,18 @@
 import { isEnvironment, type APNsEnvironment } from "./apns";
+import { CIRCUITS, WORLD_CUP } from "./archiver";
 
 export const CATEGORIES = ["SM", "SW", "MX"] as const;
 export type Category = (typeof CATEGORIES)[number];
+
+/** The levels of the circuits a device can get alerts for (`CIRCUITS`). */
+const LEVELS = CIRCUITS.map(({ level }) => level);
 
 export interface DeviceRegistration {
   token: string;
   environment: APNsEnvironment;
   categories: Category[];
+  /** The circuits of the races to alert for, by the level of their calendar (`Events?Level=`). */
+  levels: string[];
   cancellation: boolean;
   rescheduling: boolean;
   locale: string;
@@ -28,6 +34,9 @@ export function parseRegistration(token: string, body: unknown): DeviceRegistrat
   if (!Array.isArray(input.categories) || !input.categories.every((c) => CATEGORIES.includes(c))) {
     return "invalid categories";
   }
+  // Absent from app versions that only follow the World Cup.
+  const levels = input.levels ?? [WORLD_CUP.level];
+  if (!Array.isArray(levels) || !levels.every((level) => LEVELS.includes(level))) return "invalid levels";
   if (typeof input.cancellation !== "boolean" || typeof input.rescheduling !== "boolean") {
     return "cancellation and rescheduling must be booleans";
   }
@@ -37,6 +46,7 @@ export function parseRegistration(token: string, body: unknown): DeviceRegistrat
     token,
     environment: input.environment,
     categories: [...new Set(input.categories as Category[])],
+    levels: [...new Set(levels as string[])],
     cancellation: input.cancellation,
     rescheduling: input.rescheduling,
     locale,
@@ -64,10 +74,10 @@ export async function saveDevice(
     db.prepare("DELETE FROM devices WHERE app_attest_key_id = ?1 AND token <> ?2").bind(keyId, device.token),
     db
       .prepare(
-        `INSERT INTO devices (token, environment, categories, cancellation, rescheduling, locale, time_zone, updated_at, app_attest_key_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        `INSERT INTO devices (token, environment, categories, levels, cancellation, rescheduling, locale, time_zone, updated_at, app_attest_key_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT (token) DO UPDATE SET
-           environment = excluded.environment, categories = excluded.categories,
+           environment = excluded.environment, categories = excluded.categories, levels = excluded.levels,
            cancellation = excluded.cancellation, rescheduling = excluded.rescheduling,
            locale = excluded.locale, time_zone = excluded.time_zone, updated_at = excluded.updated_at,
            app_attest_key_id = excluded.app_attest_key_id
@@ -77,6 +87,7 @@ export async function saveDevice(
         device.token,
         device.environment,
         JSON.stringify(device.categories),
+        JSON.stringify(device.levels),
         device.cancellation ? 1 : 0,
         device.rescheduling ? 1 : 0,
         device.locale,

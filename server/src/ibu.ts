@@ -264,7 +264,7 @@ export function parseIBUDate(raw: string): number {
  * Events worth watching at `now`: from two days before an event starts
  * until one day after it ends, so early schedule changes are caught too.
  */
-export function activeEvents(events: IBUEvent[], now: number): IBUEvent[] {
+export function activeEvents<Event extends IBUEvent>(events: Event[], now: number): Event[] {
   const day = 24 * 60 * 60 * 1000;
   return events.filter(
     (event) => parseIBUDate(event.StartDate) - 2 * day <= now && now <= parseIBUDate(event.EndDate) + day,

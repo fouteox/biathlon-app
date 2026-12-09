@@ -3,9 +3,9 @@
 // 1957-58, each race's results and rankings, the standings, and every athlete who raced; and in the
 // current season, as long as they can change, its calendars, each event's races and each race from
 // its start list to its final results, its athletes and the standings after each race. The cron
-// and the Live Activities archive the rest: the races of the World Cup events under way each
-// minute, and the live results (src/raceActivity.ts). It indexes the athletes it reads, whom the
-// app searches (`GET /v1/athletes`).
+// and the Live Activities archive the rest: the races of the events under way each minute, and
+// the live results (src/raceActivity.ts). It indexes the athletes it reads, whom the app searches
+// (`GET /v1/athletes`).
 
 import { DurableObject } from "cloudflare:workers";
 import {
