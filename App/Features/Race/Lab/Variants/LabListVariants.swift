@@ -9,6 +9,18 @@
     /// the range, the penalty loop, the km on the course, the start time. A row moves only when its
     /// athlete passes the point.
     struct LabListeUnique: View {
+        var body: some View {
+            List {
+                Section {
+                    LabRaceHeader()
+                }
+                LabUniqueSection()
+            }
+        }
+    }
+
+    /// The standings of `LabListeUnique` in a section of their own, for the combinations.
+    struct LabUniqueSection: View {
         @Environment(LabModel.self) private var model
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var pickedPointID: LiveRace.Point.ID?
@@ -18,33 +30,27 @@
             let race = model.race
             let point = race.points.first { $0.id == pickedPointID } ?? race.latestPoint ?? race.points.first
             let board = LabPointBoard(model: model, point: point)
-            List {
-                Section {
-                    LabRaceHeader()
+            Section {
+                if let point {
+                    LabPointPicker(race: race, point: point, picked: $pickedPointID)
                 }
-                Section {
-                    if let point {
-                        LabPointPicker(race: race, point: point, picked: $pickedPointID)
+                ForEach(order, id: \.self) { bib in
+                    if let row = board.rows[bib] {
+                        LabUniqueRow(
+                            row: row, laps: model.course.laps, highlighted: model.favorites.contains(row.athlete)
+                        )
+                        .labFresh(row.fresh)
                     }
-                    ForEach(order, id: \.self) { bib in
-                        if let row = board.rows[bib] {
-                            LabUniqueRow(
-                                row: row, laps: model.course.laps, highlighted: model.favorites.contains(row.athlete)
-                            )
-                            .labFresh(row.fresh)
-                        }
-                    }
-                } footer: {
-                    if let updatedAt = race.updatedAt {
-                        Text(verbatim: "Mis à jour à \(LabText.clockTime(updatedAt))")
-                            .monospacedDigit()
-                    }
+                }
+            } footer: {
+                if let updatedAt = race.updatedAt {
+                    Text(verbatim: "Mis à jour à \(LabText.clockTime(updatedAt))")
+                        .monospacedDigit()
                 }
             }
             .onChange(of: board.order, initial: true) { _, new in
                 LabReorder.show(new, in: $order, reduceMotion: reduceMotion)
             }
-            .labScrolled(to: order)
         }
     }
 

@@ -363,6 +363,18 @@
     /// playing filling as it goes; the previous and next moment; the speed, and slowing down to ×5
     /// while one of the ten first shoots.
     struct LabLecteurChapitres: View {
+        var body: some View {
+            LabChaptersPlayer {
+                LabReplaySections()
+            }
+        }
+    }
+
+    /// The moments' player around any list, for the combinations; with `scrubs`, a finger also drags
+    /// along the moments' lines to seek within each.
+    struct LabChaptersPlayer<Content: View>: View {
+        var scrubs = false
+        @ViewBuilder let content: () -> Content
         @Environment(LabModel.self) private var model
         @State private var moments: [LabMoment] = []
         /// The speed the reader chose: slowing at the range plays slower for a while, and never changes it.
@@ -380,12 +392,12 @@
             let chosen = chosenRate ?? model.clock.rate
             let rate = slowing ? LabSpeed.atRange : chosen
             List {
-                LabReplaySections()
+                content()
             }
             .safeAreaBar(edge: .bottom) {
                 LabMomentsBar(
                     moments: moments, chosenRate: Binding(get: { chosen }, set: { chosenRate = $0 }),
-                    slowsAtRange: $slowsAtRange, slowing: slowing)
+                    slowsAtRange: $slowsAtRange, slowing: slowing, scrubs: scrubs)
             }
             .labReplay(model, moments: $moments)
             .onAppear { chosenRate = chosenRate ?? model.clock.rate }
@@ -400,7 +412,12 @@
         let chosenRate: Binding<Double>
         let slowsAtRange: Binding<Bool>
         let slowing: Bool
+        var scrubs = false
         @Environment(LabModel.self) private var model
+        /// The width of the moments' lines, which a finger drags along.
+        @State private var linesWidth: CGFloat = 1
+        /// Whether the replay plays on once the finger lifts, `nil` while no finger drags.
+        @State private var resumes: Bool?
 
         var body: some View {
             let clock = model.clock
@@ -446,6 +463,8 @@
                         chapter(index, current: current, at: date, named: true)
                     }
                 }
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { linesWidth = max(1, $0) })
+                .gesture(scrub, isEnabled: scrubs)
                 VStack(spacing: 0) {
                     Text(verbatim: moments[current].name)
                         .font(.subheadline.weight(.semibold))
@@ -488,6 +507,31 @@
             .accessibilityLabel(Text(verbatim: moment.name))
             .accessibilityValue(Text(verbatim: state))
             .accessibilityAddTraits(index == current ? .isSelected : [])
+        }
+
+        /// Along the moments' lines, each as wide as the others: the finger seeks within the moment
+        /// under it, as far into it as it is along its line, and the replay pauses while it drags.
+        private var scrub: some Gesture {
+            DragGesture(minimumDistance: 8)
+                .onChanged { value in
+                    let clock = model.clock
+                    if resumes == nil {
+                        resumes = clock.isPlaying
+                        clock.pause()
+                    }
+                    let gap: CGFloat = 6
+                    let slot = (linesWidth + gap) / CGFloat(moments.count)
+                    let x = min(max(value.location.x, 0), linesWidth)
+                    let index = min(moments.count - 1, Int(x / slot))
+                    let along = min(max((x - CGFloat(index) * slot) / (slot - gap), 0), 1)
+                    let start = moments[index].date
+                    let end = index + 1 < moments.count ? moments[index + 1].date : clock.bounds.upperBound
+                    clock.seek(to: start + end.timeIntervalSince(start) * along)
+                }
+                .onEnded { _ in
+                    if resumes == true, !model.clock.isOver() { model.clock.play() }
+                    resumes = nil
+                }
         }
 
         /// The previous moment, play or pause, the next moment. Previous goes back to the start of

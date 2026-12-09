@@ -260,6 +260,8 @@
     /// The track in a card, moving with the race, then the athlete tapped.
     struct LabTrackSection<Drawing: LabTrackDrawing>: View {
         let drawing: Drawing
+        /// Whether the header offers to pause the track: not in a replay, whose player pauses it all.
+        var pausable = true
         @Environment(LabModel.self) private var model
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         /// The race as it was when the reader paused the track, `nil` while it moves.
@@ -286,25 +288,27 @@
                 HStack {
                     Text(verbatim: "Sur la piste")
                     Spacer()
-                    Button {
-                        frozen = frozen == nil ? LabTrackSnapshot(model: model, at: raceDate(at: .now)) : nil
-                    } label: {
-                        if frozen == nil {
-                            Label {
-                                Text(verbatim: "Pause")
-                            } icon: {
-                                Image(systemName: "pause.fill")
-                            }
-                        } else {
-                            Label {
-                                Text(verbatim: "Reprendre")
-                            } icon: {
-                                Image(systemName: "play.fill")
+                    if pausable {
+                        Button {
+                            frozen = frozen == nil ? LabTrackSnapshot(model: model, at: raceDate(at: .now)) : nil
+                        } label: {
+                            if frozen == nil {
+                                Label {
+                                    Text(verbatim: "Pause")
+                                } icon: {
+                                    Image(systemName: "pause.fill")
+                                }
+                            } else {
+                                Label {
+                                    Text(verbatim: "Reprendre")
+                                } icon: {
+                                    Image(systemName: "play.fill")
+                                }
                             }
                         }
+                        .font(.subheadline)
+                        .textCase(nil)
                     }
-                    .font(.subheadline)
-                    .textCase(nil)
                 }
             }
             .onAppear {
