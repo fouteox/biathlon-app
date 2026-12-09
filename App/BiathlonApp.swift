@@ -101,14 +101,15 @@ struct RootView: View {
                     }
             }
         }
-        // The feed is the app's, whichever tab is open: the accessory and Home read the same one.
-        // It loads at launch and whenever the app comes back, keeps refreshing while a race is
-        // live, and fetches itself again at the next start, so the race shows live by itself.
+        // The feeds are the app's, whichever tab is open: the accessory and Home read the same ones.
+        // They load at launch and whenever the app comes back, a circuit's keeps refreshing while
+        // one of its races is live, and they fetch themselves again at the next start, so the race
+        // shows live by itself.
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             await homeFeed.load()
         }
-        .refreshingWhileLive(homeFeed.live != nil, action: homeFeed.load)
+        .refreshingWhileLive(homeFeed.live != nil, action: homeFeed.refreshLive)
         .task(id: homeFeed.awaitedStart) {
             while let date = homeFeed.nextStartRefreshDate(now: .now) {
                 do {

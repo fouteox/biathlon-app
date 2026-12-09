@@ -150,18 +150,19 @@ struct ServerClientTests {
         #expect(await server.requests.last?.httpBody == nil)
     }
 
-    @Test func aDeviceRegistrationListsItsCategoriesInOrder() throws {
+    /// The circuits go by the level of their calendar, as the server reads them (server/src/devices.ts).
+    @Test func aDeviceRegistrationListsItsCategoriesAndCircuitsInOrder() throws {
         let request = try SignedRequest.device(
             token: "ab12",
             DeviceRegistration(
-                environment: .production, categories: [.women, .men], cancellation: true, rescheduling: false,
-                locale: "fr-FR", timeZone: "Europe/Paris"))
+                environment: .production, categories: [.women, .men], circuits: [.ibuCup, .worldCup],
+                cancellation: true, rescheduling: false, locale: "fr-FR", timeZone: "Europe/Paris"))
         let body = try JSONDecoder().decode(DeviceBody.self, from: try #require(request.body))
         #expect(
             body
                 == DeviceBody(
-                    environment: "production", categories: ["SM", "SW"], cancellation: true, rescheduling: false,
-                    locale: "fr-FR", timeZone: "Europe/Paris"))
+                    environment: "production", categories: ["SM", "SW"], levels: ["1", "2"], cancellation: true,
+                    rescheduling: false, locale: "fr-FR", timeZone: "Europe/Paris"))
     }
 
     /// The server tells the app to attest a new key.
@@ -191,6 +192,7 @@ struct ServerClientTests {
     private struct DeviceBody: Decodable, Equatable {
         let environment: String
         let categories: [String]
+        let levels: [String]
         let cancellation: Bool
         let rescheduling: Bool
         let locale: String

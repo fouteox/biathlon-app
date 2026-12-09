@@ -19,11 +19,15 @@ struct NotificationPreferences: Equatable, Sendable {
     var cancellationAlerts = false
     var reschedulingAlerts = false
     var categories = Set(RaceCategory.allCases)
+    var circuits = Set(Circuit.allCases)
 
     var anyEnabled: Bool { reminderEnabled || wantsPush }
 
-    /// Push alerts are only useful with at least one alert type and one category.
-    var wantsPush: Bool { (cancellationAlerts || reschedulingAlerts) && !categories.isEmpty }
+    /// Push alerts are only useful with at least one alert type, one category and one circuit.
+    var wantsPush: Bool { (cancellationAlerts || reschedulingAlerts) && notifiesOfAnyRace }
+
+    /// Whether any race is of the categories and circuits chosen.
+    var notifiesOfAnyRace: Bool { !categories.isEmpty && !circuits.isEmpty }
 }
 
 /// The user's notification preferences, stored in `UserDefaults`.
@@ -55,6 +59,9 @@ final class NotificationSettings {
         if let stored = defaults.stringArray(forKey: Keys.categories) {
             preferences.categories = Set(stored.compactMap(RaceCategory.init(rawValue:)))
         }
+        if let stored = defaults.stringArray(forKey: Keys.circuits) {
+            preferences.circuits = Set(stored.compactMap(Circuit.init(level:)))
+        }
         self.preferences = preferences
     }
 
@@ -64,6 +71,7 @@ final class NotificationSettings {
         defaults.set(preferences.cancellationAlerts, forKey: Keys.cancellationAlerts)
         defaults.set(preferences.reschedulingAlerts, forKey: Keys.reschedulingAlerts)
         defaults.set(preferences.categories.map(\.rawValue).sorted(), forKey: Keys.categories)
+        defaults.set(preferences.circuits.map(\.level).sorted(), forKey: Keys.circuits)
     }
 
     private enum Keys {
@@ -72,5 +80,7 @@ final class NotificationSettings {
         static let cancellationAlerts = "notifications.cancellationAlerts"
         static let reschedulingAlerts = "notifications.reschedulingAlerts"
         static let categories = "notifications.categories"
+        /// By the level of their calendar.
+        static let circuits = "notifications.circuits"
     }
 }

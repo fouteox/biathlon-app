@@ -68,16 +68,16 @@ public struct HomeFeed: Sendable {
 }
 
 extension IBUClient {
-    /// The races of the most recent event already started and of the next one, without
+    /// The races of the circuit's most recent event already started and of its next one, without
     /// their results: what the widget needs.
-    public func featuredRaces(now: Date) async throws -> HomeFeed {
+    public func featuredRaces(of circuit: Circuit, now: Date) async throws -> HomeFeed {
         let season = SeasonID.containing(now)
-        let events = try await self.events(season: season, circuit: .worldCup).sorted { $0.startDate < $1.startDate }
+        let events = try await self.events(season: season, circuit: circuit).sorted { $0.startDate < $1.startDate }
         let upcoming = events.first { $0.startDate > now }
         var started = events.last { $0.startDate <= now }
         // Before the first event of a season: the latest result of the previous one.
         if started == nil {
-            started = try await self.events(season: season.previous, circuit: .worldCup).max {
+            started = try await self.events(season: season.previous, circuit: circuit).max {
                 $0.startDate < $1.startDate
             }
         }
@@ -85,9 +85,9 @@ extension IBUClient {
         return HomeFeed(events: featured, races: try await competitions(of: featured))
     }
 
-    /// The featured races and the results of the live one and of the latest finished one.
-    public func homeFeed(now: Date) async throws -> HomeFeed {
-        var feed = try await featuredRaces(now: now)
+    /// The circuit's featured races and the results of the live one and of the latest finished one.
+    public func homeFeed(of circuit: Circuit, now: Date) async throws -> HomeFeed {
+        var feed = try await featuredRaces(of: circuit, now: now)
         let (live, finished) = (feed.live, feed.latestFinished)
         async let liveResults = results(of: live)
         async let latestResults = results(of: finished)

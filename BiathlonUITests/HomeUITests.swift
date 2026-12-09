@@ -31,6 +31,22 @@ final class HomeUITests: XCTestCase {
         XCTAssertFalse(label.contains("Finished"), label)
     }
 
+    /// The home opens on the World Cup; the IBU Cup's tab features one of its own events, the same
+    /// way: the sample's places differ from one circuit to the other.
+    @MainActor func testIBUCupTabFeaturesItsOwnEvent() {
+        let app = XCUIApplication.launchInEnglish()
+        let tabs = app.circuitTabs
+        XCTAssertTrue(tabs.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        XCTAssertTrue(tabs.buttons["World Cup"].isSelected)
+        let worldCup = #"Nordvik|Lac-Blanc|Hohenwald"#
+        XCTAssertTrue(Self.event(matching: worldCup, in: app).waitForExistence(timeout: XCUIApplication.dataTimeout))
+
+        tabs.buttons["IBU Cup"].tap()
+        let ibuCup = Self.event(matching: #"Skogheim|Pradello|Altenhorn"#, in: app)
+        XCTAssertTrue(ibuCup.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        XCTAssertFalse(Self.event(matching: worldCup, in: app).exists)
+    }
+
     /// The latest result names its race in its header and says when it started in its footer, under the podium.
     @MainActor func testLatestResultSaysWhichRaceAndWhenItStarted() {
         let app = XCUIApplication.launchInEnglish()
@@ -39,5 +55,10 @@ final class HomeUITests: XCTestCase {
         // The footer: the start date with the year and, between two events, the place.
         let footer = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", ".*\\b(19|20)[0-9]{2}\\b.*"))
         XCTAssertTrue(footer.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
+    }
+
+    /// An event's row, by its place, one of `places` (a regular expression).
+    @MainActor private static func event(matching places: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label MATCHES %@", ".*\\b(\(places))\\b.*")).firstMatch
     }
 }

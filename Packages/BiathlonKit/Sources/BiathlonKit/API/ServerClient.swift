@@ -295,17 +295,20 @@ public struct SignedRequest: Equatable, Sendable {
 public struct DeviceRegistration: Encodable, Sendable {
     let environment: APNsEnvironment
     let categories: [RaceCategory]
+    /// The circuits, by the level of their calendar.
+    let levels: [String]
     let cancellation: Bool
     let rescheduling: Bool
     let locale: String
     let timeZone: String
 
     public init(
-        environment: APNsEnvironment, categories: Set<RaceCategory>, cancellation: Bool, rescheduling: Bool,
-        locale: String, timeZone: String
+        environment: APNsEnvironment, categories: Set<RaceCategory>, circuits: Set<Circuit>, cancellation: Bool,
+        rescheduling: Bool, locale: String, timeZone: String
     ) {
         self.environment = environment
         self.categories = categories.sorted { $0.rawValue < $1.rawValue }
+        levels = circuits.map(\.level).sorted()
         self.cancellation = cancellation
         self.rescheduling = rescheduling
         self.locale = locale

@@ -21,7 +21,7 @@ struct HomeFeedTests {
     ]
 
     @Test func featuresTheLiveRaceTheNextOneAndTheLatestResult() async throws {
-        let feed = try await stubClient(Self.duringAnEvent).homeFeed(now: date("2026-11-27T11:30:00Z"))
+        let feed = try await stubClient(Self.duringAnEvent).homeFeed(of: .worldCup, now: date("2026-11-27T11:30:00Z"))
 
         #expect(feed.live?.id == "E1-PU")
         #expect(feed.next?.id == "E1-MS")
@@ -40,7 +40,7 @@ struct HomeFeedTests {
                 ["Competitions?EventId=E1", "Competitions?EventId=E2"],
                 ["Results?RaceId=E1-PU", "Results?RaceId=E1-SP"],
             ])
-        let feed = try await client.homeFeed(now: date("2026-11-27T11:30:00Z"))
+        let feed = try await client.homeFeed(of: .worldCup, now: date("2026-11-27T11:30:00Z"))
         #expect(feed.liveResults != nil)
         #expect(feed.latestResults != nil)
     }
@@ -58,7 +58,7 @@ struct HomeFeedTests {
             "Results?RaceId=P9-MS": Self.results,
         ])
 
-        let feed = try await client.homeFeed(now: date("2026-10-19T12:00:00Z"))
+        let feed = try await client.homeFeed(of: .worldCup, now: date("2026-10-19T12:00:00Z"))
 
         #expect(feed.events.map(\.id) == ["P9", "E1"])
         #expect(feed.live == nil)
@@ -66,6 +66,25 @@ struct HomeFeedTests {
         #expect(feed.latestFinished?.id == "P9-MS")
         #expect(feed.event?.id == "E1")
         #expect(feed.latestFinished.flatMap(feed.event(of:))?.id == "P9")
+    }
+
+    /// Each circuit has its own feed, from its own calendar: no World Cup route is stubbed.
+    @Test func featuresTheIBUCupFromItsOwnCalendar() async throws {
+        let client = stubClient([
+            "Events?Level=2&SeasonId=2627": "["
+                + event("I1", start: "2026-11-23T12:00:00Z", end: "2026-11-29T12:00:00Z") + "]",
+            "Competitions?EventId=I1": "["
+                + race("I1-SP", start: "2026-11-26T09:15:00Z", status: 11, scheduleStatus: "FINISHED") + ","
+                + race("I1-M6", start: "2026-11-28T09:45:00Z") + "]",
+            "Results?RaceId=I1-SP": Self.results,
+        ])
+
+        let feed = try await client.homeFeed(of: .ibuCup, now: date("2026-11-27T11:30:00Z"))
+
+        #expect(feed.event?.id == "I1")
+        #expect(feed.next?.id == "I1-M6")
+        #expect(feed.latestFinished?.id == "I1-SP")
+        #expect(feed.latestResults != nil)
     }
 
     @Test func cancelledRacesAreNeverNext() throws {
@@ -90,7 +109,7 @@ struct HomeFeedTests {
     /// The widget needs the races, not their results: no `Results` route is stubbed.
     @Test func featuredRacesLeaveTheResultsOut() async throws {
         let routes = Self.duringAnEvent.filter { !$0.key.hasPrefix("Results") }
-        let feed = try await stubClient(routes).featuredRaces(now: date("2026-11-27T11:30:00Z"))
+        let feed = try await stubClient(routes).featuredRaces(of: .worldCup, now: date("2026-11-27T11:30:00Z"))
 
         #expect(feed.live?.id == "E1-PU")
         #expect(feed.next?.id == "E1-MS")

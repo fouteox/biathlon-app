@@ -1,11 +1,14 @@
+import AppIntents
 import BiathlonKit
 import SwiftUI
 import WidgetKit
 
-/// The live race, otherwise the next one, on the Home Screen and the Lock Screen.
+/// The live race, otherwise the next one, on the Home Screen and the Lock Screen, of the circuit
+/// the widget's settings pick: the World Cup unless the user picks the IBU Cup.
 struct NextRaceWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "NextRace", provider: NextRaceProvider()) { entry in
+        AppIntentConfiguration(kind: "NextRace", intent: NextRaceConfiguration.self, provider: NextRaceProvider()) {
+            entry in
             NextRaceView(entry: entry)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
@@ -59,8 +62,17 @@ nonisolated struct NextRaceEntry: TimelineEntry {
     }
 }
 
+/// What a person picks in the widget's settings (Edit Widget): its circuit.
+nonisolated struct NextRaceConfiguration: WidgetConfigurationIntent {
+    static let title: LocalizedStringResource = "Choose Circuit"
+    static let description = IntentDescription("The circuit of the race the widget shows.")
+
+    @Parameter(title: "Circuit", default: .worldCup)
+    var circuit: CircuitOption
+}
+
 /// Reads the calendar from the server's archive, as the app does.
-nonisolated struct NextRaceProvider: TimelineProvider {
+nonisolated struct NextRaceProvider: AppIntentTimelineProvider {
     /// After a failed load, as often as while a race is live.
     private static let retryInterval = HomeFeed.widgetLiveInterval
 
@@ -68,22 +80,20 @@ nonisolated struct NextRaceProvider: TimelineProvider {
 
     func placeholder(in context: Context) -> NextRaceEntry { .sample(now: .now) }
 
-    func getSnapshot(in context: Context, completion: @escaping @Sendable (NextRaceEntry) -> Void) {
-        guard !context.isPreview else { return completion(.sample(now: .now)) }
-        Task { completion(await load(now: .now).entry) }
+    func snapshot(for configuration: NextRaceConfiguration, in context: Context) async -> NextRaceEntry {
+        guard !context.isPreview else { return .sample(now: .now) }
+        return await load(configuration.circuit.circuit, now: .now).entry
     }
 
-    func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<NextRaceEntry>) -> Void) {
-        Task {
-            let (entry, reload) = await load(now: .now)
-            completion(Timeline(entries: [entry], policy: .after(reload)))
-        }
+    func timeline(for configuration: NextRaceConfiguration, in context: Context) async -> Timeline<NextRaceEntry> {
+        let (entry, reload) = await load(configuration.circuit.circuit, now: .now)
+        return Timeline(entries: [entry], policy: .after(reload))
     }
 
-    /// The entry for `now`, and when to load the next one.
-    private func load(now: Date) async -> (entry: NextRaceEntry, reload: Date) {
+    /// The circuit's entry for `now`, and when to load the next one.
+    private func load(_ circuit: Circuit, now: Date) async -> (entry: NextRaceEntry, reload: Date) {
         do {
-            let feed = try await ibu.featuredRaces(now: now)
+            let feed = try await ibu.featuredRaces(of: circuit, now: now)
             return (NextRaceEntry(date: now, feed: feed), feed.widgetReloadDate(now: now))
         } catch {
             return (NextRaceEntry(date: now, race: nil, isUnavailable: true), now + Self.retryInterval)

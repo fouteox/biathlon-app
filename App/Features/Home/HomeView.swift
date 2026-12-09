@@ -4,6 +4,9 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(HomeFeedStore.self) private var homeFeed
+    /// The circuit whose events and races the screen features: the World Cup, the most followed,
+    /// unless the user picks another.
+    @State private var circuit = Circuit.worldCup
     @Query private var favorites: [Favorite]
     @Environment(SettingsPresentation.self) private var settingsPresentation
     @Environment(\.ibu) private var ibu
@@ -14,7 +17,7 @@ struct HomeView: View {
     @AppStorage(PressLanguage.storageKey) private var pressLanguage = PressLanguage.automatic
 
     var body: some View {
-        LoadableView(state: homeFeed.state, retry: homeFeed.load) { feed in
+        LoadableView(state: homeFeed.state(of: circuit), retry: { await homeFeed.load(circuit) }) { feed in
             List {
                 // The anchor: the live race, otherwise the next one, under its event, the
                 // context of the races below, rather than a section of its own.
@@ -72,7 +75,7 @@ struct HomeView: View {
                 HeadlinesSection(state: headlines.state, subject: .biathlon, limit: 3)
             }
             .refreshable {
-                async let races: Void = homeFeed.load()
+                async let races: Void = homeFeed.load(circuit)
                 async let press: Void = loadHeadlines()
                 _ = await (races, press)
             }
@@ -83,7 +86,10 @@ struct HomeView: View {
                 }
             }
         }
+        .circuitTabs($circuit)
         .navigationTitle("Home")
+        // Under the tabs, a large title would show blurred (`screenTabs`).
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {

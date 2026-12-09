@@ -12,11 +12,26 @@ struct NotificationSettingsTests {
         preferences.reminderMinutes = 30
         preferences.reschedulingAlerts = true
         preferences.categories = [.women, .mixed]
+        preferences.circuits = [.ibuCup]
 
         let settings = NotificationSettings(defaults: defaults)
         settings.preferences = preferences
 
         #expect(NotificationSettings(defaults: defaults).preferences == preferences)
+    }
+
+    /// Every circuit, as every category, until the user turns one off.
+    @Test func notifiesOfEveryCircuitByDefault() throws {
+        #expect(NotificationSettings(defaults: try .empty()).preferences.circuits == Set(Circuit.allCases))
+    }
+
+    /// Without a circuit, as without a category, no race is left to alert for.
+    @Test func wantsNoPushWithoutACircuit() {
+        var preferences = NotificationPreferences()
+        preferences.cancellationAlerts = true
+        #expect(preferences.wantsPush)
+        preferences.circuits = []
+        #expect(!preferences.wantsPush)
     }
 
     @Test func dropsAReminderDelayNoLongerOffered() throws {

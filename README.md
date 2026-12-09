@@ -1,6 +1,6 @@
 # Biathlon Live
 
-App iOS gratuite de suivi de la Coupe du monde de biathlon : course en direct, calendrier, résultats, classements et favoris. Le calendrier, les résultats, les classements et l'historique des athlètes couvrent aussi l'IBU Cup, avec les championnats d'Europe ouverts.
+App iOS gratuite de suivi du biathlon, Coupe du monde et IBU Cup (avec les championnats d'Europe ouverts) : course en direct, calendrier, résultats, classements et favoris. L'accueil, le calendrier et les classements ont un onglet par circuit ; le widget « Prochaine course » et Siri suivent la Coupe du monde, ou l'IBU Cup si on la choisit ; les alertes et les rappels portent sur les circuits choisis dans les réglages, et les Live Activities sur les courses des deux circuits.
 
 ## Lancer le projet
 
@@ -61,7 +61,7 @@ La branche `main` est protégée par le ruleset `.github/rulesets/main.json` (à
 - `BiathlonTests` : les tests de l'app (App Attest, Live Activities des favoris, préférences, rappels).
 - `BiathlonUITests` : les tests d'interface (lecture des listes par VoiceOver, audit d'accessibilité).
 - `App` : l'app SwiftUI (iOS 27, Swift 6, isolation `MainActor` par défaut, Observation, SwiftData pour les favoris).
-- `Widgets` : l'extension WidgetKit : le widget « Prochaine course » (écran d'accueil et écran verrouillé) et la Live Activity d'une course sur l'écran verrouillé et dans la Dynamic Island.
+- `Widgets` : l'extension WidgetKit : le widget « Prochaine course » (écran d'accueil et écran verrouillé, son circuit au choix dans ses réglages) et la Live Activity d'une course sur l'écran verrouillé et dans la Dynamic Island.
 - `Shared` : le code et le String Catalog communs à l'app et à l'extension.
 - `server` : Cloudflare Worker qui envoie les alertes d'annulation et de départ décalé, suit chaque course en cours dans le flux direct de l'IBU et l'envoie à l'app par WebSocket, met à jour les Live Activities des courses par des canaux de diffusion APNs, et garde toutes les données de l'IBU dans une archive que l'app lit à la place de l'IBU : seul le serveur interroge l'IBU, à son rythme (voir `server/README.md`).
 

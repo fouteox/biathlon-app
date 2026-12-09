@@ -49,15 +49,15 @@ struct AppDelegateTests {
         #expect(AppDelegate.asksForLiveRace(arguments: ["Biathlon", "--sample-data", "--sample-live"]))
         #expect(!AppDelegate.asksForLiveRace(arguments: ["Biathlon", "--sample-data"]))
         let (live, _) = AppDelegate.clients(sampleData: true, liveRace: true)
-        #expect(try await live.homeFeed(now: .now).live != nil)
+        #expect(try await live.homeFeed(of: .worldCup, now: .now).live != nil)
         let (calm, _) = AppDelegate.clients(sampleData: true)
-        #expect(try await calm.homeFeed(now: .now).live == nil)
+        #expect(try await calm.homeFeed(of: .worldCup, now: .now).live == nil)
     }
 
     /// The race screen follows the sample's live race shot by shot, and any other on the server.
     @Test func followsLiveRacesOnTheServerOrInTheSample() async throws {
         let (ibu, _) = AppDelegate.clients(sampleData: true, liveRace: true)
-        let race = try #require(try await ibu.homeFeed(now: .now).live)
+        let race = try #require(try await ibu.homeFeed(of: .worldCup, now: .now).live)
         let sample = try #require(AppDelegate.liveRaces(sampleData: true, liveRace: true, server: nil))
         for await live in sample.follow(raceID: race.id, onFailure: { _ in }) {
             #expect(!live.athletes.isEmpty)

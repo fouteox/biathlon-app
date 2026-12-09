@@ -9,11 +9,18 @@ public enum Circuit: CaseIterable, Identifiable, Hashable, Sendable {
 
     public var id: Self { self }
 
-    var level: String {
+    /// Its calendar's `Level`, by which the server knows it too (`levels` of a device's alerts).
+    public var level: String {
         switch self {
         case .worldCup: "1"
         case .ibuCup: "2"
         }
+    }
+
+    /// The circuit whose calendar is `Events?Level=` `level`, `nil` for another level.
+    public init?(level: String) {
+        guard let circuit = Self.allCases.first(where: { $0.level == level }) else { return nil }
+        self = circuit
     }
 
     /// The `Level` of its races in an athlete's results (`AllResults`): the IBU Cup's under the

@@ -12,8 +12,10 @@
             "2026-08-15T12:00:00Z", "2026-12-03T12:00:00Z", "2027-01-20T12:00:00Z", "2027-04-20T12:00:00Z",
         ].map(date)
 
-        @Test(arguments: dates) func homeFeaturesTheNextRaceOrTheLatestResults(now: Date) async throws {
-            let feed = try await IBUClient.sample(now: now).homeFeed(now: now)
+        @Test(arguments: dates, Circuit.allCases)
+        func homeFeaturesTheNextRaceOrTheLatestResults(now: Date, circuit: Circuit) async throws {
+            let feed = try await IBUClient.sample(now: now).homeFeed(of: circuit, now: now)
+            #expect(feed.events.allSatisfy { $0.circuit == circuit })
             #expect(feed.next != nil || feed.latestFinished != nil)
             if let next = feed.next { #expect(next.startTime > now) }
             if let latest = feed.latestFinished {
@@ -131,12 +133,12 @@
 
         /// Asked for, a race is live on any day, with provisional results, and the home shows it.
         @Test(arguments: dates) func aRaceIsLiveWhenAskedFor(now: Date) async throws {
-            let feed = try await IBUClient.sample(now: now, liveRace: true).homeFeed(now: now)
+            let feed = try await IBUClient.sample(now: now, liveRace: true).homeFeed(of: .worldCup, now: now)
             let live = try #require(feed.live)
             #expect(live.startTime < now)
             #expect(feed.liveResults?.isResult == true)
             #expect(feed.liveResults?.rows.count == 10)
-            #expect(try await IBUClient.sample(now: now).homeFeed(now: now).live == nil)
+            #expect(try await IBUClient.sample(now: now).homeFeed(of: .worldCup, now: now).live == nil)
         }
 
         @Test func oldSeasonsAreInTheirYears() async throws {
@@ -148,7 +150,7 @@
         @Test func racesStillToComeHaveNoResultsYet() async throws {
             let now = date("2026-08-15T12:00:00Z")
             let client = IBUClient.sample(now: now)
-            let next = try #require(try await client.homeFeed(now: now).next)
+            let next = try #require(try await client.homeFeed(of: .worldCup, now: now).next)
             let results = try await client.results(raceID: next.id)
             #expect(results.competition?.id == next.id)
             #expect(!results.isResult)
@@ -159,7 +161,7 @@
         @Test func finishedRacesHaveTheirAnalysis() async throws {
             let now = date("2027-01-20T12:00:00Z")
             let client = IBUClient.sample(now: now)
-            let feed = try await client.homeFeed(now: now)
+            let feed = try await client.homeFeed(of: .worldCup, now: now)
             let finished = try #require(feed.latestResults?.competition)
             #expect(finished.hasAnalysisRankings)
             for analysis in RaceAnalysis.all(shootings: try #require(finished.shootingCount)) {
