@@ -48,13 +48,16 @@
         /// When the first athlete reaches each range: the replay's chapters.
         var rangeOpenings: [Date] { run.rangeOpenings }
 
-        /// Keeps `race` at the clock's date, a second of the race at a time, until cancelled.
+        /// Keeps `race` at the clock's date, a second of the race at a time, until cancelled, and
+        /// pauses the clock at the last finish, as a video player stops at the end.
         func follow() async {
             while !Task.isCancelled {
-                let date = Date(timeIntervalSince1970: clock.raceDate().timeIntervalSince1970.rounded(.down))
+                let raceDate = clock.raceDate()
+                if clock.isPlaying, raceDate >= clock.bounds.upperBound { clock.pause() }
+                let date = Date(timeIntervalSince1970: raceDate.timeIntervalSince1970.rounded(.down))
                 if race.updatedAt != date { race = run.race(at: date) }
-                let tick = min(1, max(0.05, 1 / clock.rate))
-                try? await Task.sleep(for: .seconds(tick))
+                // Often enough that a seek shows at once, whatever the rate.
+                try? await Task.sleep(for: .seconds(min(0.1, max(0.05, 1 / clock.rate))))
             }
         }
 

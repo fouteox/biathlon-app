@@ -117,11 +117,8 @@
                     .foregroundStyle(state == "En direct" ? .red : .secondary)
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Label {
-                        Text(verbatim: "Lac-Blanc")
-                    } icon: {
-                        Text(verbatim: "🇫🇷")
-                    }
+                    // The flag beside the place: a `Label` here sets its icon above it.
+                    Text(verbatim: "🇫🇷 Lac-Blanc")
                     Text(verbatim: "Sprint 12 km · 3 tours, 2 tirs")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
