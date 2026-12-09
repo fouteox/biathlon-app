@@ -175,7 +175,9 @@ function asBeforeCircuits(sql: SqlStorage): void {
   );
 }
 
-describe("the archiver", () => {
+// Most tests crawl every season of both circuits, in 2 to 3 seconds on a developer's machine and up
+// to twice as long on a busy CI runner: past the 5 seconds a test has by default.
+describe("the archiver", { timeout: 15_000 }, () => {
   it("reads what the app can show", () => {
     expect(WORLD_CUP_LEVELS).toEqual(scope.worldCupLevels);
     expect(FIRST_SEASON).toBe(scope.firstSeason);
