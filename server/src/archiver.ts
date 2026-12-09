@@ -1,10 +1,11 @@
-// Reads from the IBU API everything the app can show, for the archive it reads (src/archive.ts):
-// once, the calendar of every season since 1957-58, each race's results and rankings, the
-// standings since 1977-78, and every athlete who raced; and in the current season, as long as
-// they can change, its calendar, each race from its start list to its final results, its
-// athletes and the standings after each race. The cron and the Live Activities archive the rest:
-// the races of the events under way each minute, and the live results (src/raceActivity.ts). It
-// indexes the athletes it reads, whom the app searches (`GET /v1/athletes`).
+// Reads from the IBU API everything the app can show, for the archive it reads (src/archive.ts), of
+// each circuit it follows, the World Cup and the IBU Cup: once, the calendar of every season since
+// 1957-58, each race's results and rankings, the standings, and every athlete who raced; and in the
+// current season, as long as they can change, its calendars, each event's races and each race from
+// its start list to its final results, its athletes and the standings after each race. The cron
+// and the Live Activities archive the rest: the races of the World Cup events under way each
+// minute, and the live results (src/raceActivity.ts). It indexes the athletes it reads, whom the
+// app searches (`GET /v1/athletes`).
 
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -17,6 +18,7 @@ import {
   parseIBUDate,
   raceStatus,
   readIBU,
+  eventId,
   seasonId,
   seasonOf,
   seasonStartYear,
@@ -55,7 +57,8 @@ export const STANDINGS_REFRESH_DELAY_MS = 30 * 60_000;
  * How long until a race of the current season not yet over is read again, from two days before
  * it to a day after, as the cron watches its event (`activeEvents`): for its start list, its
  * status, then its results and analysis until they are final. Before, with the calendar
- * (`CALENDAR_REFRESH_MS`).
+ * (`CALENDAR_REFRESH_MS`). Its event's races are read again at the same pace, as their status
+ * changes.
  */
 export const RACE_REFRESH_MS = 10 * 60_000;
 
@@ -100,21 +103,52 @@ export function analysisTypeIds(shootings: number): string[] {
   ];
 }
 
-/** The standings of a season the app shows (`Cup.worldCupID`): men's and women's, overall, by discipline and by nation. */
-export function standingsCupIds(season: string): string[] {
+/**
+ * A circuit the app follows, as biathlonresults.com groups the events in its script (`Levels`):
+ * its calendar is `Events?Level=` its `level`, and its standings' ids go on after the season with
+ * its `cup` (`BT2627SWRLCP__SMTS`).
+ */
+export interface Circuit {
+  level: string;
+  cup: string;
+  /**
+   * The season of its first standings, the app showing all of them from then on. Without one,
+   * the standings of a season with events are those its `Cups?SeasonId=` lists, as
+   * biathlonresults.com lists them.
+   */
+  firstStandingsSeason?: string;
+}
+
+/** The World Cup, with the World Championships and the Olympics: "WORLD CUP/WCH". */
+export const WORLD_CUP: Circuit = { level: "1", cup: "SWRLCP", firstStandingsSeason: FIRST_STANDINGS_SEASON };
+
+/**
+ * The IBU Cup, with the Open European Championships: "IBU CUP/ECH". The IBU publishes no list of
+ * its standings across seasons: each season's are those the season lists.
+ */
+export const IBU_CUP: Circuit = { level: "2", cup: "SIBUCP" };
+
+/** The circuits the archiver reads, in order. */
+export const CIRCUITS = [WORLD_CUP, IBU_CUP];
+
+/**
+ * The standings of a season of `circuit` the app can show (`Cup.worldCupID`): men's and women's,
+ * overall, by discipline and by nation.
+ */
+export function standingsCupIds(circuit: Circuit, season: string): string[] {
   return ["SM", "SW"].flatMap((category) =>
-    ["TS", "SP", "PU", "IN", "MS", "NC"].map((discipline) => `BT${season}SWRLCP__${category}${discipline}`),
+    ["TS", "SP", "PU", "IN", "MS", "NC"].map((discipline) => `BT${season}${circuit.cup}__${category}${discipline}`),
   );
 }
 
 /**
  * A unit of work, named by its kind and id, read in order of `priority`, the age of its season,
  * so that the newest seasons come first, then of `due`:
- * - `season:2627`: the calendar, then each event and the standings;
+ * - `season:1:2627`: the calendar of a circuit, by its level, then each event and its standings;
  * - `event:BT2627SWRLCP01`: the races, then each race;
  * - `race:BT2627SWRLCP01SMIN`: the results or the start list, the analysis, then each athlete;
  * - `athlete:BTFRA…`: the biography and the results, which must list `race`, if any;
- * - `standings:2627`: the standings.
+ * - `standings:1:2627`: the standings of a circuit, by its level.
  */
 type Unit = {
   unit: string;
@@ -130,7 +164,8 @@ const REQUESTS: Record<string, number> = {
   event: 1,
   race: 1 + analysisTypeIds(MAX_SHOOTINGS).length,
   athlete: 2,
-  standings: standingsCupIds(FIRST_SEASON).length,
+  // The season's list of standings, then each.
+  standings: 1 + standingsCupIds(WORLD_CUP, FIRST_SEASON).length,
 };
 
 /**
@@ -161,6 +196,10 @@ const MIGRATIONS = [
   // The current season, the only one of priority 0 (`seed`), read once before: read again from
   // now on as long as it lasts, with each of its races (`readSeason`).
   `UPDATE units SET done = 0, attempts = 0, due = 0 WHERE unit LIKE 'season:%' AND priority = 0 AND done = 1;`,
+  // The calendars and the standings, the World Cup's alone before, of each circuit by its level:
+  // the IBU Cup's are added from now on (`seed`).
+  `UPDATE units SET unit = 'season:1:' || substr(unit, 8) WHERE unit LIKE 'season:%';
+   UPDATE units SET unit = 'standings:1:' || substr(unit, 11) WHERE unit LIKE 'standings:%';`,
 ];
 
 /** Applies the migrations `sql` lacks. */
@@ -261,46 +300,52 @@ class Crawl {
   }
 
   /**
-   * Adds every season, once a season starts, with the one that just ended again: its last races,
-   * its standings and its calendar are final now.
+   * Adds every season of each circuit, once a season starts or the circuit is new, with the one
+   * that just ended again: its last races, its standings and its calendar are final now.
    */
   private seed(): void {
-    if (this.sql.exec("SELECT 1 FROM units WHERE unit = ?", `season:${this.season}`).toArray().length > 0) return;
     const current = seasonStartYear(this.season);
-    for (let year = current; year >= seasonStartYear(FIRST_SEASON); year -= 1) {
-      this.add(`season:${seasonOfYear(year)}`, current - year);
+    for (const circuit of CIRCUITS) {
+      const unit = (season: string) => `season:${circuit.level}:${season}`;
+      if (this.sql.exec("SELECT 1 FROM units WHERE unit = ?", unit(this.season)).toArray().length > 0) continue;
+      for (let year = current; year >= seasonStartYear(FIRST_SEASON); year -= 1) {
+        this.add(unit(seasonOfYear(year)), current - year);
+      }
+      this.reopen(unit(seasonOfYear(current - 1)), 1, 0);
     }
-    this.reopen(`season:${seasonOfYear(current - 1)}`, 1, 0);
   }
 
   /**
    * Reads at once each race of the current season that became final, as the cron archives the
-   * races of the events it watches (src/watcher.ts): read from the archive, without asking the
-   * IBU API. A race whose reads fail keeps waiting.
+   * races of the events it watches (src/watcher.ts), and the archiver those of each circuit's
+   * (`readEvent`): read from the archive, without asking the IBU API. A race whose reads fail
+   * keeps waiting.
    */
   private async hastenFinalRaces(): Promise<void> {
-    const events = await this.archived<IBUEvent>("Events", { Level: "1", SeasonId: this.season });
-    for (const event of activeEvents(events, this.now)) {
-      const races = await this.archived<IBUCompetition>("Competitions", { EventId: event.EventId });
-      for (const race of races) {
-        if (!isFinalRace(race)) continue;
-        this.sql.exec(
-          `INSERT INTO units (unit, priority, due) VALUES (?, 0, ?)
-           ON CONFLICT (unit) DO UPDATE SET due = excluded.due
-             WHERE done = 0 AND attempts = 0 AND due > excluded.due`,
-          `race:${race.RaceId}`,
-          this.now,
-        );
+    for (const circuit of CIRCUITS) {
+      const events = await this.archived<IBUEvent>("Events", { Level: circuit.level, SeasonId: this.season });
+      for (const event of activeEvents(events, this.now)) {
+        const races = await this.archived<IBUCompetition>("Competitions", { EventId: event.EventId });
+        for (const race of races) {
+          if (!isFinalRace(race)) continue;
+          this.sql.exec(
+            `INSERT INTO units (unit, priority, due) VALUES (?, 0, ?)
+             ON CONFLICT (unit) DO UPDATE SET due = excluded.due
+               WHERE done = 0 AND attempts = 0 AND due > excluded.due`,
+            `race:${race.RaceId}`,
+            this.now,
+          );
+        }
       }
     }
   }
 
   private async work(unit: Unit): Promise<Outcome> {
-    const [, id = ""] = unit.unit.split(":", 2);
+    const id = unitId(unit);
     try {
       switch (kind(unit)) {
         case "season":
-          return await this.readSeason(id, unit.priority);
+          return await this.readSeason(...circuitSeason(id), unit.priority);
         case "event":
           return await this.readEvent(id, unit.priority);
         case "race":
@@ -308,7 +353,7 @@ class Crawl {
         case "athlete":
           return await this.readAthlete(id, unit.race);
         case "standings":
-          return await this.readStandings(id);
+          return await this.readStandings(...circuitSeason(id));
         default:
           throw new Error("unknown unit");
       }
@@ -319,18 +364,24 @@ class Crawl {
     }
   }
 
-  /** The calendar, read again as long as the current season lasts. */
-  private async readSeason(season: string, priority: number): Promise<Outcome> {
-    const events = await this.read<IBUEvent[]>("Events", { Level: "1", SeasonId: season });
+  /** A circuit's calendar, read again as long as the current season lasts. */
+  private async readSeason(circuit: Circuit, season: string, priority: number): Promise<Outcome> {
+    const events = await this.read<IBUEvent[]>("Events", { Level: circuit.level, SeasonId: season });
     for (const event of events) this.reopen(`event:${event.EventId}`, priority, 0);
-    if (seasonStartYear(season) >= seasonStartYear(FIRST_STANDINGS_SEASON)) {
+    const first = circuit.firstStandingsSeason;
+    if (first ? seasonStartYear(season) >= seasonStartYear(first) : events.length > 0) {
+      const standings = `standings:${circuit.level}:${season}`;
       // The current season's standings, read again after each race (`readRace`), are read before its first.
-      if (season === this.season) this.add(`standings:${season}`, priority);
-      else this.reopen(`standings:${season}`, priority, 0);
+      if (season === this.season) this.add(standings, priority);
+      else this.reopen(standings, priority, 0);
     }
     return season === this.season ? { refreshAt: this.now + CALENDAR_REFRESH_MS } : "done";
   }
 
+  /**
+   * The event's races; in the current season, read again as long as one isn't over, as often as
+   * the next of them (`RACE_REFRESH_MS`): their status, start time and number can change.
+   */
   private async readEvent(event: string, priority: number): Promise<Outcome> {
     const races = await this.read<IBUCompetition[]>("Competitions", { EventId: event });
     const past = isPastSeason(seasonOf(event), this.now);
@@ -340,7 +391,12 @@ class Crawl {
       if (!past) this.add(`race:${race.RaceId}`, priority);
       else if (raceStatus(race) !== "cancelled") this.reopen(`race:${race.RaceId}`, priority, 0);
     }
-    return "done";
+    const delays = past
+      ? []
+      : races
+          .filter((race) => !isRaceOver(race, this.now))
+          .map((race) => raceRefreshDelay(parseIBUDate(race.StartTime), this.now));
+    return delays.length === 0 ? "done" : { refreshAt: this.now + Math.min(...delays) };
   }
 
   /**
@@ -371,7 +427,11 @@ class Crawl {
       else if (final) this.reopen(`athlete:${row.IBUId}`, 0, this.now + ATHLETE_REFRESH_DELAY_MS, race);
       else this.add(`athlete:${row.IBUId}`, 0);
     }
-    if (current && final) this.reopen(`standings:${this.season}`, 0, this.now + STANDINGS_REFRESH_DELAY_MS);
+    if (current && final) {
+      for (const circuit of await this.circuitsListing(eventId(race))) {
+        this.reopen(`standings:${circuit.level}:${this.season}`, 0, this.now + STANDINGS_REFRESH_DELAY_MS);
+      }
+    }
     if (failed) return "failed";
     if (!current || isRaceOver(competition, this.now)) return "done";
     return { refreshAt: this.now + raceRefreshDelay(parseIBUDate(competition?.StartTime ?? ""), this.now) };
@@ -401,8 +461,15 @@ class Crawl {
     return race === null || results.some((row) => row.RaceId === race) ? "done" : "late";
   }
 
-  private async readStandings(season: string): Promise<Outcome> {
-    const failed = await this.readAll(standingsCupIds(season).map((CupId) => ["CupResults", { CupId }]));
+  /** A circuit's standings, those the season lists for a circuit without a first season of standings. */
+  private async readStandings(circuit: Circuit, season: string): Promise<Outcome> {
+    let cupIds = standingsCupIds(circuit, season);
+    if (!circuit.firstStandingsSeason) {
+      const cups = await this.read<unknown>("Cups", { SeasonId: season });
+      const listed = new Set(Array.isArray(cups) ? cups.map((cup: IBUCup) => cup.CupId) : []);
+      cupIds = cupIds.filter((cupId) => listed.has(cupId));
+    }
+    const failed = await this.readAll(cupIds.map((CupId) => ["CupResults", { CupId }]));
     return failed ? "failed" : "done";
   }
 
@@ -436,6 +503,18 @@ class Crawl {
     const archived = await this.env.IBU_ARCHIVE.get(archiveKey(path, new URLSearchParams(query)));
     const list: unknown = archived ? await archived.json() : [];
     return Array.isArray(list) ? (list as T[]) : [];
+  }
+
+  /** The circuits whose archived calendar of the current season lists `event`. */
+  private async circuitsListing(event: string): Promise<Circuit[]> {
+    const listing = await Promise.all(
+      CIRCUITS.map(async (circuit) =>
+        (await this.archived<IBUEvent>("Events", { Level: circuit.level, SeasonId: this.season })).some(
+          (listed) => listed.EventId === event,
+        ),
+      ),
+    );
+    return CIRCUITS.filter((_, index) => listing[index]);
   }
 
   private next(): Unit | undefined {
@@ -477,10 +556,17 @@ class Crawl {
     this.sql.exec("UPDATE units SET done = 1 WHERE unit = ?", unit.unit);
   }
 
-  /** Whether `unit` is read again as long as the current season lasts: its calendar and its races. */
+  /** Whether `unit` is read again as long as the current season lasts: its calendars and its races. */
   private lasts(unit: Unit): boolean {
-    const [kind, id = ""] = unit.unit.split(":", 2);
-    return (kind === "season" && id === this.season) || (kind === "race" && seasonOf(id) === this.season);
+    const id = unitId(unit);
+    switch (kind(unit)) {
+      case "season":
+        return circuitSeason(id)[1] === this.season;
+      case "race":
+        return seasonOf(id) === this.season;
+      default:
+        return false;
+    }
   }
 
   /** Reads `unit` again at `at`. */
@@ -520,6 +606,11 @@ interface RaceAnswer {
   Results?: { IBUId?: string | null; IsTeam?: boolean | null }[] | null;
 }
 
+/** One of the standings a season lists, in `Cups?SeasonId=`. */
+interface IBUCup {
+  CupId?: string | null;
+}
+
 /** The fields of `CISBios` the archiver reads. */
 interface AthleteBio {
   FamilyName?: string | null;
@@ -534,6 +625,18 @@ interface AthleteResults {
 
 function kind(unit: Unit): string {
   return unit.unit.slice(0, unit.unit.indexOf(":"));
+}
+
+function unitId(unit: Unit): string {
+  return unit.unit.slice(unit.unit.indexOf(":") + 1);
+}
+
+/** The circuit and the season of a unit's id like "1:2627", the circuit by its level. */
+function circuitSeason(id: string): [Circuit, string] {
+  const [level, season = ""] = id.split(":");
+  const circuit = CIRCUITS.find((candidate) => candidate.level === level);
+  if (!circuit) throw new Error(`unknown circuit ${level}`);
+  return [circuit, season];
 }
 
 /**

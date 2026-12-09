@@ -156,12 +156,13 @@ interface SeasonRow {
  * is Final or was cancelled for a day past, a cancellation being sometimes called off before the
  * race. An athlete is final once none of their results is of this season or the last: the
  * archiver reads again those who race again (src/archiver.ts), and a biography or results without
- * any result can always change. The calendar and the standings of the current season can always
- * change.
+ * any result can always change. The calendars, the list of standings and the standings of the
+ * current season can always change.
  */
 export function isFinalAnswer(path: string, query: URLSearchParams, body: unknown, now: number): boolean {
   switch (path) {
     case "Events":
+    case "Cups":
       return isPastSeason(query.get("SeasonId"), now);
     case "Competitions":
       return isPastSeason(seasonOf(query.get("EventId")), now) || racesAreOver(body as IBUCompetition[], now);
