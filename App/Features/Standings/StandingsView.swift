@@ -91,9 +91,9 @@ struct StandingsView: View {
                     .accessibilityIdentifier("season")
             }
         }
-        // A circuit's standings start later: a season picked before them gives way to the opening one.
+        // A circuit's standings start later: a season picked before them moves to its first, as on the calendar.
         .onChange(of: circuit) {
-            if let picked = pickedSeason, picked < circuit.firstStandingsSeason { pickedSeason = nil }
+            if let picked = pickedSeason { pickedSeason = max(picked, circuit.firstStandingsSeason) }
         }
         // The task also runs again each time the screen reappears (back from an
         // athlete): it refreshes the list in place, so the scroll position stays.

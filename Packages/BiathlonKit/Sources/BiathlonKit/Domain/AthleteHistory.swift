@@ -26,6 +26,10 @@ public struct AthleteHistory: Sendable {
     public func results(in season: SeasonID, on circuit: Circuit) -> [AthleteResult] {
         results.filter { $0.seasonID == season && $0.circuit == circuit }
     }
+
+    /// The circuit of the season the profile opens on, the World Cup when they raced both: the one
+    /// their nation's screen opens on, wherever the profile was opened from. None before any result.
+    public var latestCircuit: Circuit? { circuits(in: initialSeason).first }
 }
 
 extension IBUClient {

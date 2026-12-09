@@ -125,10 +125,13 @@ struct AthleteView: View {
                 }
                 .accessibilityElement(children: .combine)
                 if let nation = bio.nation {
-                    // The nation opens on the athlete's standings, the men's when the IBU gives no gender.
+                    // The nation opens on the athlete's standings: their latest circuit, and the men's
+                    // when the IBU gives no gender.
                     NavigationLink(
                         Nation.namedTitle(nation),
-                        value: Route.nation(code: nation, category: bio.gender?.category ?? .men, circuit: .worldCup))
+                        value: Route.nation(
+                            code: nation, category: bio.gender?.category ?? .men,
+                            circuit: history.state.value?.latestCircuit ?? .worldCup))
                 }
                 if let article = wikipedia.state.value?.article(preferring: Locale.preferredLanguages) {
                     Link("Wikipedia", destination: article)

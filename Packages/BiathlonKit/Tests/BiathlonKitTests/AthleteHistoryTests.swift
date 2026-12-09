@@ -55,6 +55,25 @@ struct AthleteHistoryTests {
         #expect(history.circuits(in: SeasonID(rawValue: "2425")) == [.ibuCup])
     }
 
+    /// Their nation opens on the circuit of their latest season, the World Cup when they raced both.
+    @Test func circuitOfTheLatestSeason() throws {
+        let promoted = try Self.history(
+            [
+                Self.result("BT2526SWRLCP09SMSP", season: "25/26"),
+                Self.result("BT2526SIBUCP05SMSP", season: "25/26", level: "IBU C."),
+                Self.result("BT2425SIBUCP01SMSP", season: "24/25", level: "IBU C."),
+            ], now: "2026-10-26T12:00:00Z")
+        #expect(promoted.latestCircuit == .worldCup)
+        let relegated = try Self.history(
+            [
+                Self.result("BT2526SIBUCP05SMSP", season: "25/26", level: "IBU C."),
+                Self.result("BT2425SWRLCP09SMSP", season: "24/25"),
+            ], now: "2026-10-26T12:00:00Z")
+        #expect(relegated.latestCircuit == .ibuCup)
+        let newcomer = try Self.history([], now: "2026-10-26T12:00:00Z")
+        #expect(newcomer.latestCircuit == nil)
+    }
+
     /// Before the athlete's first race of the season, the profile opens on their last season, as the standings do.
     @Test func opensOnTheLastSeasonWithResults() throws {
         let preseason = try Self.history(
