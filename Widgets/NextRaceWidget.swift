@@ -62,8 +62,10 @@ nonisolated struct NextRaceEntry: TimelineEntry {
     }
 }
 
-/// What a person picks in the widget's settings (Edit Widget): its circuit.
-nonisolated struct NextRaceConfiguration: WidgetConfigurationIntent {
+/// What a person picks in the widget's settings (Edit Widget): its circuit. On the main actor, as
+/// the app's intents are: `nonisolated` would make its `@Parameter` a nonisolated mutable stored
+/// property, which Swift refuses.
+struct NextRaceConfiguration: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Choose Circuit"
     static let description = IntentDescription("The circuit of the race the widget shows.")
 
