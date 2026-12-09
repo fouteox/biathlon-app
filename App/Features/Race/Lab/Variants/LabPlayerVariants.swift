@@ -464,7 +464,8 @@
                     }
                 }
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { linesWidth = max(1, $0) })
-                .gesture(scrub, isEnabled: scrubs)
+                // Ahead of the buttons: a finger that moves seeks, one that only taps goes to the moment.
+                .highPriorityGesture(scrub, isEnabled: scrubs)
                 VStack(spacing: 0) {
                     Text(verbatim: moments[current].name)
                         .font(.subheadline.weight(.semibold))
