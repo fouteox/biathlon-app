@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import fixture from "../../Packages/BiathlonKit/Tests/BiathlonKitTests/Fixtures/live-activity.json";
 import liveRaceFixture from "../../Packages/BiathlonKit/Tests/BiathlonKitTests/Fixtures/live-race.json";
 import worker from "../src/index";
-import { snapshot, type IBUCompetition, type RaceSnapshot } from "../src/ibu";
+import { seasonId, snapshot, type IBUCompetition, type IBUEvent, type RaceSnapshot } from "../src/ibu";
 import {
   ACTIVITY_LIFETIME_MS,
   broadcastPriority,
@@ -34,7 +34,7 @@ import { buildPayload } from "../src/payload";
 import { PushLots } from "../src/pushLots";
 import { PushSender } from "../src/pushSender";
 import { LIVE_RESULTS_INTERVAL_MS, syncRace } from "../src/raceActivity";
-import { claimCronRun, drainOutbox, pollRaces, pruneRaces } from "../src/watcher";
+import { claimCronRun, drainOutbox, pollRaces, pruneCalendars, pruneRaces } from "../src/watcher";
 import { answer } from "./network";
 
 // Shared with the app's BiathlonKit tests, which decode each `content-state` with
@@ -91,6 +91,8 @@ const [live, relay] = cases as [(typeof cases)[number], (typeof cases)[number]];
 /** What the activity shows of the shared race as it is run, at a split. */
 const atASplit = liveRaceFixture.activities[0]!.activity as LiveContent;
 const RACE_ID = "BT2627SWRLCP01SMIN";
+/** A race of the IBU Cup, the second circuit the app follows. */
+const IBU_CUP_RACE_ID = "BT2627SIBUCP01SMIN";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -1104,6 +1106,21 @@ describe("pruning", () => {
     expect(results.map(({ id }) => id)).toEqual(["BT2526SWRLCP09SWMS", RACE_ID]);
   });
 
+  it("forgets the calendars of past seasons, and any the current season's circuits don't use", async () => {
+    const env = await makeEnv();
+    const insert = env.DB.prepare("INSERT INTO settings (key, value, updated_at) VALUES (?1, '[]', 0)");
+    await env.DB.batch(
+      ["events_2526", "events_2627", "events_1_2526", "events_1_2627", "events_2_2627", "cron_minute"].map((key) =>
+        insert.bind(key),
+      ),
+    );
+
+    await pruneCalendars(env.DB, Date.parse("2026-12-10T03:00:00Z"));
+
+    const { results } = await env.DB.prepare("SELECT key FROM settings ORDER BY key").all<{ key: string }>();
+    expect(results.map(({ key }) => key)).toEqual(["cron_minute", "events_1_2627", "events_2_2627"]);
+  });
+
   it("prunes once a day, in the cron run of 03:00 UTC", async () => {
     const env = await makeEnv();
     await env.DB.prepare(
@@ -1117,12 +1134,18 @@ describe("pruning", () => {
     // 03:00 UTC on the July 1 that starts a season after the race's.
     const pruning = Date.UTC(new Date(START).getUTCFullYear() + 1, 6, 1, 3);
 
+    // The World Cup's calendar alone, cached before the IBU Cup.
+    const legacyCalendar = "SELECT key FROM settings WHERE key = 'events_0000'";
+    await env.DB.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('events_0000', '[]', 0)").run();
+
     await run(pruning - MINUTE);
     expect((await env.DB.prepare("SELECT id FROM races").all()).results).toEqual([{ id: RACE_ID }]);
+    expect(await env.DB.prepare(legacyCalendar).first()).not.toBeNull();
 
     await run(pruning);
     expect(await channels(env)).toEqual([]);
     expect((await env.DB.prepare("SELECT id FROM races").all()).results).toEqual([]);
+    expect(await env.DB.prepare(legacyCalendar).first()).toBeNull();
   });
 });
 
@@ -1259,53 +1282,132 @@ describe("alerts", () => {
     expect((await env.DB.prepare(PERSISTED).all()).results).toEqual([]);
   });
 
+  /** Registers a device for alerts, as `PUT /v1/devices/:token` does. */
+  async function register(
+    env: Env,
+    token: string,
+    input: { categories: string[]; levels?: string[]; cancellation?: boolean },
+  ) {
+    const key = `key-${token}`;
+    await env.DB.prepare(
+      "INSERT INTO app_attest_keys (key_id, public_key, environment, counter, receipt, created_at) VALUES (?1, '', 'development', 0, '', 0)",
+    )
+      .bind(key)
+      .run();
+    const device = parseRegistration(token, {
+      environment: "sandbox",
+      cancellation: true,
+      rescheduling: true,
+      locale: "fr",
+      timeZone: "Europe/Paris",
+      ...input,
+    });
+    if (typeof device === "string") throw new Error(device);
+    await saveDevice(env.DB, device, key, 0);
+  }
+
+  /** The IBU API's calendar of each circuit, by level, and each event's races, by event. */
+  function answerCalendar(calendars: Record<string, IBUEvent[]>, races: Record<string, IBUCompetition[]>) {
+    answer(({ url }) => {
+      const query = new URL(url).searchParams;
+      if (url.includes("/Events")) return Response.json(calendars[query.get("Level") ?? ""] ?? []);
+      if (url.includes("/Competitions")) return Response.json(races[query.get("EventId") ?? ""] ?? []);
+      return undefined;
+    });
+  }
+
+  /** The event of a race, from three days before it to three days after. */
+  const eventOf = (raceId: string): IBUEvent => ({
+    EventId: raceId.slice(0, 14),
+    StartDate: day(START - 3 * DAY),
+    EndDate: day(START + 3 * DAY),
+  });
+
+  const cancelled = (raceId: string): IBUCompetition => ({
+    RaceId: raceId,
+    catId: "SM",
+    ShortDescription: "Men's 20km Individual",
+    StartTime: iso(START),
+    StatusId: 6,
+  });
+
   it("queues an alert for the devices that follow the race's category and this kind of change", async () => {
     const env = await makeEnv();
-    const register = async (token: string, categories: string[], cancellation = true) => {
-      const key = `key-${token}`;
-      await env.DB.prepare(
-        "INSERT INTO app_attest_keys (key_id, public_key, environment, counter, receipt, created_at) VALUES (?1, '', 'development', 0, '', 0)",
-      )
-        .bind(key)
-        .run();
-      const device = parseRegistration(token, {
-        environment: "sandbox",
-        categories,
-        cancellation,
-        rescheduling: true,
-        locale: "fr",
-        timeZone: "Europe/Paris",
-      });
-      if (typeof device === "string") throw new Error(device);
-      await saveDevice(env.DB, device, key, 0);
-    };
-    await register("aa".repeat(32), ["SW", "SM"]);
-    await register("bb".repeat(32), ["SW", "MX"]);
-    await register("cc".repeat(32), ["SM"], false);
+    await register(env, "aa".repeat(32), { categories: ["SW", "SM"] });
+    await register(env, "bb".repeat(32), { categories: ["SW", "MX"] });
+    await register(env, "cc".repeat(32), { categories: ["SM"], cancellation: false });
     const stored = await env.DB.prepare("SELECT categories FROM devices WHERE token = ?1")
       .bind("aa".repeat(32))
       .first();
     expect(stored).toEqual({ categories: '["SW","SM"]' });
-    answer(({ url }) =>
-      url.includes("/Events")
-        ? Response.json([
-            { EventId: RACE_ID.slice(0, 14), StartDate: day(START - 3 * DAY), EndDate: day(START + 3 * DAY) },
-          ])
-        : Response.json([
-            {
-              RaceId: RACE_ID,
-              catId: "SM",
-              ShortDescription: "Men's 20km Individual",
-              StartTime: iso(START),
-              StatusId: 6,
-            },
-          ]),
-    );
+    answerCalendar({ "1": [eventOf(RACE_ID)] }, { [eventOf(RACE_ID).EventId]: [cancelled(RACE_ID)] });
 
     await pollRaces(env, NOW);
 
     const queued = await env.DB.prepare("SELECT token, kind FROM outbox ORDER BY token").all();
     expect(queued.results).toEqual([{ token: "aa".repeat(32), kind: "cancelled" }]);
+  });
+
+  it("queues the alerts of each circuit's races for the devices that follow that circuit", async () => {
+    const env = await makeEnv();
+    await env.DB.prepare(
+      "INSERT INTO races (id, category, name, start_time, status, updated_at) VALUES (?1, 'SM', 'Men''s 20km Individual', ?2, 'scheduled', 0)",
+    )
+      .bind(IBU_CUP_RACE_ID, iso(START))
+      .run();
+    await register(env, "aa".repeat(32), { categories: ["SM"], levels: ["1"] });
+    await register(env, "bb".repeat(32), { categories: ["SM"], levels: ["2"] });
+    await register(env, "cc".repeat(32), { categories: ["SM"], levels: ["1", "2"] });
+    // Registered by an app version that only follows the World Cup.
+    await register(env, "dd".repeat(32), { categories: ["SM"] });
+    answerCalendar(
+      { "1": [eventOf(RACE_ID)], "2": [eventOf(IBU_CUP_RACE_ID)] },
+      {
+        [eventOf(RACE_ID).EventId]: [cancelled(RACE_ID)],
+        [eventOf(IBU_CUP_RACE_ID).EventId]: [cancelled(IBU_CUP_RACE_ID)],
+      },
+    );
+
+    await pollRaces(env, NOW);
+
+    const queued = await env.DB.prepare("SELECT race_id AS raceId, token FROM outbox ORDER BY race_id, token").all();
+    expect(queued.results).toEqual([
+      { raceId: IBU_CUP_RACE_ID, token: "bb".repeat(32) },
+      { raceId: IBU_CUP_RACE_ID, token: "cc".repeat(32) },
+      { raceId: RACE_ID, token: "aa".repeat(32) },
+      { raceId: RACE_ID, token: "cc".repeat(32) },
+      { raceId: RACE_ID, token: "dd".repeat(32) },
+    ]);
+  });
+
+  it("watches the races of each circuit's events under way, reading each calendar every 6 hours", async () => {
+    const env = await makeEnv();
+    const scheduled = (raceId: string): IBUCompetition => ({ ...cancelled(raceId), StatusId: 1 });
+    answerCalendar(
+      { "1": [eventOf(RACE_ID)], "2": [eventOf(IBU_CUP_RACE_ID)] },
+      {
+        [eventOf(RACE_ID).EventId]: [scheduled(RACE_ID)],
+        [eventOf(IBU_CUP_RACE_ID).EventId]: [scheduled(IBU_CUP_RACE_ID)],
+      },
+    );
+    // Ahead of the calendar's answers, which it hands the requests on to.
+    const requested: string[] = [];
+    answer(({ url }) => {
+      requested.push(new URL(url).search);
+      return undefined;
+    });
+
+    const { races } = await pollRaces(env, NOW);
+    await pollRaces(env, NOW + MINUTE);
+
+    expect(races.map(({ id }) => id)).toEqual([RACE_ID, IBU_CUP_RACE_ID]);
+    const { results } = await env.DB.prepare("SELECT id FROM races ORDER BY id").all<{ id: string }>();
+    expect(results.map(({ id }) => id)).toEqual([IBU_CUP_RACE_ID, RACE_ID]);
+    const calendars = requested.filter((search) => search.includes("Level"));
+    expect(calendars.toSorted()).toEqual([
+      `?SeasonId=${seasonId(new Date(NOW))}&Level=1`,
+      `?SeasonId=${seasonId(new Date(NOW))}&Level=2`,
+    ]);
   });
 
   it("converts the categories written comma-separated before they were JSON", async () => {
@@ -1330,6 +1432,24 @@ describe("alerts", () => {
       { categories: "[]" },
       { categories: '["SM"]' },
     ]);
+  });
+
+  it("keeps the devices registered before the IBU Cup on the World Cup's alerts alone", async () => {
+    // The database as migration 0011 left it, which the deployed version writes until the next deploy.
+    await reset();
+    await applyD1Migrations(
+      testEnv.DB,
+      testEnv.TEST_MIGRATIONS.filter(({ name }) => name < "0012"),
+    );
+    await testEnv.DB.prepare(
+      "INSERT INTO devices (token, environment, categories, cancellation, rescheduling, locale, time_zone, updated_at) VALUES (?1, 'sandbox', '[\"SM\"]', 1, 1, 'fr', 'Europe/Paris', 0)",
+    )
+      .bind("aa".repeat(32))
+      .run();
+
+    await applyD1Migrations(testEnv.DB, testEnv.TEST_MIGRATIONS);
+
+    expect(await testEnv.DB.prepare("SELECT levels FROM devices").first()).toEqual({ levels: '["1"]' });
   });
 
   it("deletes what the Android app left, and keeps the iPhones' devices, alerts and channels", async () => {
@@ -1363,7 +1483,10 @@ describe("alerts", () => {
       setting.bind("google_access_token"),
     ]);
 
-    await applyD1Migrations(env.DB, testEnv.TEST_MIGRATIONS);
+    await applyD1Migrations(
+      env.DB,
+      testEnv.TEST_MIGRATIONS.filter(({ name }) => name < "0012"),
+    );
 
     const rows = async (query: string) => (await env.DB.prepare(query).all()).results;
     expect(await rows("SELECT * FROM devices")).toEqual([

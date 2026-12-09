@@ -21,7 +21,7 @@ import { isPurpose, issueChallenge } from "./challenges";
 import { authorize, pruneKeys, registerKey } from "./keys";
 import { channelFor, pruneChannels } from "./live";
 import { TV_COVERAGE } from "./tvCoverage";
-import { claimCronRun, pruneRaces, runCron } from "./watcher";
+import { claimCronRun, pruneCalendars, pruneRaces, runCron } from "./watcher";
 
 export { IBUArchiver } from "./archiver";
 export { LiveFeed } from "./liveFeed";
@@ -98,6 +98,7 @@ export default {
         // After the starts and the channels that reference the races.
         await pruneChannels(env.DB, controller.scheduledTime);
         await pruneRaces(env.DB, controller.scheduledTime);
+        await pruneCalendars(env.DB, controller.scheduledTime);
       }
       // Last: the alerts and the Live Activities don't wait for the archive.
       await env.IBU_ARCHIVER.getByName(ARCHIVER_NAME).crawl(controller.scheduledTime);

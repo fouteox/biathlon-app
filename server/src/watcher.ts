@@ -1,4 +1,5 @@
 import type { APNsEnvironment } from "./apns";
+import { CIRCUITS } from "./archiver";
 import { detectChange, hasChanged, type RaceChange } from "./changes";
 import { deleteDevices } from "./devices";
 import {
@@ -79,16 +80,17 @@ export async function pollRaces(
   now: number,
   budget = new SubrequestBudget(),
 ): Promise<{ changes: RaceChange[]; races: RaceSnapshot[] }> {
-  const events = activeEvents(await worldCupEvents(env, now, budget), now);
+  const events = activeEvents(await calendar(env, now, budget), now);
   if (events.length === 0) return { changes: [], races: [] };
 
-  const current: RaceSnapshot[] = [];
+  // Each race with its circuit's level, which the devices choose their alerts by.
+  const current: { race: RaceSnapshot; level: string }[] = [];
   for (const event of events) {
     const races = await fetchIBU<IBUCompetition[]>(env, "Competitions", { EventId: event.EventId }, budget);
-    current.push(...races.map(snapshot));
+    current.push(...races.map((race) => ({ race: snapshot(race), level: event.level })));
   }
 
-  const ids = current.map((race) => race.id);
+  const ids = current.map(({ race }) => race.id);
   const { results } = await env.DB.prepare(
     "SELECT id, category, name, start_time AS startTime, status FROM races WHERE id IN (SELECT value FROM json_each(?1))",
   )
@@ -98,12 +100,12 @@ export async function pollRaces(
 
   const changes: RaceChange[] = [];
   const writes: D1PreparedStatement[] = [];
-  for (const race of current) {
+  for (const { race, level } of current) {
     const before = previous.get(race.id);
     const change = detectChange(before, race);
     if (change) {
       changes.push(change);
-      writes.push(enqueue(env.DB, change, now));
+      writes.push(enqueue(env.DB, change, level, now));
     }
     if (hasChanged(before, race)) {
       writes.push(
@@ -116,7 +118,7 @@ export async function pollRaces(
     }
   }
   if (writes.length > 0) await env.DB.batch(writes);
-  return { changes, races: current };
+  return { changes, races: current.map(({ race }) => race) };
 }
 
 /**
@@ -133,16 +135,20 @@ export async function pruneRaces(db: D1Database, now: number): Promise<void> {
     .run();
 }
 
-/** Queues one alert per device subscribed to the race's category and to this kind of change. */
-function enqueue(db: D1Database, change: RaceChange, now: number): D1PreparedStatement {
+/**
+ * Queues one alert per device subscribed to this kind of change, to the race's category and to its
+ * circuit, by `level`.
+ */
+function enqueue(db: D1Database, change: RaceChange, level: string, now: number): D1PreparedStatement {
   const preference = change.kind === "cancelled" ? "cancellation" : "rescheduling";
   return db
     .prepare(
       `INSERT INTO outbox (token, environment, kind, race_id, race_name, start_time, locale, time_zone, created_at)
        SELECT token, environment, ?1, ?2, ?3, ?4, locale, time_zone, ?5 FROM devices
-       WHERE ${preference} = 1 AND ?6 IN (SELECT value FROM json_each(categories))`,
+       WHERE ${preference} = 1 AND ?6 IN (SELECT value FROM json_each(categories))
+         AND ?7 IN (SELECT value FROM json_each(levels))`,
     )
-    .bind(change.kind, change.race.id, change.race.name, change.race.startTime, now, change.race.category);
+    .bind(change.kind, change.race.id, change.race.name, change.race.startTime, now, change.race.category, level);
 }
 
 interface OutboxRow {
@@ -221,17 +227,37 @@ export async function drainOutbox(
   if (unregistered.length > 0) await deleteDevices(env.DB, [...new Set(unregistered)]);
 }
 
-/** World Cup events (Level=1) of the current season, cached in D1. */
-async function worldCupEvents(env: Env, now: number, budget: SubrequestBudget): Promise<IBUEvent[]> {
+/** An event of a circuit the app follows, with the level of the calendar that lists it. */
+interface CircuitEvent extends IBUEvent {
+  level: string;
+}
+
+/** The events of each circuit the app follows (`CIRCUITS`) in the current season. */
+async function calendar(env: Env, now: number, budget: SubrequestBudget): Promise<CircuitEvent[]> {
   const season = seasonId(new Date(now));
-  const key = `events_${season}`;
+  const events: CircuitEvent[] = [];
+  for (const { level } of CIRCUITS) {
+    events.push(...(await circuitEvents(env, level, season, now, budget)).map((event) => ({ ...event, level })));
+  }
+  return events;
+}
+
+/** The events of the circuit of `level` (`Events?Level=`) in `season`, cached in D1. */
+async function circuitEvents(
+  env: Env,
+  level: string,
+  season: string,
+  now: number,
+  budget: SubrequestBudget,
+): Promise<IBUEvent[]> {
+  const key = calendarKey(level, season);
   const cached = await env.DB.prepare("SELECT value, updated_at FROM settings WHERE key = ?1").bind(key).first<{
     value: string;
     updated_at: number;
   }>();
   if (cached && now - cached.updated_at < CALENDAR_REFRESH_MS) return JSON.parse(cached.value) as IBUEvent[];
 
-  const events = await fetchIBU<IBUEvent[]>(env, "Events", { SeasonId: season, Level: "1" }, budget);
+  const events = await fetchIBU<IBUEvent[]>(env, "Events", { SeasonId: season, Level: level }, budget);
   const slim = events.map(({ EventId, StartDate, EndDate }) => ({ EventId, StartDate, EndDate }));
   await env.DB.prepare(
     `INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
@@ -240,4 +266,22 @@ async function worldCupEvents(env: Env, now: number, budget: SubrequestBudget): 
     .bind(key, JSON.stringify(slim), now)
     .run();
   return slim;
+}
+
+/** The setting that caches a circuit's calendar of a season. */
+function calendarKey(level: string, season: string): string {
+  return `events_${level}_${season}`;
+}
+
+/**
+ * Deletes the calendars cached for past seasons, which the watcher no longer reads, and any other
+ * the current season's circuits don't use, such as the World Cup's alone, cached before the IBU Cup.
+ */
+export async function pruneCalendars(db: D1Database, now: number): Promise<void> {
+  const season = seasonId(new Date(now));
+  const kept = CIRCUITS.map(({ level }) => calendarKey(level, season));
+  await db
+    .prepare("DELETE FROM settings WHERE key GLOB 'events_*' AND key NOT IN (SELECT value FROM json_each(?1))")
+    .bind(JSON.stringify(kept))
+    .run();
 }
