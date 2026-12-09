@@ -32,7 +32,7 @@ public struct LiveRace: Decodable, Hashable, Sendable {
         /// Its distance from the start, in kilometres.
         public let km: Double?
 
-        public enum Kind: String, Decodable, Sendable {
+        public enum Kind: String, Codable, Sendable {
             /// An intermediate on the course.
             case split
             /// The way out of a shooting.
@@ -131,7 +131,8 @@ public struct LiveRace: Decodable, Hashable, Sendable {
         }
     }
 
-    public struct Shooting: Decodable, Hashable, Sendable {
+    /// Encodable too, for the Live Activity that shows one (`RaceLiveState.RangeExit`).
+    public struct Shooting: Codable, Hashable, Sendable {
         public let lane: Int?
         /// Each shot, spare rounds included, in order: `true` for a hit. `nil` when only the totals are known.
         public let shots: [Bool]?

@@ -118,5 +118,163 @@
         ]
       }
     ]
-  }
+  },
+  "activities": [
+    {
+      "name": "the first at the last point passed, and the last shooting left among the first three there",
+      "race": {
+        "points": [
+          { "id": "I1", "kind": "split", "km": 2.5 },
+          { "id": "ST1", "kind": "shooting", "shooting": 1 },
+          { "id": "I2", "kind": "split", "km": 5 },
+          { "id": "finish", "kind": "finish" }
+        ],
+        "athletes": [
+          {
+            "bib": "1", "name": "MARTIN Lou", "shortName": "MARTIN L.", "nation": "FRA", "start": 1796908500000,
+            "passings": [
+              { "point": "I1", "time": 395400, "rank": 1, "behind": 0 },
+              { "point": "ST1", "time": 545100, "rank": 2, "behind": 2300 },
+              { "point": "I2", "time": 952800, "rank": 1, "behind": 0 }
+            ],
+            "shootings": [
+              { "lane": 1, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true }
+            ]
+          },
+          {
+            "bib": "2", "name": "WEBER Anna", "shortName": "WEBER A.", "nation": "GER", "start": 1796908530000,
+            "passings": [
+              { "point": "I1", "time": 401000, "rank": 2, "behind": 5600 },
+              { "point": "ST1", "time": 542800, "rank": 1, "behind": 0 },
+              { "point": "I2", "time": 958100, "rank": 2, "behind": 5300 }
+            ],
+            "shootings": [
+              { "lane": 2, "shots": [true, true, false, true, true], "targets": [true, true, false, true, true], "penalties": 1, "done": true }
+            ]
+          },
+          {
+            "bib": "3", "name": "HAUGEN Ida", "shortName": "HAUGEN I.", "nation": "NOR", "start": 1796908560000,
+            "passings": [
+              { "point": "I1", "time": 410900, "rank": 3, "behind": 15500 },
+              { "point": "ST1", "time": 560000, "rank": 3, "behind": 17200 }
+            ],
+            "shootings": [
+              { "lane": 3, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true }
+            ]
+          },
+          {
+            "bib": "4", "name": "LUND Elin", "shortName": "LUND E.", "nation": "SWE", "start": 1796908590000,
+            "passings": [
+              { "point": "I1", "time": 425400, "rank": 4, "behind": 30000 },
+              { "point": "ST1", "time": 601000, "rank": 4, "behind": 58200 }
+            ],
+            "shootings": [
+              { "lane": 4, "shots": [false, true, false, true, false], "targets": [false, true, false, true, false], "penalties": 3, "done": true }
+            ]
+          }
+        ]
+      },
+      "activity": {
+        "leaders": [
+          { "rank": "1", "name": "MARTIN L.", "nation": "FRA", "result": "15:52.8" },
+          { "rank": "2", "name": "WEBER A.", "nation": "GER", "result": "+5.3" }
+        ],
+        "point": { "kind": "split", "number": 2, "km": 5 },
+        "rangeExit": {
+          "number": 1, "name": "HAUGEN I.", "nation": "NOR",
+          "shooting": { "lane": 3, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true },
+          "rank": 3, "behind": "+17.2"
+        }
+      }
+    },
+    {
+      "name": "a relay, its teams out of the race left out",
+      "race": {
+        "points": [
+          { "id": "ST1", "kind": "shooting", "shooting": 1, "leg": 1 },
+          { "id": "L1", "kind": "split", "km": 6, "leg": 1 },
+          { "id": "ST2", "kind": "shooting", "shooting": 1, "leg": 2 }
+        ],
+        "athletes": [
+          {
+            "bib": "1", "name": "FRANCE", "nation": "FRA",
+            "passings": [
+              { "point": "ST1", "time": 545100, "rank": 1, "behind": 0 },
+              { "point": "L1", "time": 1201300, "rank": 1, "behind": 0 }
+            ],
+            "shootings": [
+              { "lane": 1, "shots": [true, true, true, true, false, true], "targets": [true, true, true, true, true], "penalties": 0, "spares": 1, "done": true },
+              { "lane": 1, "shots": [true, false], "penalties": 0, "done": false }
+            ]
+          },
+          {
+            "bib": "2", "name": "NORWAY", "nation": "NOR",
+            "passings": [
+              { "point": "ST1", "time": 548200, "rank": 2, "behind": 3100 },
+              { "point": "L1", "time": 1210400, "rank": 2, "behind": 9100 }
+            ],
+            "shootings": [
+              { "lane": 2, "shots": [true, false, true, true, false, true, true], "targets": [true, true, true, true, true], "penalties": 0, "spares": 2, "done": true }
+            ]
+          },
+          {
+            "bib": "3", "name": "SWEDEN", "nation": "SWE", "irm": "LAP",
+            "passings": [{ "point": "ST1", "time": 552000, "rank": 3, "behind": 6900 }],
+            "shootings": [
+              { "lane": 3, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "spares": 0, "done": true }
+            ]
+          }
+        ]
+      },
+      "activity": {
+        "leaders": [
+          { "rank": "1", "name": "FRANCE", "nation": "FRA", "result": "20:01.3" },
+          { "rank": "2", "name": "NORWAY", "nation": "NOR", "result": "+9.1" }
+        ],
+        "point": { "kind": "split", "number": 1, "km": 6 },
+        "rangeExit": {
+          "number": 1, "name": "NORWAY", "nation": "NOR",
+          "shooting": { "lane": 2, "shots": [true, false, true, true, false, true, true], "targets": [true, true, true, true, true], "penalties": 0, "spares": 2, "done": true },
+          "rank": 2, "behind": "+3.1"
+        }
+      }
+    },
+    {
+      "name": "the first at the finish, which goes unnamed",
+      "race": {
+        "points": [
+          { "id": "ST1", "kind": "shooting", "shooting": 1 },
+          { "id": "finish", "kind": "finish" }
+        ],
+        "athletes": [
+          {
+            "bib": "1", "name": "DOE Ann", "shortName": "DOE A.", "nation": "USA",
+            "passings": [
+              { "point": "ST1", "time": 545100, "rank": 1, "behind": 0 },
+              { "point": "finish", "time": 1301200, "rank": 1, "behind": 0 }
+            ],
+            "shootings": [
+              { "lane": 1, "shots": [true, true, true, true, false], "targets": [true, true, true, true, false], "penalties": 1, "done": true }
+            ]
+          },
+          {
+            "bib": "2", "name": "ROSS Eva", "shortName": "ROSS E.", "nation": "CAN",
+            "passings": [
+              { "point": "ST1", "time": 548200, "rank": 2, "behind": 3100 },
+              { "point": "finish", "time": 1310300, "rank": 2, "behind": 9100 }
+            ],
+            "shootings": [{ "lane": 2, "penalties": 0, "done": true }]
+          },
+          { "bib": "3", "name": "KIM Mia", "shortName": "KIM M.", "nation": "KOR", "irm": "DNF", "passings": [], "shootings": [] }
+        ]
+      },
+      "activity": {
+        "leaders": [
+          { "rank": "1", "name": "DOE A.", "nation": "USA", "result": "21:41.2" },
+          { "rank": "2", "name": "ROSS E.", "nation": "CAN", "result": "+9.1" }
+        ],
+        "rangeExit": { "number": 1, "name": "ROSS E.", "nation": "CAN", "shooting": { "lane": 2, "penalties": 0, "done": true }, "rank": 2, "behind": "+3.1" }
+      }
+    }
+  ]
 }

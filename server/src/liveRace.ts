@@ -1,6 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
 import { parseIBUDate } from "./ibu";
-import type { IBUResultRow, IBUResults } from "./live";
+import {
+  LEADER_COUNT,
+  type IBUResultRow,
+  type IBUResults,
+  type Leader,
+  type LiveContent,
+  type RangeExit,
+} from "./live";
 
 /**
  * A race as it is run, shot by shot: its timing points, and each athlete's passings and
@@ -171,11 +178,132 @@ export function parseRaceTime(text: string | null | undefined): number | undefin
   return Math.round(((Number(hours) * 60 + Number(minutes)) * 60 + Number(seconds)) * 1000);
 }
 
-/** The storage keys: the points, the athletes' bibs in the order they came, each athlete, the last change. */
+/**
+ * A race time in milliseconds as the IBU writes it, to the tenth (the rest dropped): "41.2",
+ * "23:15.6", "1:07:49.9", as the app does (`Duration.raceTime` in BiathlonKit).
+ */
+export function formatRaceTime(ms: number): string {
+  const tenths = Math.max(0, Math.floor(ms / 100));
+  const [hours, minutes, seconds, tenth] = [
+    Math.floor(tenths / 36_000),
+    Math.floor(tenths / 600) % 60,
+    Math.floor(tenths / 10) % 60,
+    tenths % 10,
+  ];
+  const twoDigits = (value: number) => String(value).padStart(2, "0");
+  if (hours > 0) return `${hours}:${twoDigits(minutes)}:${twoDigits(seconds)}.${tenth}`;
+  if (minutes > 0) return `${minutes}:${twoDigits(seconds)}.${tenth}`;
+  return `${seconds}.${tenth}`;
+}
+
+/** A gap to the first in milliseconds as the IBU writes it: "+1.8", "+1:20.1". */
+export function formatRaceGap(ms: number): string {
+  return `+${formatRaceTime(ms)}`;
+}
+
+/**
+ * What the race's Live Activity shows of the race as it is run, once it tells more than its
+ * results, as the app's race screen does (`LiveRace.tellsMoreThanResults` in BiathlonKit): the
+ * first at the last point anyone passed, that point unless it is the finish, and the last
+ * shooting someone left in the first places at its way out. `undefined` until then: the results
+ * tell as much.
+ */
+export function activityOf(race: LiveRaceState): LiveContent | undefined {
+  if (!tellsMoreThanResults(race)) return undefined;
+  const point = race.points.findLast((point) => race.athletes.some((athlete) => passingAt(athlete, point)));
+  const exit = lastRangeExit(race);
+  return {
+    leaders: point ? leadersAt(race, point) : [],
+    ...(point && point.kind !== "finish"
+      ? {
+          point: {
+            kind: point.kind,
+            number: numberOf(race, point),
+            ...(point.km === undefined ? {} : { km: point.km }),
+          },
+        }
+      : {}),
+    ...(exit ? { rangeExit: exit } : {}),
+  };
+}
+
+/** Someone on the range, or someone past a point before the finish. */
+function tellsMoreThanResults(race: LiveRaceState): boolean {
+  return (
+    race.athletes.some((athlete) => !athlete.irm && athlete.shootings.at(-1)?.done === false) ||
+    race.points.some((point) => point.kind !== "finish" && race.athletes.some((athlete) => passingAt(athlete, point)))
+  );
+}
+
+function passingAt(athlete: LiveAthlete, point: LivePoint): LivePassing | undefined {
+  return athlete.passings.find((passing) => passing.point === point.id);
+}
+
+/** The point's number among the race's points of its kind, from 1: "Shooting 5" names a relay's fifth. */
+function numberOf(race: LiveRaceState, point: LivePoint): number {
+  return race.points.slice(0, race.points.indexOf(point) + 1).filter((other) => other.kind === point.kind).length;
+}
+
+/** The first at `point`, by rank: the first's time there, then each follower's gap. */
+function leadersAt(race: LiveRaceState, point: LivePoint): Leader[] {
+  return race.athletes
+    .flatMap((athlete) => {
+      const passing = passingAt(athlete, point);
+      return passing ? [{ athlete, passing }] : [];
+    })
+    .sort((one, other) => one.passing.rank - other.passing.rank || one.passing.time - other.passing.time)
+    .slice(0, LEADER_COUNT)
+    .map(({ athlete, passing }, index) => {
+      const result =
+        index === 0 ? formatRaceTime(passing.time) : passing.behind > 0 ? formatRaceGap(passing.behind) : undefined;
+      // Absent rather than undefined, as the results' leaders (`liveState`).
+      return {
+        rank: String(passing.rank),
+        name: athlete.shortName ?? athlete.name,
+        ...(athlete.nation ? { nation: athlete.nation } : {}),
+        ...(result ? { result } : {}),
+      };
+    });
+}
+
+/**
+ * The shooting left last by someone still in the race and in the first places at its way out:
+ * by the time of day, each athlete's start and race time there, the better placed first for the
+ * same time.
+ */
+function lastRangeExit(race: LiveRaceState): RangeExit | undefined {
+  const shootings = race.points.filter((point) => point.kind === "shooting");
+  const exits = race.athletes.flatMap((athlete) =>
+    athlete.irm
+      ? []
+      : shootings.flatMap((point, index) => {
+          const passing = passingAt(athlete, point);
+          const shooting = athlete.shootings[index];
+          if (!passing || !shooting || passing.rank > LEADER_COUNT) return [];
+          const exit: RangeExit = {
+            number: index + 1,
+            name: athlete.shortName ?? athlete.name,
+            ...(athlete.nation ? { nation: athlete.nation } : {}),
+            shooting,
+            rank: passing.rank,
+            ...(passing.behind > 0 ? { behind: formatRaceGap(passing.behind) } : {}),
+          };
+          return [{ at: (athlete.start ?? 0) + passing.time, exit }];
+        }),
+  );
+  exits.sort((one, other) => other.at - one.at || one.exit.rank - other.exit.rank);
+  return exits[0]?.exit;
+}
+
+/**
+ * The storage keys: the points, the athletes' bibs in the order they came, each athlete, the last
+ * change, and what the Live Activity shows of the race.
+ */
 const POINTS_KEY = "points";
 const BIBS_KEY = "bibs";
 const ATHLETE_PREFIX = "athlete:";
 const UPDATED_AT_KEY = "updatedAt";
+const ACTIVITY_KEY = "activity";
 
 /**
  * One race followed live, named after it (`getByName(raceId)`): it keeps the race as its sources
@@ -184,7 +312,8 @@ const UPDATED_AT_KEY = "updatedAt";
  * duration (https://developers.cloudflare.com/durable-objects/best-practices/websockets/).
  * The race outlives the object in its storage, for a new connection to start from. Its source is
  * the race's results, which the Live Activity hands on (src/raceActivity.ts); the IBU's live feed,
- * once connected, gives `update` its points and athletes the same way.
+ * once connected, gives `update` its points and athletes the same way. Each change of what the
+ * race's Live Activity shows of it (`activityOf`) goes to the activity at once.
  */
 export class LiveRace extends DurableObject<Env> {
   /** Accepts the app's WebSocket, which the Worker checked is one, and sends it the race. */
@@ -195,12 +324,38 @@ export class LiveRace extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  /** Records what a source tells of the race, and sends what changed to the app. */
-  update(update: LiveUpdate): void {
+  /** Records what a source tells of the race, and sends what changed to the app and its Live Activity. */
+  async update(update: LiveUpdate): Promise<void> {
     const message = applyUpdate(this.ctx.storage, update, Date.now());
     if (!message) return;
     const text = JSON.stringify(message);
     for (const socket of this.ctx.getWebSockets()) socket.send(text);
+    await this.showActivity();
+  }
+
+  /** What the race's Live Activity shows of the race as it is run (`activityOf`), for the cron runs. */
+  activity(): LiveContent | undefined {
+    return this.ctx.storage.kv.get<LiveContent>(ACTIVITY_KEY);
+  }
+
+  /**
+   * Hands the race's Live Activity (`RaceActivity.showLive`) what it shows of the race, when that
+   * changed. A failure is logged: the next cron run shows it.
+   */
+  private async showActivity(): Promise<void> {
+    const activity = activityOf(storedRace(this.ctx.storage));
+    if (same(activity, this.activity())) return;
+    if (!activity) {
+      this.ctx.storage.kv.delete(ACTIVITY_KEY);
+      return;
+    }
+    this.ctx.storage.kv.put(ACTIVITY_KEY, activity);
+    const raceId = this.ctx.id.name ?? "";
+    try {
+      await this.env.RACE_ACTIVITY.getByName(raceId).showLive(activity, Date.now());
+    } catch (error) {
+      console.error("Live Activity update failed", raceId, String(error));
+    }
   }
 
   /** The app only listens: anything it sends ends the connection. */

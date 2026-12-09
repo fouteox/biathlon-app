@@ -37,7 +37,7 @@ struct LiveRaceSections: View {
                     }
                 ) {
                     ForEach(race.points) { option in
-                        title(of: option).tag(option.id)
+                        Text(timingPoint: option.kind, number: race.number(of: option), km: option.km).tag(option.id)
                     }
                 }
                 .accessibilityIdentifier("timing-point")
@@ -53,24 +53,6 @@ struct LiveRaceSections: View {
                     Text("Updated at \(updatedAt, format: .dateTime.hour().minute().second())")
                 }
             }
-        }
-    }
-
-    /// A split by its distance, a shooting or a split without one by its number in the race, or the finish.
-    private func title(of point: LiveRace.Point) -> Text {
-        switch point.kind {
-        case .split:
-            guard let km = point.km else { return Text("Split \(race.number(of: point))") }
-            return Text(
-                Measurement(value: km, unit: UnitLength.kilometers),
-                format: .measurement(
-                    width: .abbreviated, usage: .asProvided,
-                    numberFormatStyle: .number.precision(.fractionLength(0...1))
-                ))
-        case .shooting:
-            return Text("Shooting \(race.number(of: point))")
-        case .finish:
-            return Text("Finish")
         }
     }
 }
@@ -115,27 +97,5 @@ private struct RangeLine: View {
         if let lane = shooting?.lane { parts.append(Text("Lane \(lane)")) }
         if let spares = shooting?.spares, spares > 0 { parts.append(Text("\(spares) spare rounds")) }
         return parts.dropFirst().reduce(parts[0]) { Text("\($0) · \($1)") }
-    }
-}
-
-/// The five targets from left to right, filled once hit.
-private struct Targets: View {
-    let hits: [Bool]
-
-    private var hitCount: Int { hits.count { $0 } }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(hits.indices, id: \.self) { index in
-                if hits[index] {
-                    Image(systemName: "circle.fill").foregroundStyle(.tint)
-                } else {
-                    Image(systemName: "circle").foregroundStyle(.secondary)
-                }
-            }
-        }
-        .font(.subheadline)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(hitCount) of 5 targets hit"))
     }
 }

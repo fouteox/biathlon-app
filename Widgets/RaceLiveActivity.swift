@@ -15,7 +15,12 @@ struct RaceLiveActivity: Widget {
                     Text(context.attributes.title).font(.headline).lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    PhaseText(phase: context.state.phase)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        PhaseText(phase: context.state.phase)
+                        if let point = context.state.point {
+                            PointTitle(point: point)
+                        }
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     RaceProgress(state: context.state)
@@ -46,6 +51,9 @@ private struct RaceActivityView: View {
             HStack {
                 Text(context.attributes.title).font(.headline).lineLimit(1)
                 Spacer()
+                if activityFamily != .small, let point = context.state.point {
+                    PointTitle(point: point)
+                }
                 PhaseText(phase: context.state.phase)
             }
             if activityFamily == .small {
@@ -64,7 +72,8 @@ private struct RaceActivityView: View {
     }
 }
 
-/// The leaders, or the start time while nobody leads yet.
+/// The leaders, with the last shooting someone left in the first places while the race is run,
+/// or the start time while nobody leads yet.
 private struct RaceProgress: View {
     let state: RaceLiveState
 
@@ -72,6 +81,9 @@ private struct RaceProgress: View {
         if !state.leaders.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(state.leaders, id: \.self) { leader in LeaderLine(leader: leader) }
+                if let exit = state.rangeExit {
+                    RangeExitLine(exit: exit)
+                }
             }
         } else if state.phase.canBeFollowedLive {
             HStack {
@@ -108,6 +120,39 @@ private struct LeaderLine: View {
             }
         }
         .font(.activityBody)
+    }
+}
+
+/// The last shooting someone left in the first places: which one, who, the targets as they fell,
+/// or the penalties when the source doesn't tell them, and the gap to the first there.
+private struct RangeExitLine: View {
+    let exit: RaceLiveState.RangeExit
+
+    var body: some View {
+        HStack {
+            Text("Shooting \(exit.number)").foregroundStyle(.secondary)
+            Text(Nation.titled(exit.name, nation: exit.nation)).lineLimit(1)
+            Spacer()
+            if let targets = exit.shooting.hitTargets {
+                Targets(hits: targets)
+            } else {
+                Text("\(exit.shooting.penalties) penalties")
+            }
+            if let behind = exit.behind {
+                Text(behind).monospacedDigit()
+            }
+        }
+        .font(.activityBody)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Where the leaders are timed, before the finish.
+private struct PointTitle: View {
+    let point: RaceLiveState.Point
+
+    var body: some View {
+        Text(timingPoint: point.kind, number: point.number, km: point.km).font(.caption).foregroundStyle(.secondary)
     }
 }
 

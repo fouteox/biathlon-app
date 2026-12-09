@@ -1,23 +1,28 @@
-import { createExecutionContext, runInDurableObject } from "cloudflare:test";
+import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import fixture from "../../Packages/BiathlonKit/Tests/BiathlonKitTests/Fixtures/live-race.json";
 import worker from "../src/index";
-import type { IBUResults } from "../src/live";
+import type { IBUResults, LiveContent } from "../src/live";
 import {
+  activityOf,
+  formatRaceGap,
+  formatRaceTime,
   liveUpdateFromResults,
   parseRaceTime,
   type LiveAthlete,
   type LiveMessage,
   type LiveRaceState,
 } from "../src/liveRace";
-import { syncRace } from "../src/raceActivity";
+import { RaceActivity } from "../src/raceActivity";
 import { snapshot } from "../src/ibu";
 import { answer } from "./network";
 
 // Shared with the app's BiathlonKit tests, which decode `race` and follow the races these updates make.
 const cases: { name: string; results: IBUResults; update: unknown }[] = fixture.fromResults;
 const race = fixture.race as LiveRaceState;
+// Shared with the app's BiathlonKit tests, which decode each `activity` as part of a Live Activity's state.
+const activities = fixture.activities as { name: string; race: LiveRaceState; activity: LiveContent }[];
 const RACE_ID = "BT2627SWRLCP03SWSP";
 
 describe("A race from its results, shared with the app", () => {
@@ -37,6 +42,15 @@ describe("A race from its results, shared with the app", () => {
     expect(update.athletes).toEqual([{ bib: "7", name: "A", passings: [], shootings: [] }]);
   });
 
+  it("writes times and gaps as the IBU does", () => {
+    expect(formatRaceTime(41_200)).toBe("41.2");
+    expect(formatRaceTime(1_395_600)).toBe("23:15.6");
+    expect(formatRaceTime(4_069_999)).toBe("1:07:49.9");
+    expect(formatRaceTime(600_000)).toBe("10:00.0");
+    expect(formatRaceGap(1_800)).toBe("+1.8");
+    expect(formatRaceGap(80_100)).toBe("+1:20.1");
+  });
+
   it("reads the IBU's times and gaps", () => {
     expect(parseRaceTime("23:15.6")).toBe(1_395_600);
     expect(parseRaceTime("1:07:49.9")).toBe(4_069_900);
@@ -45,6 +59,45 @@ describe("A race from its results, shared with the app", () => {
     expect(parseRaceTime("0.0")).toBe(0);
     expect(parseRaceTime("DNF")).toBeUndefined();
     expect(parseRaceTime(null)).toBeUndefined();
+  });
+});
+
+describe("What the Live Activity shows of a race as it is run, shared with the app", () => {
+  for (const { name, race, activity } of activities) {
+    it(name, () => {
+      expect(activityOf(race)).toEqual(activity);
+    });
+  }
+
+  it("shows nothing until the race tells more than its results", () => {
+    for (const { results } of cases) {
+      expect(activityOf({ points: [], ...liveUpdateFromResults(results) })).toBeUndefined();
+    }
+  });
+
+  it("shows nobody before anyone passes a point, though someone shoots", () => {
+    const shooting = { penalties: 0, done: false };
+    expect(
+      activityOf({ points: race.points, athletes: [{ bib: "1", name: "A", passings: [], shootings: [shooting] }] }),
+    ).toEqual({ leaders: [] });
+  });
+
+  it("names the first at a point without a distance by its number, a tie without a gap", () => {
+    const point = { id: "S", kind: "shooting" as const };
+    const athlete = (bib: string, behind: number) => ({
+      bib,
+      name: `ATHLETE ${bib}`,
+      passings: [{ point: "S", time: 545_100 + behind, rank: 1, behind }],
+      shootings: [{ penalties: 0, done: true }],
+    });
+    expect(activityOf({ points: [point], athletes: [athlete("1", 0), athlete("2", 0)] })).toEqual({
+      leaders: [
+        { rank: "1", name: "ATHLETE 1", result: "9:05.1" },
+        { rank: "1", name: "ATHLETE 2" },
+      ],
+      point: { kind: "shooting", number: 1 },
+      rangeExit: { number: 1, name: "ATHLETE 1", shooting: { penalties: 0, done: true }, rank: 1 },
+    });
   });
 });
 
@@ -178,6 +231,39 @@ describe("Following a race over a WebSocket", () => {
   });
 });
 
+describe("The race's Live Activity", () => {
+  it("is shown each change of what it shows of the race as it is run", async () => {
+    const shown = vi.spyOn(RaceActivity.prototype, "showLive");
+    await liveRace().update(race);
+    // Unchanged, then someone on the range hits a target: the activity shows neither.
+    await liveRace().update(race);
+    const hit = withAthlete("2", (athlete) => ({
+      ...athlete,
+      shootings: [athlete.shootings[0]!, { ...athlete.shootings[1]!, shots: [true, true, false, true] }],
+    }));
+    await liveRace().update({ athletes: hit });
+    // She leaves the range second.
+    const out = withAthlete("2", (athlete) => ({
+      ...athlete,
+      passings: [...athlete.passings, { point: "ST2", time: 1_090_200, rank: 2, behind: 8_700 }],
+      shootings: [athlete.shootings[0]!, { ...athlete.shootings[1]!, done: true }],
+    }));
+    await liveRace().update({ athletes: out });
+
+    const [first, second] = [activityOf(race), activityOf({ ...race, athletes: out })];
+    expect(shown.mock.calls.map(([content]) => content)).toEqual([first, second]);
+    expect(second?.rangeExit).toMatchObject({ number: 2, name: "WEBER A.", rank: 2, behind: "+8.7" });
+    expect(await liveRace().activity()).toEqual(second);
+  });
+
+  it("shows nothing of a race its results tell", async () => {
+    const shown = vi.spyOn(RaceActivity.prototype, "showLive");
+    await liveRace().update(liveUpdateFromResults(cases[0]!.results));
+    expect(shown).not.toHaveBeenCalled();
+    expect(await liveRace().activity()).toBeUndefined();
+  });
+});
+
 describe("The results the Live Activity reads", () => {
   it("go on to the race's live object", async () => {
     await watch();
@@ -197,9 +283,7 @@ describe("The results the Live Activity reads", () => {
       StatusId: 1,
       IsLive: true,
     });
-    await runInDurableObject(env.RACE_ACTIVITY.getByName(RACE_ID), (_, state) =>
-      syncRace(env, state.storage, RACE_ID, Date.now(), Date.now() + 60_000, { race: live, providerTokens: {} }),
-    );
+    await env.RACE_ACTIVITY.getByName(RACE_ID).sync(live, Date.now(), {});
     const { next } = await connect();
     expect(await next()).toMatchObject({ type: "race", race: liveUpdateFromResults(results!) });
   });

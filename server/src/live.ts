@@ -1,5 +1,6 @@
 import { ENVIRONMENTS, type APNsEnvironment } from "./apns";
 import { parseIBUDate, raceStatus, type IBUCompetition, type RaceSnapshot, type RaceStatus } from "./ibu";
+import type { LiveShooting } from "./liveRace";
 import type { ProviderTokens, ProviderTokenSet } from "./providerTokens";
 
 /**
@@ -43,10 +44,41 @@ export interface IBUResultRow {
  * (BiathlonKit) with the default `Codable` strategies: same keys, and dates in
  * seconds since 2001-01-01. Checked against the shared `live-activity.json` fixture.
  */
-export interface LiveState {
+export interface LiveState extends LiveContent {
   phase: RaceStatus;
   startTime: number;
+}
+
+/**
+ * What the activity shows of the race itself: the leaders from its results, or from the race as
+ * it is run, with where they are and who last left the range (`activityOf`, liveRace.ts).
+ */
+export interface LiveContent {
   leaders: Leader[];
+  /** The point the leaders are timed at, before the finish; absent at the finish and from the results. */
+  point?: ActivityPoint;
+  /** The last shooting someone left in the first places at its way out; absent from the results. */
+  rangeExit?: RangeExit;
+}
+
+export interface ActivityPoint {
+  kind: "split" | "shooting";
+  /** Its number among the race's points of its kind, from 1, as the app names it. */
+  number: number;
+  /** Its distance from the start, in kilometres. */
+  km?: number;
+}
+
+export interface RangeExit {
+  /** The shooting's number in the race, from 1. */
+  number: number;
+  name: string;
+  nation?: string;
+  shooting: LiveShooting;
+  /** The rank at the way out of the range. */
+  rank: number;
+  /** The gap to the first there, as the IBU writes it ("+8.4"); absent for the first. */
+  behind?: string;
 }
 
 export interface Leader {
@@ -57,7 +89,7 @@ export interface Leader {
   result?: string;
 }
 
-const LEADER_COUNT = 3;
+export const LEADER_COUNT = 3;
 
 /**
  * The broadcast's `relevance-score`, which `RaceLiveState.relevanceScore` (BiathlonKit) gives
@@ -73,6 +105,35 @@ export function relevanceScore(state: LiveState): number {
 }
 
 const RELEVANCE_SCORES: Record<RaceStatus, number> = { live: 1, scheduled: 0.5, finished: 0, cancelled: 0 };
+
+/**
+ * The `apns-priority` of a broadcast that replaces `published` with `next`: 10, delivered at once
+ * but counted in the hourly budget of an app's Live Activity updates, for what people follow the
+ * race for: a new phase or start time, a new first, the leaders at a new point, someone else
+ * leaving the range in the first places. 5 for the rest, which the system delivers as the
+ * device's power allows, outside the budget (Apple, "Starting and updating Live Activities with
+ * ActivityKit push notifications").
+ */
+export function broadcastPriority(published: LiveState, next: LiveState): 5 | 10 {
+  const first = (state: LiveState) => state.leaders[0] && [state.leaders[0].name, state.leaders[0].nation];
+  const point = (state: LiveState) => state.point && [state.point.kind, state.point.number];
+  const exit = (state: LiveState) =>
+    state.rangeExit && [state.rangeExit.number, state.rangeExit.name, state.rangeExit.nation];
+  const changed = (identity: (state: LiveState) => unknown) =>
+    JSON.stringify(identity(published)) !== JSON.stringify(identity(next));
+  return published.phase !== next.phase ||
+    published.startTime !== next.startTime ||
+    changed(first) ||
+    changed(point) ||
+    changed(exit)
+    ? 10
+    : 5;
+}
+
+/** `state` showing `content` instead of what it showed of the race. */
+export function withContent(state: LiveState, content: LiveContent): LiveState {
+  return { phase: state.phase, startTime: state.startTime, ...content };
+}
 /** Seconds between the UNIX epoch and the reference date of Foundation's `Date`. */
 const REFERENCE_DATE_S = 978_307_200;
 /**
@@ -114,8 +175,8 @@ export function liveState(results: IBUResults): LiveState | undefined {
   };
 }
 
-/** What the calendar tells of a race: everything but its leaders. */
-type CalendarFields = Pick<LiveState, "phase" | "startTime">;
+/** What the calendar tells of a race: everything but what the activity shows of the race itself. */
+export type CalendarFields = Pick<LiveState, "phase" | "startTime">;
 
 export function calendarFields(race: RaceSnapshot): CalendarFields {
   return { phase: race.status, startTime: referenceSeconds(race.startTime) };
