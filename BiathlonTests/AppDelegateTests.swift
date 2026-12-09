@@ -61,6 +61,9 @@ struct AppDelegateTests {
         #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed"]) == 1)
         #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed", "fast"]) == 1)
         #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed", "0"]) == 1)
+        #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed", "inf"]) == 1)
+        #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed", "1e309"]) == 1)
+        #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed", "nan"]) == 1)
     }
 
     /// The race screen follows the sample's live race shot by shot, and any other on the server.
