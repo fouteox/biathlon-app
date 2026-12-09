@@ -77,11 +77,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     /// How many times faster than real time the sample's race is run: the number after
-    /// `--sample-speed`, once without it or with a speed that isn't a finite positive number.
+    /// `--sample-speed`, from a hundredth to a thousand, once without it or with any other.
     static func liveRaceSpeed(arguments: [String]) -> Double {
         #if DEBUG
             if let flag = arguments.firstIndex(of: "--sample-speed"), flag + 1 < arguments.count,
-                let speed = Double(arguments[flag + 1]), speed.isFinite, speed > 0
+                let speed = Double(arguments[flag + 1]), (0.01...1_000).contains(speed)
             {
                 return speed
             }
