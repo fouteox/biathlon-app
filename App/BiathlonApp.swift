@@ -9,27 +9,40 @@ struct BiathlonApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(appDelegate.settings)
-                .environment(appDelegate.settingsPresentation)
-                .environment(appDelegate.liveActivities)
-                .environment(appDelegate.liveActivityStarts)
-                .environment(appDelegate.homeFeed)
-                .environment(\.ibu, appDelegate.client)
-                .environment(\.server, appDelegate.server)
-                .environment(\.liveRaces, appDelegate.liveRaces)
-                .environment(\.athletes, appDelegate.athletes)
-                .environment(\.wikidata, appDelegate.wikidata)
-                .environment(\.news, appDelegate.news)
-                // Cancelled and run again at each change of phase.
-                .task(id: scenePhase) {
-                    guard scenePhase == .active else { return }
-                    // Start times can move: rebuild the local reminders whenever the app comes back.
-                    appDelegate.refreshReminders()
-                    await appDelegate.liveActivities.reconcileWhileActive()
+            #if DEBUG
+                // The live screen's design lab, in place of the app (`LiveLabLaunch`).
+                if let lab = LiveLabLaunch(arguments: ProcessInfo.processInfo.arguments) {
+                    LiveLabView(launch: lab)
+                } else {
+                    app
                 }
+            #else
+                app
+            #endif
         }
         .modelContainer(for: Favorite.self, inMemory: appDelegate.runsOnSampleData)
+    }
+
+    private var app: some View {
+        RootView()
+            .environment(appDelegate.settings)
+            .environment(appDelegate.settingsPresentation)
+            .environment(appDelegate.liveActivities)
+            .environment(appDelegate.liveActivityStarts)
+            .environment(appDelegate.homeFeed)
+            .environment(\.ibu, appDelegate.client)
+            .environment(\.server, appDelegate.server)
+            .environment(\.liveRaces, appDelegate.liveRaces)
+            .environment(\.athletes, appDelegate.athletes)
+            .environment(\.wikidata, appDelegate.wikidata)
+            .environment(\.news, appDelegate.news)
+            // Cancelled and run again at each change of phase.
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
+                // Start times can move: rebuild the local reminders whenever the app comes back.
+                appDelegate.refreshReminders()
+                await appDelegate.liveActivities.reconcileWhileActive()
+            }
     }
 }
 

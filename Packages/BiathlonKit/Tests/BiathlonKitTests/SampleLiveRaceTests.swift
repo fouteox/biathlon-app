@@ -90,6 +90,23 @@
         }
     }
 
+    /// The design lab's race, at any date of a field the size of a World Cup's.
+    struct SampleRaceRunTests {
+        @Test func aLargerFieldRunsToItsLastFinish() throws {
+            let start = date("2026-12-03T12:00:00Z")
+            let run = SampleRaceRun(start: start, fieldSize: 40)
+            let finished = run.race(at: run.end)
+            let finish = try #require(finished.points.last)
+            #expect(finished.athletes.count == 40)
+            #expect(Set(finished.athletes.map(\.athleteID)).count == 40)
+            #expect(finished.standings(at: finish).allSatisfy { $0.passing != nil })
+            #expect(run.race(at: run.end - 1).standings(at: finish).contains { $0.passing == nil })
+            #expect(run.rangeOpenings.count == 2)
+            #expect(run.rangeOpenings == run.rangeOpenings.sorted())
+            #expect(run.rangeOpenings.allSatisfy { $0 > start && $0 < run.end })
+        }
+    }
+
     extension SampleLiveRace: CustomTestStringConvertible {
         public var testDescription: String { id }
     }

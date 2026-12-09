@@ -1,0 +1,133 @@
+#if DEBUG
+    import BiathlonKit
+    import SwiftUI
+
+    /// The live screen's design lab, `--live-lab [variant]` in a Debug build: each mockup of the race
+    /// screen runs on the sample's race, live at `--sample-speed` or replayed, without a server.
+    enum LabVariant: String, CaseIterable, Identifiable {
+        // The standings, the targets on the athlete's own row.
+        case listeUnique = "liste-unique"
+        case ordreDeCourse = "ordre-de-course"
+        case pasDeTirFixe = "pas-de-tir-fixe"
+        // The course, a dot per athlete.
+        case pisteLineaire = "piste-lineaire"
+        case boucle
+        case tours
+        // The replay's controls.
+        case lecteurBarre = "lecteur-barre"
+        case lecteurCompact = "lecteur-compact"
+        case lecteurChapitres = "lecteur-chapitres"
+        // The mockups put together.
+        case combinaisonA = "combinaison-a"
+        case combinaisonB = "combinaison-b"
+
+        var id: String { rawValue }
+
+        enum Family: String, CaseIterable {
+            case liste = "Classement"
+            case piste = "Piste"
+            case lecteur = "Replay"
+            case combinaison = "Combinaisons"
+        }
+
+        var family: Family {
+            switch self {
+            case .listeUnique, .ordreDeCourse, .pasDeTirFixe: .liste
+            case .pisteLineaire, .boucle, .tours: .piste
+            case .lecteurBarre, .lecteurCompact, .lecteurChapitres: .lecteur
+            case .combinaisonA, .combinaisonB: .combinaison
+            }
+        }
+
+        @ViewBuilder var content: some View {
+            switch self {
+            case .listeUnique: LabListeUnique()
+            case .ordreDeCourse: LabOrdreDeCourse()
+            case .pasDeTirFixe: LabPasDeTirFixe()
+            case .pisteLineaire: LabPisteLineaire()
+            case .boucle: LabBoucle()
+            case .tours: LabTours()
+            case .lecteurBarre: LabLecteurBarre()
+            case .lecteurCompact: LabLecteurCompact()
+            case .lecteurChapitres: LabLecteurChapitres()
+            case .combinaisonA: LabCombinaisonA()
+            case .combinaisonB: LabCombinaisonB()
+            }
+        }
+    }
+
+    struct LiveLabView: View {
+        let launch: LiveLabLaunch
+        @State private var model: LabModel
+
+        init(launch: LiveLabLaunch) {
+            self.launch = launch
+            _model = State(initialValue: LabModel(launch: launch))
+        }
+
+        var body: some View {
+            NavigationStack {
+                if let variant = launch.variant {
+                    variant.content
+                        .navigationTitle(Text(verbatim: "Sprint hommes"))
+                        .navigationBarTitleDisplayMode(.inline)
+                } else {
+                    LabGallery()
+                }
+            }
+            .environment(model)
+            .task { await model.follow() }
+        }
+    }
+
+    /// Every mockup, by family, to try them by hand.
+    private struct LabGallery: View {
+        var body: some View {
+            List {
+                ForEach(LabVariant.Family.allCases, id: \.self) { family in
+                    Section {
+                        ForEach(LabVariant.allCases.filter { $0.family == family }) { variant in
+                            NavigationLink(value: variant) {
+                                Text(verbatim: variant.rawValue)
+                            }
+                        }
+                    } header: {
+                        Text(verbatim: family.rawValue)
+                    }
+                }
+            }
+            .navigationTitle(Text(verbatim: "Labo du direct"))
+            .navigationDestination(for: LabVariant.self) { variant in
+                variant.content
+                    .navigationTitle(Text(verbatim: "Sprint hommes"))
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+    }
+
+    /// The race's place, start and state, as the race screen's first row shows them.
+    struct LabRaceHeader: View {
+        /// "En direct", or "Replay" for a race played again.
+        var state = "En direct"
+
+        var body: some View {
+            LabeledContent {
+                Text(verbatim: state)
+                    .font(.subheadline)
+                    .foregroundStyle(state == "En direct" ? .red : .secondary)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label {
+                        Text(verbatim: "Lac-Blanc")
+                    } icon: {
+                        Text(verbatim: "🇫🇷")
+                    }
+                    Text(verbatim: "Sprint 12 km · 3 tours, 2 tirs")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+#endif
