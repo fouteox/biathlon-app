@@ -9,22 +9,26 @@
     /// the range, the penalty loop, the km on the course, the start time. A row moves only when its
     /// athlete passes the point.
     struct LabListeUnique: View {
+        @State private var order: [String] = []
+
         var body: some View {
             List {
                 Section {
                     LabRaceHeader()
                 }
-                LabUniqueSection()
+                LabUniqueSection(order: $order)
             }
+            .labScrolled(to: order)
         }
     }
 
-    /// The standings of `LabListeUnique` in a section of their own, for the combinations.
+    /// The standings of `LabListeUnique` in a section of their own, for the combinations; `order`
+    /// is the rows' order, by bib, which the list around them scrolls by.
     struct LabUniqueSection: View {
+        @Binding var order: [String]
         @Environment(LabModel.self) private var model
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var pickedPointID: LiveRace.Point.ID?
-        @State private var order: [String] = []
 
         var body: some View {
             let race = model.race
