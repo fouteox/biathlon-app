@@ -4,6 +4,8 @@ import SwiftUI
 struct AthleteView: View {
     let athleteID: String
     let name: String
+    /// The circuit whose standings opened the profile, if any.
+    let openedFrom: Circuit?
 
     @Environment(\.ibu) private var ibu
     @Environment(\.wikidata) private var wikidata
@@ -125,13 +127,11 @@ struct AthleteView: View {
                 }
                 .accessibilityElement(children: .combine)
                 if let nation = bio.nation {
-                    // The nation opens on the athlete's standings: their latest circuit, and the men's
-                    // when the IBU gives no gender.
+                    // The nation opens on the athlete's standings, the men's when the IBU gives no gender.
                     NavigationLink(
                         Nation.namedTitle(nation),
                         value: Route.nation(
-                            code: nation, category: bio.gender?.category ?? .men,
-                            circuit: history.state.value?.latestCircuit ?? .worldCup))
+                            code: nation, category: bio.gender?.category ?? .men, circuit: nationCircuit))
                 }
                 if let article = wikipedia.state.value?.article(preferring: Locale.preferredLanguages) {
                     Link("Wikipedia", destination: article)
@@ -172,7 +172,13 @@ struct AthleteView: View {
 
     /// The press of the athlete's team, the men's when the IBU gives no gender, as their nation's row opens.
     private func team(of bio: AthleteBio) -> NewsSubject? {
-        bio.nation.map { .team(nation: $0, category: bio.gender?.category ?? .men) }
+        bio.nation.map { .team(nation: $0, category: bio.gender?.category ?? .men, circuit: nationCircuit) }
+    }
+
+    /// The circuit the athlete's nation opens on: the one whose standings opened the profile, else
+    /// the one of their latest season, the World Cup until their history comes.
+    private var nationCircuit: Circuit {
+        openedFrom ?? history.state.value?.latestCircuit ?? .worldCup
     }
 
     /// The season shown: the one picked, or the one the history opens on.

@@ -192,7 +192,7 @@ struct StandingRow: View {
 
     private var route: Route {
         if let id = row.athleteID {
-            .athlete(id: id, name: row.name)
+            .athlete(id: id, name: row.name, circuit: circuit)
         } else {
             .nation(code: row.nation ?? row.name, category: category, circuit: circuit)
         }

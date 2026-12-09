@@ -7,8 +7,8 @@ enum NewsSubject: Hashable {
     case biathlon
     /// An athlete, with the name their screen is titled with.
     case athlete(AthleteName, title: String)
-    /// A nation's team: the nation, or any of its athletes in the standings of `category`.
-    case team(nation: String, category: RaceCategory)
+    /// A nation's team: the nation, or any of its athletes in the standings of `circuit` and `category`.
+    case team(nation: String, category: RaceCategory, circuit: Circuit)
     /// An event, in the week around its races.
     case event(BiathlonEvent)
 
@@ -17,7 +17,7 @@ enum NewsSubject: Hashable {
         switch self {
         case .biathlon: String(localized: "News")
         case .athlete(_, let title): title
-        case .team(let nation, _): Nation.namedTitle(nation)
+        case .team(let nation, _, _): Nation.namedTitle(nation)
         case .event(let event): Nation.titled(event.shortDescription, nation: event.nation)
         }
     }
@@ -29,10 +29,10 @@ enum NewsSubject: Hashable {
             switch self {
             case .biathlon: .biathlon
             case .athlete(let name, _): .athlete(name)
-            case .team(let nation, let category):
+            case .team(let nation, let category, let circuit):
                 .team(
                     nation: nation,
-                    standings: try await ibu.standings(of: .worldCup, category: category, discipline: .total, now: .now)
+                    standings: try await ibu.standings(of: circuit, category: category, discipline: .total, now: .now)
                 )
             case .event(let event): .event(place: event.shortDescription, start: event.startDate, end: event.endDate)
             }
