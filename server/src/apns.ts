@@ -110,12 +110,13 @@ export interface BroadcastRequest {
   /** The app's bundle ID. */
   bundleId: string;
   channelId: string;
+  /** 10 to deliver at once, 5 as the device's power allows (`broadcastPriority`, live.ts). */
+  priority: 5 | 10;
   payload: unknown;
 }
 
 /**
- * Publishes a Live Activity update to every device subscribed to the channel.
- * Priority 10: each broadcast carries a change people follow the race for. Channels
+ * Publishes a Live Activity update to every device subscribed to the channel. Channels
  * store no messages, which only accept an expiration of 0.
  */
 export async function broadcast(
@@ -126,7 +127,7 @@ export async function broadcast(
   const headers = {
     "apns-push-type": "liveactivity",
     "apns-channel-id": request.channelId,
-    "apns-priority": "10",
+    "apns-priority": String(request.priority),
     "apns-expiration": "0",
   };
   const url = `${HOSTS[request.environment]}/4/broadcasts/apps/${request.bundleId}`;

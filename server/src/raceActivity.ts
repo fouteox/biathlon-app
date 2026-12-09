@@ -3,6 +3,7 @@ import { broadcast, createChannel, deleteChannel, ENVIRONMENTS, type APNsEnviron
 import { fetchIBU, parseIBUDate, type RaceSnapshot } from "./ibu";
 import {
   ACTIVITY_LIFETIME_MS,
+  broadcastPriority,
   broadcastTimestamp,
   calendarFields,
   dismissalDate,
@@ -10,7 +11,10 @@ import {
   liveState,
   referenceMs,
   relevanceScore,
+  withContent,
+  type CalendarFields,
   type IBUResults,
+  type LiveContent,
   type LiveState,
 } from "./live";
 import { liveUpdateFromResults } from "./liveRace";
@@ -34,7 +38,8 @@ const RETRY_MS = CRON_INTERVAL_MS;
  * How often the results of a live race are read, for the archive the app reads (src/archive.ts):
  * as often as the app refreshes a live race (`refreshingWhileLive`). Each cron run reads them,
  * and the object's alarm in between, without publishing them: the Live Activities keep the
- * cron's pace, its APNs provider tokens with it.
+ * cron's pace, its APNs provider tokens with it, but for what the race's live object shows of the
+ * race as it is run (`showLive`).
  */
 export const LIVE_RESULTS_INTERVAL_MS = 20_000;
 /**
@@ -47,6 +52,8 @@ const REQUESTS_TIME_MS = 20_000;
 const RETIRED_KEY = "retiredChannels";
 /** The storage key of the times the alarm reads a live race's results until the next cron run. */
 const LIVE_READS_KEY = "liveReads";
+/** The storage key of the time of the latest cron run that updated the race (`sync`). */
+const LISTED_AT_KEY = "listedAt";
 
 /**
  * The Live Activity of one race, in a Durable Object named after it (`getByName(raceId)`):
@@ -62,19 +69,31 @@ const LIVE_READS_KEY = "liveReads";
 export class RaceActivity extends DurableObject<Env> {
   /** Brings the race's activity up to date with the race as the cron run scheduled at `now` read it. */
   async sync(race: RaceSnapshot, now: number, providerTokens: ProviderTokenSet): Promise<void> {
-    const failure = await this.serialized((deadline) =>
+    const outcome = await this.serialized((deadline) =>
       syncRace(this.env, this.ctx.storage, race.id, now, deadline, { race, providerTokens }),
     );
-    if (failure) throw failure.error;
+    if ("error" in outcome) throw outcome.error;
+    await shareLive(this.env, race.id, outcome.value);
   }
 
   override async alarm(): Promise<void> {
     // The object's name, the race's id, is known in its alarms too (Cloudflare changelog, 2026-03-15).
     const raceId = this.ctx.id.name ?? "";
-    const failure = await this.serialized((deadline) =>
+    const outcome = await this.serialized((deadline) =>
       syncRace(this.env, this.ctx.storage, raceId, Date.now(), deadline),
     );
-    if (failure) console.error("Live Activity alarm failed", raceId, String(failure.error));
+    if ("error" in outcome) console.error("Live Activity alarm failed", raceId, String(outcome.error));
+    else await shareLive(this.env, raceId, outcome.value);
+  }
+
+  /**
+   * Shows at once on the race's open channels what its live object (`LiveRace`) shows of the race
+   * as it is run, which calls this each time that changes, at `now`, rather than at the next cron run.
+   */
+  async showLive(content: LiveContent, now: number): Promise<void> {
+    const raceId = this.ctx.id.name ?? "";
+    const outcome = await this.serialized((deadline) => showLiveContent(this.env, raceId, content, now, deadline));
+    if ("error" in outcome) throw outcome.error;
   }
 
   /**
@@ -83,17 +102,19 @@ export class RaceActivity extends DurableObject<Env> {
    * than thrown, which would reset the object, and the alarm tries again a minute later. The
    * update's requests are given up at the deadline it is handed, before the object's time is up.
    */
-  private async serialized(update: (deadline: number) => Promise<void>): Promise<{ error: unknown } | undefined> {
-    let failure: { error: unknown } | undefined;
+  private async serialized<Value>(
+    update: (deadline: number) => Promise<Value>,
+  ): Promise<{ value: Value } | { error: unknown }> {
+    let outcome!: { value: Value } | { error: unknown };
     await this.ctx.blockConcurrencyWhile(async () => {
       try {
-        await update(Date.now() + REQUESTS_TIME_MS);
+        outcome = { value: await update(Date.now() + REQUESTS_TIME_MS) };
       } catch (error) {
-        failure = { error };
+        outcome = { error };
         await this.ctx.storage.setAlarm(Date.now() + RETRY_MS);
       }
     });
-    return failure;
+    return outcome;
   }
 }
 
@@ -126,7 +147,8 @@ interface RetiredChannel {
  * race or whose favorites race it (liveStarts.ts), the ends are sent, again for the devices that were offline, and the
  * channels are deleted at APNs an hour after; the alarm is set for the next of them, and for the
  * reads of a live race's results until the next cron run. The requests still unanswered at
- * `deadline` are given up, for a later update.
+ * `deadline` are given up, for a later update. Returns the results it read, if any, for the
+ * race's live object (`shareLive`), which it can't call while the object waits on it.
  */
 export async function syncRace(
   env: Env,
@@ -135,20 +157,23 @@ export async function syncRace(
   now: number,
   deadline: number,
   listed?: { race: RaceSnapshot; providerTokens: ProviderTokenSet },
-): Promise<void> {
+): Promise<IBUResults | undefined> {
   const rows = await readChannels(env.DB, raceId);
-  // A run started before the latest state recorded, which a newer run read from a newer calendar.
-  if (listed && rows.some((row) => Math.max(row.publishedAt, row.endedAt ?? 0) > now)) return;
+  // A run started before the latest one, which read a newer calendar, or before the race ended.
+  const latest = Math.max(storage.kv.get<number>(LISTED_AT_KEY) ?? 0, ...rows.map((row) => row.endedAt ?? 0));
+  if (listed && latest > now) return undefined;
+  if (listed) storage.kv.put(LISTED_AT_KEY, now);
   const budget = new SubrequestBudget(SUBREQUESTS_PER_RUN, deadline);
   const tokens = new ProviderTokens(env, now, budget, listed?.providerTokens);
-  const results = lazyResults(env, raceId, budget);
+  let read: IBUResults | undefined;
+  const results = lazyResults(env, raceId, budget, (results) => (read = results));
   const race = listed?.race;
   const followed = race && isFollowable(race) && now < parseIBUDate(race.startTime) + ACTIVITY_LIFETIME_MS;
   if (followed) {
     await follow(env, storage, tokens, race, rows, results, now);
   } else {
     const over = rows.filter((row) => row.endedAt === null && (race || !mayStillBeShown(row, now)));
-    if (over.length > 0) await end(env.DB, over, await currentState(raceId, race, results), now);
+    if (over.length > 0) await end(env.DB, over, await currentState(env, raceId, race, results), now);
   }
   const liveReads = listed
     ? planLiveReads(storage, !!followed && listed.race.status === "live", now)
@@ -172,6 +197,25 @@ export async function syncRace(
   await sendEnds(env, tokens, current, now);
   const retired = await deleteRetired(env, storage, tokens, now);
   await schedule(storage, current, retired, liveReads, now);
+  return read;
+}
+
+/**
+ * Shows `content`, what the race's live object shows of the race as it is run, on its channels
+ * not ended yet: broadcast on the open ones, kept for the replacement of a dropped one.
+ */
+export async function showLiveContent(
+  env: Env,
+  raceId: string,
+  content: LiveContent,
+  now: number,
+  deadline: number,
+): Promise<void> {
+  const tokens = new ProviderTokens(env, now, new SubrequestBudget(SUBREQUESTS_PER_RUN, deadline));
+  for (const row of await readChannels(env.DB, raceId)) {
+    if (row.endedAt === null)
+      await publish(env, tokens, row, withContent(JSON.parse(row.state) as LiveState, content), now);
+  }
 }
 
 /**
@@ -223,21 +267,28 @@ async function readChannels(db: D1Database, raceId: string): Promise<ChannelRow[
   return results;
 }
 
-/**
- * The race's results, read once per update, if at all. Each read goes on to the race's live object
- * (src/liveRace.ts), which tells the app's WebSockets what changed.
- */
-function lazyResults(env: Env, raceId: string, budget: SubrequestBudget): () => Promise<IBUResults> {
+/** The race's results, read once per update, if at all, and handed to `onRead` once read. */
+function lazyResults(
+  env: Env,
+  raceId: string,
+  budget: SubrequestBudget,
+  onRead: (results: IBUResults) => void,
+): () => Promise<IBUResults> {
   let results: Promise<IBUResults> | undefined;
   return () =>
-    (results ??= fetchIBU<IBUResults>(env, "Results", { RaceId: raceId }, budget).then(async (read) => {
-      await shareLive(env, raceId, read);
+    (results ??= fetchIBU<IBUResults>(env, "Results", { RaceId: raceId }, budget).then((read) => {
+      onRead(read);
       return read;
     }));
 }
 
-/** Hands the results to the race's live object; a failure only costs the app this change. */
-async function shareLive(env: Env, raceId: string, results: IBUResults): Promise<void> {
+/**
+ * Hands the results an update read to the race's live object (src/liveRace.ts), which tells the
+ * app's WebSockets what changed, once the update is over: the live object hands what changed for
+ * the Live Activity back to this object (`showLive`). A failure only costs the app this change.
+ */
+async function shareLive(env: Env, raceId: string, results: IBUResults | undefined): Promise<void> {
+  if (!results) return;
   try {
     await env.LIVE_RACE.getByName(raceId).update(liveUpdateFromResults(results));
   } catch (error) {
@@ -274,11 +325,10 @@ async function follow(
       ),
     );
   }
-  const known = await currentState(race.id, race, results);
+  const known = await currentState(env, race.id, race, results);
   const kept = rows.filter((row) => !reinstated.includes(row));
   for (const row of kept) {
-    if (row.endedAt === null)
-      await publish(env, tokens, row, { ...(JSON.parse(row.state) as LiveState), ...known }, now);
+    if (row.endedAt === null) await publish(env, tokens, row, updated(JSON.parse(row.state) as LiveState, known), now);
   }
   for (const environment of ENVIRONMENTS) {
     const row = kept.find((channel) => channel.environment === environment);
@@ -286,27 +336,30 @@ async function follow(
     // A dropped channel's replacement starts from its state, which keeps the leaders when the results can't be read.
     const state: LiveState = row
       ? (JSON.parse(row.state) as LiveState)
-      : { leaders: [], ...known, ...calendarFields(race) };
+      : updated({ ...calendarFields(race), leaders: [] }, known);
     await openChannel(env, storage, tokens, race.id, environment, state, now);
   }
 }
 
 /**
- * Broadcasts the new state and records it. A channel APNs no longer knows only records it,
- * dropped: its replacement starts from it.
+ * Broadcasts the new state, with the priority its change deserves, and records it. A channel APNs
+ * no longer knows only records it, dropped: its replacement starts from it. A cron run that started
+ * before the live object's last change records it as of that change, for its timestamp.
  */
 async function publish(env: Env, tokens: ProviderTokens, row: ChannelRow, state: LiveState, now: number) {
   const stored = JSON.stringify(state);
   if (stored === row.state) return;
   if (!isDropped(row)) {
-    const outcome = await send(env, tokens, row, { event: "update" }, state, now);
+    const priority = broadcastPriority(JSON.parse(row.state) as LiveState, state);
+    const outcome = await send(env, tokens, row, { event: "update" }, state, now, priority);
     if (outcome === "unregistered") row.deletedAt = now;
     else if (outcome !== "sent") return;
   }
+  row.publishedAt = Math.max(now, row.publishedAt);
   await env.DB.prepare(
     "UPDATE live_channels SET state = ?1, published_at = ?2, deleted_at = ?3 WHERE race_id = ?4 AND environment = ?5",
   )
-    .bind(stored, now, row.deletedAt, row.raceId, row.environment)
+    .bind(stored, row.publishedAt, row.deletedAt, row.raceId, row.environment)
     .run();
   row.state = stored;
 }
@@ -366,25 +419,45 @@ function needsResults(race: RaceSnapshot | undefined): boolean {
   return race?.status !== "scheduled" && race?.status !== "cancelled";
 }
 
+/** What is known of a race now: its phase and start time, and what the activity shows of the race itself. */
+interface Known {
+  calendar?: CalendarFields;
+  content?: LiveContent;
+}
+
+/** The last published `state`, with what is known now in place of what it showed. */
+function updated(state: LiveState, known: Known): LiveState {
+  const next = { ...state, ...known.calendar };
+  return known.content ? withContent(next, known.content) : next;
+}
+
 /**
  * What is known of a race now, over its last published state. The calendar decides
  * its phase and start time, which the results can lag behind or be ahead of: an ended
  * channel then always means the calendar ended the race, or stopped listing it, so a
- * race it lists as followable again gets new channels. The results give the leaders
- * of the races under way, which keep their last ones when the results can't be read
- * or don't describe the race; upcoming and cancelled races have none.
+ * race it lists as followable again gets new channels. Of the races under way, what the
+ * race's live object shows of the race as it is run, or else the results' leaders; the
+ * last ones stay when neither can be read or the results don't describe the race.
+ * Upcoming and cancelled races have none.
  */
 async function currentState(
+  env: Env,
   raceId: string,
   race: RaceSnapshot | undefined,
   results: () => Promise<IBUResults>,
-): Promise<Partial<LiveState>> {
-  if (race && !needsResults(race)) return { ...calendarFields(race), leaders: [] };
+): Promise<Known> {
+  const calendar = race && calendarFields(race);
+  if (race && !needsResults(race)) return { calendar, content: { leaders: [] } };
   try {
-    return { ...liveState(await results()), ...(race && calendarFields(race)) };
+    const fromResults = liveState(await results());
+    const live = await env.LIVE_RACE.getByName(raceId).activity();
+    return {
+      calendar: calendar ?? (fromResults && { phase: fromResults.phase, startTime: fromResults.startTime }),
+      content: live ?? (fromResults && { leaders: fromResults.leaders }),
+    };
   } catch (error) {
     console.warn("Live Activity results unavailable", raceId, String(error));
-    return race ? calendarFields(race) : {};
+    return { calendar };
   }
 }
 
@@ -393,15 +466,21 @@ async function currentState(
  * end goes through or not: `sendEnds` sends it, but on a dropped channel, already unknown to
  * APNs, which has no subscriber left to tell.
  */
-async function end(db: D1Database, rows: ChannelRow[], known: Partial<LiveState>, now: number) {
+async function end(db: D1Database, rows: ChannelRow[], known: Known, now: number) {
   await db.batch(
     rows.map((row) =>
       db
         .prepare(
-          `UPDATE live_channels SET state = ?1, published_at = ?2, ended_at = ?2, attempted_at = 0
-           WHERE race_id = ?3 AND environment = ?4`,
+          `UPDATE live_channels SET state = ?1, published_at = ?2, ended_at = ?3, attempted_at = 0
+           WHERE race_id = ?4 AND environment = ?5`,
         )
-        .bind(JSON.stringify({ ...(JSON.parse(row.state) as LiveState), ...known }), now, row.raceId, row.environment),
+        .bind(
+          JSON.stringify(updated(JSON.parse(row.state) as LiveState, known)),
+          Math.max(now, row.publishedAt),
+          now,
+          row.raceId,
+          row.environment,
+        ),
     ),
   );
 }
@@ -529,8 +608,9 @@ async function schedule(
 }
 
 /**
- * Broadcasts an ActivityKit event; "unregistered" when APNs no longer knows the channel,
- * "deferred" when the update has no subrequest left.
+ * Broadcasts an ActivityKit event, at priority 10 unless told otherwise; "unregistered" when APNs
+ * no longer knows the channel, "deferred" when the update has no subrequest left. Its timestamp
+ * never goes back on the channel's last: ActivityKit shows the latest it received.
  */
 async function send(
   env: Env,
@@ -539,10 +619,11 @@ async function send(
   event: { event: "update" } | { event: "end"; "dismissal-date": number },
   state: LiveState,
   now: number,
+  priority: 5 | 10 = 10,
 ): Promise<"sent" | "unregistered" | "deferred" | "failed"> {
   const payload = {
     aps: {
-      timestamp: broadcastTimestamp(now),
+      timestamp: broadcastTimestamp(Math.max(now, row.publishedAt)),
       ...event,
       "relevance-score": relevanceScore(state),
       "content-state": state,
@@ -550,7 +631,7 @@ async function send(
   };
   const outcome = await tokens.send(row.environment, (token, signal) =>
     broadcast(
-      { environment: row.environment, bundleId: env.APNS_TOPIC, channelId: row.channelId, payload },
+      { environment: row.environment, bundleId: env.APNS_TOPIC, channelId: row.channelId, priority, payload },
       token,
       signal,
     ),

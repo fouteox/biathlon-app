@@ -10,18 +10,22 @@ import {
 import { env as testEnv } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import fixture from "../../Packages/BiathlonKit/Tests/BiathlonKitTests/Fixtures/live-activity.json";
+import liveRaceFixture from "../../Packages/BiathlonKit/Tests/BiathlonKitTests/Fixtures/live-race.json";
 import worker from "../src/index";
 import { snapshot, type IBUCompetition, type RaceSnapshot } from "../src/ibu";
 import {
   ACTIVITY_LIFETIME_MS,
+  broadcastPriority,
   givenTokens,
   liveState,
   pruneChannels,
   relevanceScore,
   syncLiveActivities,
   type IBUResults,
+  type LiveContent,
   type LiveState,
 } from "../src/live";
+import { activityOf, type LiveRaceState } from "../src/liveRace";
 import { parseStartRegistration, pruneStarts, saveStartToken } from "../src/liveStarts";
 import { ProviderTokens } from "../src/providerTokens";
 import { SubrequestBudget } from "../src/subrequests";
@@ -46,7 +50,46 @@ describe("Live Activity state shared with the app", () => {
   }
 });
 
+describe("Live Activity priorities", () => {
+  const exit = { number: 1, name: "WEBER A.", shooting: { penalties: 0, done: true }, rank: 2, behind: "+2.3" };
+  const state: LiveState = {
+    phase: "live",
+    startTime: 0,
+    leaders: [
+      { rank: "1", name: "MARTIN L.", nation: "FRA", result: "9:05.1" },
+      { rank: "2", name: "WEBER A.", nation: "GER", result: "+2.3" },
+    ],
+    point: { kind: "shooting", number: 1 },
+    rangeExit: exit,
+  };
+
+  it("broadcasts at once what people follow the race for", () => {
+    for (const next of [
+      { ...state, phase: "finished" as const },
+      { ...state, startTime: 60 },
+      { ...state, leaders: [state.leaders[1]!, state.leaders[0]!] },
+      { ...state, point: { kind: "split" as const, number: 2, km: 5 } },
+      { ...state, rangeExit: { ...exit, number: 2 } },
+      { ...state, rangeExit: { ...exit, name: "HAUGEN I." } },
+    ]) {
+      expect(broadcastPriority(state, next)).toBe(10);
+    }
+  });
+
+  it("leaves the rest to the device's power", () => {
+    for (const next of [
+      { ...state, leaders: [state.leaders[0]!, { rank: "2", name: "HAUGEN I.", nation: "NOR", result: "+1.1" }] },
+      { ...state, leaders: [state.leaders[0]!] },
+      { ...state, rangeExit: { ...exit, rank: 3, behind: "+4.0" } },
+    ]) {
+      expect(broadcastPriority(state, next)).toBe(5);
+    }
+  });
+});
+
 const [live, relay] = cases as [(typeof cases)[number], (typeof cases)[number]];
+/** What the activity shows of the shared race as it is run, at a split. */
+const atASplit = liveRaceFixture.activities[0]!.activity as LiveContent;
 const RACE_ID = "BT2627SWRLCP01SMIN";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -293,6 +336,64 @@ describe("Live Activity channels", () => {
     expect(updates[0]?.body).toEqual({
       aps: { timestamp: NOW / 1000, event: "update", "relevance-score": 1, "content-state": liveRaceState },
     });
+  });
+
+  it("broadcasts at once each change of what the race's live object shows, by priority", async () => {
+    const env = await makeEnv();
+    stubNetwork();
+    await sync(env, [race({ IsLive: true })], NOW);
+
+    const sent = stubNetwork();
+    await activity().showLive(atASplit, NOW + 5_000);
+    const closer = { ...atASplit, leaders: [atASplit.leaders[0]!, { ...atASplit.leaders[1]!, result: "+4.9" }] };
+    await activity().showLive(closer, NOW + 8_000);
+    await activity().showLive(closer, NOW + 9_000);
+
+    const updates = broadcasts(sent);
+    expect(updates.map((request) => [request.headers["apns-channel-id"], request.headers["apns-priority"]])).toEqual([
+      ["channel-1", "10"],
+      ["channel-2", "10"],
+      ["channel-1", "5"],
+      ["channel-2", "5"],
+    ]);
+    expect(updates[0]?.body).toEqual({
+      aps: {
+        timestamp: (NOW + 5_000) / 1000,
+        event: "update",
+        "relevance-score": 1,
+        "content-state": { phase: "live", startTime: referenceSeconds(START), ...atASplit },
+      },
+    });
+    // Showing it reads no results.
+    expect(sent.some((request) => request.url.includes("biathlonresults.com"))).toBe(false);
+  });
+
+  it("keeps showing the race as it is run at the cron runs, rather than its results", async () => {
+    const env = await makeEnv();
+    stubNetwork();
+    await sync(env, [race({ IsLive: true })], NOW);
+    const shared = liveRaceFixture.activities[0]!.race as LiveRaceState;
+    await testEnv.LIVE_RACE.getByName(RACE_ID).update(shared);
+
+    const sent = stubNetwork();
+    await sync(env, [race({ IsLive: true })], NOW + MINUTE);
+    expect(broadcasts(sent)).toEqual([]);
+    const shown = { phase: "live", startTime: referenceSeconds(START), ...activityOf(shared) };
+    expect((await channels(env)).map(({ state }) => JSON.parse(state))).toEqual([shown, shown]);
+  });
+
+  it("lets a cron run that started before the live object's last change end the race, its timestamp not going back", async () => {
+    const env = await makeEnv();
+    stubNetwork();
+    await sync(env, [race({ IsLive: true })], NOW);
+    await activity().showLive(atASplit, NOW + 70_000);
+
+    const sent = stubNetwork({ results: relay.results });
+    await sync(env, [race({ StatusId: 11, ScheduleStatus: "FINISHED" })], NOW + MINUTE);
+    expect(broadcasts(sent).map((request) => (request.body as { aps: object }).aps)).toEqual([
+      expect.objectContaining({ event: "end", timestamp: (NOW + 70_000) / 1000, "content-state": relayFinal }),
+      expect.objectContaining({ event: "end", timestamp: (NOW + 70_000) / 1000, "content-state": relayFinal }),
+    ]);
   });
 
   it("broadcasts a new start time of an upcoming race", async () => {
