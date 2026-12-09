@@ -382,6 +382,19 @@ describe("Live Activity channels", () => {
     expect((await channels(env)).map(({ state }) => JSON.parse(state))).toEqual([shown, shown]);
   });
 
+  it("ends the activity with the final results rather than the race as it was run", async () => {
+    const env = await makeEnv();
+    stubNetwork();
+    await sync(env, [race({ IsLive: true })], NOW);
+    await testEnv.LIVE_RACE.getByName(RACE_ID).update(liveRaceFixture.activities[0]!.race as LiveRaceState);
+
+    const sent = stubNetwork({ results: relay.results });
+    await sync(env, [race({ StatusId: 11, ScheduleStatus: "FINISHED" })], NOW + MINUTE);
+    expect(
+      broadcasts(sent).map((request) => (request.body as { aps: { "content-state": unknown } }).aps["content-state"]),
+    ).toEqual([relayFinal, relayFinal]);
+  });
+
   it("lets a cron run that started before the live object's last change end the race, its timestamp not going back", async () => {
     const env = await makeEnv();
     stubNetwork();

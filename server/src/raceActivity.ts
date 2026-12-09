@@ -436,9 +436,9 @@ function updated(state: LiveState, known: Known): LiveState {
  * its phase and start time, which the results can lag behind or be ahead of: an ended
  * channel then always means the calendar ended the race, or stopped listing it, so a
  * race it lists as followable again gets new channels. Of the races under way, what the
- * race's live object shows of the race as it is run, or else the results' leaders; the
- * last ones stay when neither can be read or the results don't describe the race.
- * Upcoming and cancelled races have none.
+ * race's live object shows of the race as it is run, or else the results' leaders; of a race
+ * over, the results' leaders, final. The last ones stay when neither can be read or the
+ * results don't describe the race. Upcoming and cancelled races have none.
  */
 async function currentState(
   env: Env,
@@ -450,7 +450,7 @@ async function currentState(
   if (race && !needsResults(race)) return { calendar, content: { leaders: [] } };
   try {
     const fromResults = liveState(await results());
-    const live = await env.LIVE_RACE.getByName(raceId).activity();
+    const live = race && isFollowable(race) ? await env.LIVE_RACE.getByName(raceId).activity() : undefined;
     return {
       calendar: calendar ?? (fromResults && { phase: fromResults.phase, startTime: fromResults.startTime }),
       content: live ?? (fromResults && { leaders: fromResults.leaders }),
