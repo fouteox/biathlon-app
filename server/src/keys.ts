@@ -1,4 +1,5 @@
-import { AttestationError, fromBase64, sha256, toBase64, verifyAssertion, verifyAttestation } from "./attestation";
+import { AttestationError, sha256, verifyAssertion, verifyAttestation } from "./attestation";
+import { fromBase64, toBase64 } from "./base64";
 import { checkChallenge } from "./challenges";
 
 /**

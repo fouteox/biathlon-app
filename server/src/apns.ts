@@ -4,6 +4,8 @@
 // https://developer.apple.com/documentation/usernotifications/sending-channel-management-requests-to-apns
 // https://developer.apple.com/documentation/usernotifications/sending-broadcast-push-notification-requests-to-apns
 
+import { fromBase64, toBase64url } from "./base64";
+
 export type APNsEnvironment = "sandbox" | "production";
 
 export const ENVIRONMENTS: readonly APNsEnvironment[] = ["production", "sandbox"];
@@ -42,8 +44,8 @@ export interface ProviderKey {
 
 /** Signs an ES256 JWT with the `alg`, `kid`, `iss` and `iat` fields Apple requires. */
 export async function makeProviderToken(key: ProviderKey, issuedAt: number): Promise<string> {
-  const header = base64url(JSON.stringify({ alg: "ES256", kid: key.keyId }));
-  const claims = base64url(JSON.stringify({ iss: key.teamId, iat: issuedAt }));
+  const header = toBase64url(JSON.stringify({ alg: "ES256", kid: key.keyId }));
+  const claims = toBase64url(JSON.stringify({ iss: key.teamId, iat: issuedAt }));
   const signingInput = `${header}.${claims}`;
   const cryptoKey = await crypto.subtle.importKey(
     "pkcs8",
@@ -58,7 +60,7 @@ export async function makeProviderToken(key: ProviderKey, issuedAt: number): Pro
     cryptoKey,
     new TextEncoder().encode(signingInput),
   );
-  return `${signingInput}.${base64url(new Uint8Array(signature))}`;
+  return `${signingInput}.${toBase64url(new Uint8Array(signature))}`;
 }
 
 export interface PushRequest {
@@ -265,13 +267,5 @@ function pemToDer(pem: string): ArrayBuffer {
     .replace(/\\n/g, "\n")
     .replace(/-----(BEGIN|END) PRIVATE KEY-----/g, "")
     .replace(/\s+/g, "");
-  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  return bytes.buffer;
-}
-
-function base64url(input: string | Uint8Array): string {
-  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return fromBase64(base64).buffer;
 }

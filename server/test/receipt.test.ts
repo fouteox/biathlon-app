@@ -2,7 +2,8 @@ import "reflect-metadata";
 import { X509Certificate } from "@peculiar/x509";
 import { describe, expect, it } from "vite-plus/test";
 import { decode } from "cborg";
-import { fromBase64, verifyAttestation, verifyReceipt } from "../src/attestation";
+import { verifyAttestation, verifyReceipt } from "../src/attestation";
+import { fromBase64 } from "../src/base64";
 import forged from "./fixtures/forged-receipt.json";
 import sample from "./fixtures/apple-attestation-sample.json";
 

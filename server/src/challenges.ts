@@ -1,4 +1,4 @@
-import { fromBase64, toBase64 } from "./attestation";
+import { fromBase64, toBase64url } from "./base64";
 
 /**
  * Stateless App Attest challenges: `<purpose>.<issued ms>.<random>.<HMAC>`,
@@ -27,9 +27,9 @@ export function isPurpose(value: unknown): value is Purpose {
 }
 
 export async function issueChallenge(secret: string, purpose: Purpose, now: number): Promise<string> {
-  const payload = `${purpose}.${now}.${base64url(crypto.getRandomValues(new Uint8Array(16)))}`;
+  const payload = `${purpose}.${now}.${toBase64url(crypto.getRandomValues(new Uint8Array(16)))}`;
   const mac = await crypto.subtle.sign("HMAC", await hmacKey(secret), new TextEncoder().encode(payload));
-  return `${payload}.${base64url(new Uint8Array(mac))}`;
+  return `${payload}.${toBase64url(new Uint8Array(mac))}`;
 }
 
 /** Tells whether `challenge` was issued here for `purpose` and is still valid. */
@@ -64,15 +64,11 @@ async function hmacKey(secret: string): Promise<CryptoKey> {
   ]);
 }
 
-function base64url(data: Uint8Array): string {
-  return toBase64(data).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
-
 function fromBase64url(text: string): Uint8Array<ArrayBuffer> | undefined {
   if (!/^[A-Za-z0-9_-]+$/.test(text)) return undefined;
   const padded = text.replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((4 - (text.length % 4)) % 4);
   try {
-    return new Uint8Array(fromBase64(padded));
+    return fromBase64(padded);
   } catch {
     return undefined;
   }
