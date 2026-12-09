@@ -9,11 +9,12 @@
         /// The live race when the sample starts, whichever of the sample's kinds of race it is.
         static func races() -> [SampleLiveRace] {
             let now = date("2026-12-03T12:00:00Z")
-            let event = SampleWorldCup.Event(
-                season: .init(rawValue: "2627"), number: 1, place: "Nordvik", nation: "NOR", start: now)
+            let event = SampleCircuits.Event(
+                season: .init(rawValue: "2627"), circuit: .worldCup, code: "SWRLCP01", place: "Nordvik",
+                nation: "NOR", start: now)
             return [RaceKind.menSprint, .womenSprint, .menPursuit, .womenPursuit].map { kind in
                 SampleLiveRace(
-                    SampleWorldCup.Race(event: event, kind: kind, start: now - 20 * 60, isOver: false, isLive: true))
+                    SampleCircuits.Race(event: event, kind: kind, start: now - 20 * 60, isOver: false, isLive: true))
             }
         }
 
@@ -57,7 +58,7 @@
         /// The live race's connection starts with the race as it is; any other race has nothing to tell.
         @Test func theSourceRunsTheLiveRaceOnly() async throws {
             let now = Date.now
-            let id = try #require(SampleWorldCup(now: now, liveRace: true).liveRace?.id)
+            let id = try #require(SampleCircuits(now: now, liveRace: true).liveRace?.id)
             let source = LiveRaceSource.sample(now: now)
             for await race in source.follow(raceID: id, onFailure: { _ in }) {
                 #expect(race.athletes.count == 10)

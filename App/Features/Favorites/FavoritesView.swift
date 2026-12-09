@@ -129,7 +129,7 @@ struct FavoritesView: View {
         case .athlete:
             NavigationLink(value: Route.athlete(id: favorite.key, name: favorite.name)) { label }
         case .nation:
-            NavigationLink(value: Route.nation(code: favorite.key, category: .men)) { label }
+            NavigationLink(value: Route.nation(code: favorite.key, category: .men, circuit: .worldCup)) { label }
         case nil:
             label
         }

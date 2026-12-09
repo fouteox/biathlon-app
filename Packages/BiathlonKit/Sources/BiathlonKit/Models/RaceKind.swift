@@ -15,6 +15,16 @@ public enum RaceKind: String, CaseIterable, Sendable {
     case womenShortIndividual = "SWSI"
     case menMassStart = "SMMS"
     case womenMassStart = "SWMS"
+    /// The IBU Cup's mass start of 60 athletes, since 2019-20.
+    case menMassStart60 = "SMM6"
+    case womenMassStart60 = "SWM6"
+    /// The IBU Cup's super sprint, until 2022-23: a qualification, then a final of the best 30.
+    case menSuperSprint = "SMSS"
+    case womenSuperSprint = "SWSS"
+    case menSuperSprintQualification = "SMSQ"
+    case womenSuperSprintQualification = "SWSQ"
+    case menSuperSprintFinal = "SMSF"
+    case womenSuperSprintFinal = "SWSF"
     case menRelay = "SMRL"
     case womenRelay = "SWRL"
     case mixedRelay = "MXRL"

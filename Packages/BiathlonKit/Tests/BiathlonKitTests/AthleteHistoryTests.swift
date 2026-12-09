@@ -20,22 +20,39 @@ struct AthleteHistoryTests {
         #expect(unlabeled.seasonID == nil)
     }
 
-    /// The seasons with World Cup circuit results, newest first, and the current one even without results.
+    /// The seasons with results on the circuits the app follows, newest first, and the current one
+    /// even without results.
     @Test func seasonsStartWithTheCurrentOne() throws {
         let history = try Self.history(
             [
-                Self.result("BT2425SWRLCP01SWSP", season: "24/25"),
+                Self.result("BT2425SIBUCP01SWSP", season: "24/25", level: "IBU C."),
                 Self.result("SB2627SIBUL1MUSWSF", season: "26/27", level: "SBSIBUL1"),
                 Self.result("BT2526SWRLOG__SWIN", season: "25/26", level: "OWG"),
                 Self.result("BT2526SWRLCP09SWSP", season: "25/26"),
             ], now: "2026-10-26T12:00:00Z")
         #expect(history.seasons.map(\.rawValue) == ["2627", "2526", "2425"])
-        #expect(history.results.map(\.raceID) == ["BT2425SWRLCP01SWSP", "BT2526SWRLOG__SWIN", "BT2526SWRLCP09SWSP"])
+        #expect(history.results.map(\.raceID) == ["BT2425SIBUCP01SWSP", "BT2526SWRLOG__SWIN", "BT2526SWRLCP09SWSP"])
         #expect(
-            history.results(in: SeasonID(rawValue: "2526")).map(\.raceID) == [
+            history.results(in: SeasonID(rawValue: "2526"), on: .worldCup).map(\.raceID) == [
                 "BT2526SWRLOG__SWIN", "BT2526SWRLCP09SWSP",
             ])
-        #expect(history.results(in: SeasonID(rawValue: "2627")).isEmpty)
+        #expect(history.circuits(in: SeasonID(rawValue: "2627")).isEmpty)
+    }
+
+    /// A season the athlete raced on both circuits shows the World Cup first, then the IBU Cup.
+    @Test func circuitsOfASeason() throws {
+        let history = try Self.history(
+            [
+                Self.result("BT2526SIBUCP05SMSP", season: "25/26", level: "IBU C."),
+                Self.result("BT2526SWRLCP09SMSP", season: "25/26"),
+                Self.result("BT2526SCEUCH__SMIN", season: "25/26", level: "ECH"),
+                Self.result("BT2425SIBUCP01SMSP", season: "24/25", level: "IBU C."),
+            ], now: "2026-10-26T12:00:00Z")
+        let season = SeasonID(rawValue: "2526")
+        #expect(history.circuits(in: season) == [.worldCup, .ibuCup])
+        #expect(
+            history.results(in: season, on: .ibuCup).map(\.raceID) == ["BT2526SIBUCP05SMSP", "BT2526SCEUCH__SMIN"])
+        #expect(history.circuits(in: SeasonID(rawValue: "2425")) == [.ibuCup])
     }
 
     /// Before the athlete's first race of the season, the profile opens on their last season, as the standings do.
@@ -52,18 +69,38 @@ struct AthleteHistoryTests {
         #expect(newcomer.initialSeason.rawValue == "2627")
     }
 
-    /// The athlete's row in the overall standings of their category and of the season.
-    @Test func worldCupStandingOfAnAthlete() async throws {
+    static let overall = #"""
+        {"Rows":[{"Rank":"1","IBUId":"BTFRA1","Name":"A","Nat":"FRA","Score":"1000"},
+         {"Rank":"6","IBUId":"BTFRA20910199601","Name":"SIMON Julia","Nat":"FRA","Score":"827"}]}
+        """#
+
+    /// The athlete's row in the overall standings of the circuit, of their category and of the season.
+    @Test(arguments: [(Circuit.worldCup, "BT2526SWRLCP__SWTS"), (.ibuCup, "BT2526SIBUCP__SWTS")])
+    func standingOfAnAthlete(circuit: Circuit, cupID: String) async throws {
         let client = stubClient([
-            "CupResults?CupId=BT2526SWRLCP__SWTS": #"""
-            {"Rows":[{"Rank":"1","IBUId":"BTFRA1","Name":"A","Nat":"FRA","Score":"1000"},
-             {"Rank":"6","IBUId":"BTFRA20910199601","Name":"SIMON Julia","Nat":"FRA","Score":"827"}]}
-            """#
+            "Cups?SeasonId=2526": #"[{"CupId":"BT2526SIBUCP__SWTS","Level":2,"CatId":"SW","DisciplineId":"TS"}]"#,
+            "CupResults?CupId=\(cupID)": Self.overall,
         ])
         let season = SeasonID(rawValue: "2526")
-        let standing = try await client.worldCupStanding(of: "BTFRA20910199601", category: .women, season: season)
+        let standing = try await client.standing(
+            of: "BTFRA20910199601", on: circuit, category: .women, season: season)
         #expect(standing?.rank == "6")
         #expect(standing?.score == "827")
-        #expect(try await client.worldCupStanding(of: "BTFRA9", category: .women, season: season) == nil)
+        #expect(try await client.standing(of: "BTFRA9", on: circuit, category: .women, season: season) == nil)
+    }
+
+    /// A season on both circuits: the athlete's row on each they scored points on.
+    @Test func standingsOnEachCircuit() async throws {
+        let client = stubClient([
+            "Cups?SeasonId=2526": #"[{"CupId":"BT2526SIBUCP__SWTS","Level":2,"CatId":"SW","DisciplineId":"TS"}]"#,
+            "CupResults?CupId=BT2526SWRLCP__SWTS": Self.overall,
+            "CupResults?CupId=BT2526SIBUCP__SWTS": #"{"Rows":[{"Rank":"1","IBUId":"BTFRA1","Name":"A","Nat":"FRA"}]}"#,
+        ])
+        let season = SeasonID(rawValue: "2526")
+        let rows = try await client.standings(
+            of: "BTFRA20910199601", on: Circuit.allCases, category: .women, season: season)
+        #expect(rows.mapValues(\.rank) == [.worldCup: "6"])
+        let both = try await client.standings(of: "BTFRA1", on: Circuit.allCases, category: .women, season: season)
+        #expect(Set(both.keys) == Set(Circuit.allCases))
     }
 }

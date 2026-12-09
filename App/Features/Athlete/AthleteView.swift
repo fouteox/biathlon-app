@@ -17,9 +17,10 @@ struct AthleteView: View {
     @State private var history = Loader<AthleteHistory>()
     /// The season picked in the toolbar; until then, the one the history opens on.
     @State private var pickedSeason: SeasonID?
-    /// The athlete's row in the season's overall standings, `nil` when they scored no points.
-    @State private var standing = Loader<CupRow?>()
-    /// Counts the pulls to refresh, which reload the standing through its own task: a new
+    /// The athlete's row in the season's overall standings of each circuit they raced, none on a
+    /// circuit they scored no points on.
+    @State private var standings = Loader<[Circuit: CupRow]>()
+    /// Counts the pulls to refresh, which reload the standings through their own task: a new
     /// season cancels that task, so a refresh of the previous one can't land after it.
     @State private var refreshes = 0
     /// The results first, what the screen is for; the press in a tab of its own.
@@ -63,9 +64,9 @@ struct AthleteView: View {
         .task(id: PressSearch(name: bio.state.value?.name, language: pressLanguage)) { await loadHeadlines() }
         // The articles of another language replace the list, not follow it.
         .onChange(of: pressLanguage) { headlines.reset() }
-        // Only a new season shows the standing as loading.
-        .onChange(of: standingQuery) { standing.reset() }
-        .task(id: StandingLoad(query: standingQuery, refresh: refreshes)) { await loadStanding() }
+        // Only a new season shows the standings as loading.
+        .onChange(of: standingQuery) { standings.reset() }
+        .task(id: StandingLoad(query: standingQuery, refresh: refreshes)) { await loadStandings() }
     }
 
     /// The results, and the press a tab away. The press is searched with the athlete's names: when
@@ -127,35 +128,40 @@ struct AthleteView: View {
                     // The nation opens on the athlete's standings, the men's when the IBU gives no gender.
                     NavigationLink(
                         Nation.namedTitle(nation),
-                        value: Route.nation(code: nation, category: bio.gender?.category ?? .men))
+                        value: Route.nation(code: nation, category: bio.gender?.category ?? .men, circuit: .worldCup))
                 }
                 if let article = wikipedia.state.value?.article(preferring: Locale.preferredLanguages) {
                     Link("Wikipedia", destination: article)
                 }
             }
             if let history = history.state.value, let season {
-                Section {
-                    if case .loaded(let row) = standing.state {
-                        OverallStanding(row: row)
+                let circuits = history.circuits(in: season)
+                if circuits.isEmpty {
+                    Section("Season \(season.displayName)") {
+                        ContentUnavailableView("No results this season", systemImage: "list.number")
                     }
-                    let results = history.results(in: season)
-                    if results.isEmpty {
-                        ContentUnavailableView("No World Cup results this season", systemImage: "list.number")
-                    }
-                    ForEach(results) { result in
-                        let title = RaceKind.title(ofRace: result.raceID ?? "", ibuName: result.competition ?? "")
-                        if let raceID = result.raceID {
-                            NavigationLink(value: Route.raceID(raceID, title: title)) {
+                }
+                // Each circuit the athlete raced, the World Cup first, with its own standing.
+                ForEach(circuits) { circuit in
+                    Section {
+                        if case .loaded(let rows) = standings.state {
+                            OverallStanding(row: rows[circuit])
+                        }
+                        ForEach(history.results(in: season, on: circuit)) { result in
+                            let title = RaceKind.title(ofRace: result.raceID ?? "", ibuName: result.competition ?? "")
+                            if let raceID = result.raceID {
+                                NavigationLink(value: Route.raceID(raceID, title: title)) {
+                                    ResultSummary(result: result, title: title)
+                                }
+                            } else {
                                 ResultSummary(result: result, title: title)
                             }
-                        } else {
-                            ResultSummary(result: result, title: title)
                         }
+                    } header: {
+                        Text("\(Text(circuit.title)) · \(season.displayName)")
+                    } footer: {
+                        Text(circuit.racesFootnote)
                     }
-                } header: {
-                    Text("Season \(season.displayName)")
-                } footer: {
-                    Text("World Cup, World Championships and Olympic races.")
                 }
             }
         }
@@ -171,14 +177,17 @@ struct AthleteView: View {
         pickedSeason ?? history.state.value?.initialSeason
     }
 
-    /// The standing shown depends on the season and on the athlete's category, once both are known.
+    /// The standings shown depend on the season, the circuits the athlete raced in it and their
+    /// category, once all are known.
     private var standingQuery: StandingQuery? {
-        guard let season, let category = bio.state.value?.gender?.category else { return nil }
-        return StandingQuery(season: season, category: category)
+        guard let season, let history = history.state.value, let category = bio.state.value?.gender?.category
+        else { return nil }
+        return StandingQuery(season: season, circuits: history.circuits(in: season), category: category)
     }
 
     private struct StandingQuery: Hashable {
         let season: SeasonID
+        let circuits: [Circuit]
         let category: RaceCategory
     }
 
@@ -216,15 +225,16 @@ struct AthleteView: View {
         }
     }
 
-    private func loadStanding() async {
+    private func loadStandings() async {
         guard let query = standingQuery else { return }
-        await standing.load {
-            try await ibu.worldCupStanding(of: athleteID, category: query.category, season: query.season)
+        await standings.load {
+            try await ibu.standings(
+                of: athleteID, on: query.circuits, category: query.category, season: query.season)
         }
     }
 }
 
-/// The athlete's place in the season's World Cup overall standings, with their points.
+/// The athlete's place in the season's overall standings of a circuit, with their points.
 private struct OverallStanding: View {
     let row: CupRow?
 

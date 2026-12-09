@@ -72,12 +72,14 @@ extension IBUClient {
     /// their results: what the widget needs.
     public func featuredRaces(now: Date) async throws -> HomeFeed {
         let season = SeasonID.containing(now)
-        let events = try await self.events(season: season).sorted { $0.startDate < $1.startDate }
+        let events = try await self.events(season: season, circuit: .worldCup).sorted { $0.startDate < $1.startDate }
         let upcoming = events.first { $0.startDate > now }
         var started = events.last { $0.startDate <= now }
         // Before the first event of a season: the latest result of the previous one.
         if started == nil {
-            started = try await self.events(season: season.previous).max { $0.startDate < $1.startDate }
+            started = try await self.events(season: season.previous, circuit: .worldCup).max {
+                $0.startDate < $1.startDate
+            }
         }
         let featured = [started, upcoming].compactMap(\.self)
         return HomeFeed(events: featured, races: try await competitions(of: featured))

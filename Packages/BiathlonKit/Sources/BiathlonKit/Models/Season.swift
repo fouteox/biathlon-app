@@ -34,6 +34,11 @@ public struct SeasonID: RawRepresentable, Hashable, Comparable, Sendable, Codabl
     /// The first World Cup season, the oldest with standings (`CupResults?CupId=BT7778SWRLCP__SMTS`).
     public static let firstWorldCup = SeasonID(start: 1977)
 
+    /// The oldest season of the IBU Cup, the European Cup then, on biathlonresults.com: the oldest
+    /// results of its athletes on that circuit are of 1998-99 (`BT9899SCEUCP06SWSP`), whatever
+    /// their World Cup results before.
+    public static let firstIBUCup = SeasonID(start: 1998)
+
     public var previous: SeasonID {
         SeasonID(start: start - 1)
     }

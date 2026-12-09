@@ -1,16 +1,52 @@
 import Foundation
 
-/// World Cup standings identifiers.
+/// Standings identifiers.
 public enum Cup {
-    /// World Cup standings ID, for example `BT2627SWRLCP__SMTS` for the
-    /// men's overall standings of 2026-27.
+    /// World Cup standings ID, the same every season since the first World Cup, for example
+    /// `BT2627SWRLCP__SMTS` for the men's overall standings of 2026-27.
     public static func worldCupID(_ season: SeasonID, category: RaceCategory, discipline: StandingsDiscipline) -> String
     {
         "BT\(season.rawValue)SWRLCP__\(category.rawValue)\(discipline.rawValue)"
     }
+
+    /// The ID of the standings of `circuit` that `cups`, a season's list, names for `category` and
+    /// `discipline`, or `nil` if it names none. The server reads the same
+    /// (`listedStandingsCupIds`, `server/src/archiver.ts`).
+    static func listed(
+        in cups: [ListedCup], circuit: Circuit, category: RaceCategory, discipline: StandingsDiscipline
+    ) -> String? {
+        cups.first {
+            $0.level == circuit.level && $0.category == category.rawValue && $0.discipline == discipline.rawValue
+        }?.id
+    }
 }
 
-/// The standings tables of a World Cup season (last part of the cup ID).
+/// One of the standings a season lists, of every circuit, from `Cups?SeasonId=`: the IBU Cup's IDs
+/// changed with its code, the European Cup's until 2011-12, so the app finds them there, as
+/// biathlonresults.com lists them by level.
+public struct ListedCup: Decodable, Sendable {
+    let id: String
+    let level: String?
+    let category: String?
+    let discipline: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id = "CupId"
+        case level = "Level"
+        case category = "CatId"
+        case discipline = "DisciplineId"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        level = try c.decodeLooseString(forKey: .level)
+        category = try c.decodeIfPresent(String.self, forKey: .category)
+        discipline = try c.decodeIfPresent(String.self, forKey: .discipline)
+    }
+}
+
+/// The standings tables of a season (last part of the cup ID).
 public enum StandingsDiscipline: String, CaseIterable, Identifiable, Sendable {
     case total = "TS"
     case sprint = "SP"
@@ -30,6 +66,12 @@ public struct CupStandings: Decodable, Sendable {
     enum CodingKeys: String, CodingKey {
         case asOf = "AsOf"
         case rows = "Rows"
+    }
+
+    /// Standings a season doesn't list, empty.
+    init() {
+        asOf = nil
+        rows = []
     }
 
     public init(from decoder: any Decoder) throws {

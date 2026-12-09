@@ -7,7 +7,7 @@
         /// gets the race as it is, then each second's changes. Any other race has nothing to tell, as
         /// on the server.
         public static func sample(now: Date) -> LiveRaceSource {
-            let live = SampleWorldCup(now: now, liveRace: true).liveRace.map(SampleLiveRace.init)
+            let live = SampleCircuits(now: now, liveRace: true).liveRace.map(SampleLiveRace.init)
             return LiveRaceSource { raceID in
                 AsyncThrowingStream { continuation in
                     guard let live, live.id == raceID else {
@@ -41,13 +41,13 @@
         let id: String
         let start: Date
         let shootings: Int
-        let athletes: [SampleWorldCup.Athlete]
+        let athletes: [SampleCircuits.Athlete]
 
-        init(_ race: SampleWorldCup.Race) {
+        init(_ race: SampleCircuits.Race) {
             id = race.id
             start = race.start
             shootings = race.shootings
-            athletes = SampleWorldCup.athletes(of: race.category)
+            athletes = SampleCircuits.athletes(of: race.category)
         }
 
         static let rangeTime: TimeInterval = 30

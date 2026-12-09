@@ -79,7 +79,8 @@ public struct AthleteResult: Decodable, Identifiable, Hashable, Sendable {
     public let place: String?
     public let rank: String?
     /// The circuit: "WC", "WCH" and "OWG" for the World Cup, the World Championships and the
-    /// Olympics, the races of `Events?Level=1`; others for the IBU Cup, juniors or summer events.
+    /// Olympics, the races of `Events?Level=1`; "IBU C." and "ECH" for the IBU Cup and the European
+    /// Championships, of `Level=2`; others for juniors or summer events.
     public let level: String?
 
     enum CodingKeys: String, CodingKey {
@@ -101,8 +102,8 @@ public struct AthleteResult: Decodable, Identifiable, Hashable, Sendable {
         level = try c.decodeIfPresent(String.self, forKey: .level)
     }
 
-    /// The races the app follows everywhere else.
-    var isWorldCupCircuit: Bool { level.map(Self.worldCupLevels.contains) ?? false }
+    /// The circuit of the race, `nil` for one the app doesn't follow.
+    public var circuit: Circuit? { level.flatMap(Circuit.of(resultLevel:)) }
 
     public var kind: RaceKind? { raceID.flatMap(RaceKind.init(raceID:)) }
 
@@ -111,9 +112,6 @@ public struct AthleteResult: Decodable, Identifiable, Hashable, Sendable {
         guard let season, season.wholeMatch(of: /\d\d\/\d\d/) != nil else { return nil }
         return SeasonID(rawValue: season.replacing("/", with: ""))
     }
-
-    /// The server counts the same circuits in its athletes' index (`WORLD_CUP_LEVELS`).
-    static let worldCupLevels: Set = ["WC", "WCH", "OWG"]
 }
 
 extension AthleteName {

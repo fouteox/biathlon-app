@@ -4,14 +4,23 @@ import SwiftUI
 struct CalendarView: View {
     @Environment(\.ibu) private var ibu
     @Environment(\.calendar) private var calendar
+    @State private var circuit = Circuit.worldCup
     @State private var season = SeasonID.containing(.now)
     @State private var loader = Loader<[BiathlonEvent]>()
-    /// The season whose list was scrolled to the event to show, so that coming back from an
-    /// event leaves the list where it was.
-    @State private var scrolledSeason: SeasonID?
+    /// The calendar scrolled to the event to show, so that coming back from an event leaves the
+    /// list where it was.
+    @State private var scrolledCalendar: Shown?
 
-    /// Every season with races, back to the oldest.
-    private let seasons = SeasonID.since(.firstWithRaces, now: .now)
+    /// The circuit's seasons with races, back to its oldest.
+    private var seasons: [SeasonID] { SeasonID.since(circuit.firstSeason, now: .now) }
+
+    /// The events shown depend on the circuit and the season.
+    private struct Shown: Hashable {
+        let circuit: Circuit
+        let season: SeasonID
+    }
+
+    private var shown: Shown { Shown(circuit: circuit, season: season) }
 
     var body: some View {
         LoadableView(state: loader.state, retry: load) { events in
@@ -38,29 +47,34 @@ struct CalendarView: View {
                     }
                 }
                 // The season opens on the event underway, or the next one, not on November: once
-                // per season, as the list appears again on the way back from an event.
+                // per circuit and season, as the list appears again on the way back from an event.
                 .onAppear {
-                    guard scrolledSeason != season else { return }
-                    scrolledSeason = season
+                    guard scrolledCalendar != shown else { return }
+                    scrolledCalendar = shown
                     if let event = events.eventToShow(at: .now, calendar: calendar) {
                         proxy.scrollTo(event.id, anchor: .top)
                     }
                 }
             }
         }
+        .circuitTabs($circuit)
         .navigationTitle("Calendar")
+        // Under the tabs, a large title would show blurred (`screenTabs`).
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             SeasonPicker(seasons: seasons, selection: $season)
         }
+        // A circuit's calendar starts later: a season before it moves to its first.
+        .onChange(of: circuit) { season = max(season, circuit.firstSeason) }
         // The task also runs again each time the screen reappears (back from an
         // event): it refreshes the list in place, so the scroll position stays.
-        // Only a new season shows the loading state.
-        .onChange(of: season) { loader.reset() }
-        .task(id: season) { await load() }
+        // Only another circuit or season shows the loading state.
+        .onChange(of: shown) { loader.reset() }
+        .task(id: shown) { await load() }
     }
 
     private func load() async {
-        await loader.load { try await ibu.events(season: season) }
+        await loader.load { try await ibu.events(season: season, circuit: circuit) }
     }
 }
 
@@ -92,7 +106,7 @@ struct EventView: View {
             }
         }
         .navigationTitle(Nation.titled(event.shortDescription, nation: event.nation))
-        // Under the tabs, a large title would show blurred (`pressTabs`).
+        // Under the tabs, a large title would show blurred (`screenTabs`).
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if pane == .news {
@@ -157,6 +171,9 @@ struct EventRow: View {
                     }
                     if event.isOlympics {
                         Text("Olympic Games").font(.caption.bold()).foregroundStyle(.tint)
+                    }
+                    if event.isEuropeanChampionships {
+                        Text("European Championships").font(.caption.bold()).foregroundStyle(.tint)
                     }
                 }
             }

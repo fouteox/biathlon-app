@@ -31,4 +31,7 @@ public struct BiathlonEvent: Decodable, Identifiable, Hashable, Sendable {
 
     /// The Olympics, in the World Cup calendar too, end in `SWRLOG__` (`BT2526SWRLOG__`).
     public var isOlympics: Bool { id.hasSuffix("SWRLOG__") }
+
+    /// The Open European Championships, in the IBU Cup calendar, end in `SCEUCH__` (`BT2021SCEUCH__`).
+    public var isEuropeanChampionships: Bool { id.hasSuffix("SCEUCH__") }
 }

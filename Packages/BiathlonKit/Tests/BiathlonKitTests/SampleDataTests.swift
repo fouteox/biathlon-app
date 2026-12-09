@@ -4,7 +4,8 @@
 
     @testable import BiathlonKit
 
-    /// The fictional World Cup the UI tests run on: each screen finds what it shows, whatever the date.
+    /// The fictional World Cup and IBU Cup the UI tests run on: each screen finds what it shows,
+    /// whatever the date.
     struct SampleDataTests {
         /// Off season, during an event, between two events, and after the last one.
         static let dates = [
@@ -22,12 +23,13 @@
             }
         }
 
-        @Test(arguments: dates) func everyStandingsTableHasRows(now: Date) async throws {
+        @Test(arguments: dates, Circuit.allCases)
+        func everyStandingsTableHasRows(now: Date, circuit: Circuit) async throws {
             let client = IBUClient.sample(now: now)
             for category in [RaceCategory.men, .women] {
                 for discipline in StandingsDiscipline.allCases {
-                    let standings = try await client.worldCupStandings(
-                        category: category, discipline: discipline, now: now)
+                    let standings = try await client.standings(
+                        of: circuit, category: category, discipline: discipline, now: now)
                     let rows = standings.standings.rows
                     #expect(!rows.isEmpty)
                     #expect(rows.allSatisfy { $0.isNation == (discipline == .nations) })
@@ -36,13 +38,31 @@
             }
         }
 
+        /// The IBU Cup has its own leaders, its own events, and the European Championships among them.
+        @Test func theIBUCupIsACircuitOfItsOwn() async throws {
+            let now = date("2027-01-20T12:00:00Z")
+            let client = IBUClient.sample(now: now)
+            let worldCup = try await client.standings(of: .worldCup, category: .men, discipline: .total, now: now)
+            let ibuCup = try await client.standings(of: .ibuCup, category: .men, discipline: .total, now: now)
+            #expect(worldCup.standings.rows.first?.athleteID != ibuCup.standings.rows.first?.athleteID)
+            let events = try await client.events(season: .containing(now), circuit: .ibuCup)
+            #expect(events.count == 3)
+            #expect(events.filter(\.isEuropeanChampionships).count == 1)
+            #expect(
+                Set(events.map(\.id)).isDisjoint(
+                    with: try await client.events(season: .containing(now), circuit: .worldCup).map(\.id)))
+        }
+
         /// A past season, as the standings' season picker and the calendar show it.
-        @Test(arguments: dates) func pastSeasonsHaveFinishedEvents(now: Date) async throws {
+        @Test(arguments: dates, Circuit.allCases) func pastSeasonsHaveFinishedEvents(now: Date, circuit: Circuit)
+            async throws
+        {
             let client = IBUClient.sample(now: now)
             let season = SeasonID.containing(now).previous.previous
-            let standings = try await client.worldCupStandings(category: .women, discipline: .sprint, season: season)
+            let standings = try await client.standings(
+                of: circuit, category: .women, discipline: .sprint, season: season)
             #expect(!standings.standings.rows.isEmpty)
-            let events = try await client.events(season: season)
+            let events = try await client.events(season: season, circuit: circuit)
             #expect(!events.isEmpty)
             for event in events {
                 let races = try await client.competitions(eventID: event.id)
@@ -51,11 +71,13 @@
             }
         }
 
-        /// An athlete of the standings opens on a profile, with results in races that are over.
+        /// An athlete of the standings opens on a profile, with results in races that are over, on both
+        /// circuits.
         @Test(arguments: dates) func athletesHaveAProfileAndResults(now: Date) async throws {
             let client = IBUClient.sample(now: now)
             let row = try #require(
-                try await client.worldCupStandings(category: .women, discipline: .total, now: now).standings.rows.first)
+                try await client.standings(of: .worldCup, category: .women, discipline: .total, now: now)
+                    .standings.rows.first)
             let id = try #require(row.athleteID)
 
             let bio = try await client.athlete(id: id)
@@ -65,23 +87,29 @@
             #expect(bio.photoURL == nil, "No photo to download")
 
             let history = AthleteHistory(results: try await client.athleteResults(id: id), now: now)
-            let results = history.results(in: history.initialSeason)
-            #expect(!results.isEmpty)
-            for result in results {
-                let race = try await client.race(id: try #require(result.raceID))
-                #expect(race.state == .finished)
-                #expect(race.category == .women)
+            #expect(Set(history.results.compactMap(\.circuit)) == Set(Circuit.allCases))
+            let circuits = history.circuits(in: history.initialSeason)
+            #expect(!circuits.isEmpty)
+            for circuit in circuits {
+                let results = history.results(in: history.initialSeason, on: circuit)
+                #expect(!results.isEmpty)
+                for result in results {
+                    let race = try await client.race(id: try #require(result.raceID))
+                    #expect(race.state == .finished)
+                    #expect(race.category == .women)
+                }
+                let standing = try await client.standing(
+                    of: id, on: circuit, category: .women, season: history.initialSeason)
+                #expect(standing != nil)
             }
-            let standing = try await client.worldCupStanding(of: id, category: .women, season: history.initialSeason)
-            #expect(standing != nil)
         }
 
         /// A nation's screen lists its athletes from the overall standings.
         @Test func nationsHaveAthletes() async throws {
             let now = date("2027-01-20T12:00:00Z")
             let client = IBUClient.sample(now: now)
-            let nations = try await client.worldCupStandings(category: .men, discipline: .nations, now: now)
-            let overall = try await client.worldCupStandings(category: .men, discipline: .total, now: now)
+            let nations = try await client.standings(of: .worldCup, category: .men, discipline: .nations, now: now)
+            let overall = try await client.standings(of: .worldCup, category: .men, discipline: .total, now: now)
             for nation in nations.standings.rows {
                 #expect(!overall.standings.athletes(of: try #require(nation.nation)).isEmpty)
             }
@@ -96,7 +124,8 @@
             let athlete = try #require(byFamilyName.first)
             let client = IBUClient.sample(now: .now)
             #expect(try await client.athlete(id: athlete.id).fullName == "Hugo MARTEL")
-            #expect(try await client.athleteResults(id: athlete.id).count == athlete.results)
+            let results = try await client.athleteResults(id: athlete.id)
+            #expect(results.count { $0.circuit == .worldCup } == athlete.results)
             #expect(index.search("zz").isEmpty)
         }
 
@@ -111,7 +140,8 @@
         }
 
         @Test func oldSeasonsAreInTheirYears() async throws {
-            let events = try await IBUClient.sample(now: .now).events(season: SeasonID(rawValue: "9899"))
+            let events = try await IBUClient.sample(now: .now).events(
+                season: SeasonID(rawValue: "9899"), circuit: .worldCup)
             #expect(events.first?.startDate == date("1998-12-01T12:00:00Z"))
         }
 
@@ -164,8 +194,8 @@
             let now = date("2026-12-03T12:00:00Z")
             let news = NewsClient.sample(now: now)
             let edition = NewsEdition(preferring: [language])
-            let rows = try await IBUClient.sample(now: now).worldCupStandings(
-                category: .women, discipline: .total, now: now
+            let rows = try await IBUClient.sample(now: now).standings(
+                of: .worldCup, category: .women, discipline: .total, now: now
             ).standings.rows
             let all = try await news.headlines(about: .biathlon, in: edition)
             for row in rows {
@@ -180,10 +210,15 @@
                 about: .team(nation: "FRA", athletes: rows.filter { $0.nation == "FRA" }.compactMap(\.athleteName)),
                 in: edition)
             #expect(team.count == 2)
-            let event = try #require(try await IBUClient.sample(now: now).events(season: .containing(now)).first)
-            let eventHeadlines = try await news.headlines(
-                about: .event(place: event.shortDescription, start: event.startDate, end: event.endDate), in: edition)
-            #expect(eventHeadlines.map(\.title) == ["The World Cup comes to \(event.shortDescription)"])
+            for circuit in Circuit.allCases {
+                let events = try await IBUClient.sample(now: now).events(season: .containing(now), circuit: circuit)
+                let event = try #require(events.first)
+                let eventHeadlines = try await news.headlines(
+                    about: .event(place: event.shortDescription, start: event.startDate, end: event.endDate),
+                    in: edition)
+                #expect(eventHeadlines.count == 1)
+                #expect(eventHeadlines.first?.title.hasSuffix("comes to \(event.shortDescription)") == true)
+            }
         }
     }
 #endif

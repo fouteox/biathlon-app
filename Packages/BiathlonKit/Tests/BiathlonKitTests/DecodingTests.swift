@@ -153,4 +153,25 @@ struct DecodingTests {
         #expect(olympics.isOlympics)
         #expect(!olympics.isWorldChampionships)
     }
+
+    /// The Open European Championships are in the IBU Cup calendar (`Level=2`): `BT2021SCEUCH__`,
+    /// whose races read `BT2021SCEUCH__SMSP`.
+    @Test func europeanChampionships() throws {
+        let championships: BiathlonEvent = try decode(
+            event("BT2021SCEUCH__", start: "2021-01-27T12:00:00Z", end: "2021-01-31T12:00:00Z"))
+        #expect(championships.isEuropeanChampionships)
+        #expect(!championships.isWorldChampionships)
+        let ibuCup: BiathlonEvent = try decode(
+            event("BT2627SIBUCP01", start: "2026-11-26T12:00:00Z", end: "2026-11-29T12:00:00Z"))
+        #expect(!ibuCup.isEuropeanChampionships)
+    }
+
+    /// `Cups` gives each standings' level as a number.
+    @Test func listedStandings() throws {
+        let cups: [ListedCup] = try decode(
+            #"[{"CupId":"BT2627SIBUCP__SWTS","Description":"Total Women","Level":2,"CatId":"SW","DisciplineId":"TS"}]"#)
+        #expect(Cup.listed(in: cups, circuit: .ibuCup, category: .women, discipline: .total) == "BT2627SIBUCP__SWTS")
+        #expect(Cup.listed(in: cups, circuit: .worldCup, category: .women, discipline: .total) == nil)
+        #expect(Cup.listed(in: cups, circuit: .ibuCup, category: .men, discipline: .total) == nil)
+    }
 }

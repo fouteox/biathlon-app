@@ -31,7 +31,7 @@ struct AppDelegateTests {
         #expect(!AppDelegate.asksForSampleData(arguments: ["Biathlon"]))
         let (ibu, server) = AppDelegate.clients(sampleData: true)
         #expect(server == nil)
-        let standings = try await ibu.worldCupStandings(category: .men, discipline: .total, now: .now)
+        let standings = try await ibu.standings(of: .worldCup, category: .men, discipline: .total, now: .now)
         #expect(!standings.standings.rows.isEmpty)
         let athlete = try #require(standings.standings.rows.first?.athleteID)
         let articles = try await AppDelegate.wikidata(sampleData: true).wikipediaArticles(ofAthlete: athlete)

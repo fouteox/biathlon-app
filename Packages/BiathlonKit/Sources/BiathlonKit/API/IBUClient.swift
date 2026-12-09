@@ -19,9 +19,9 @@ public struct IBUClient: Sendable {
 
     // MARK: Calendar
 
-    /// World Cup events (`Level=1`) of a season.
-    public func events(season: SeasonID) async throws -> [BiathlonEvent] {
-        try await get("Events", ["SeasonId": season.rawValue, "Level": "1"])
+    /// The events of `circuit` in a season.
+    public func events(season: SeasonID, circuit: Circuit) async throws -> [BiathlonEvent] {
+        try await get("Events", ["SeasonId": season.rawValue, "Level": circuit.level])
     }
 
     public func competitions(eventID: String) async throws -> [Competition] {
@@ -65,6 +65,11 @@ public struct IBUClient: Sendable {
 
     public func cupStandings(cupID: String) async throws -> CupStandings {
         try await get("CupResults", ["CupId": cupID])
+    }
+
+    /// The standings of a season, of every circuit.
+    func listedCups(season: SeasonID) async throws -> [ListedCup] {
+        try await get("Cups", ["SeasonId": season.rawValue])
     }
 
     // MARK: Athletes
