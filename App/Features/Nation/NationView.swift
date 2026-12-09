@@ -1,9 +1,11 @@
 import BiathlonKit
 import SwiftUI
 
-/// A nation's athletes, from the World Cup overall standings: the API lists them nowhere else.
+/// A nation's athletes, from the overall standings of a circuit: the API lists them nowhere else.
 struct NationView: View {
     let nation: String
+    /// The circuit of the standings the screen opens from.
+    let circuit: Circuit
     @State private var category: RaceCategory
 
     @Environment(\.ibu) private var ibu
@@ -15,8 +17,9 @@ struct NationView: View {
     @State private var pane = ScreenPane.main
     @AppStorage(PressLanguage.storageKey) private var pressLanguage = PressLanguage.automatic
 
-    init(nation: String, category: RaceCategory) {
+    init(nation: String, category: RaceCategory, circuit: Circuit) {
         self.nation = nation
+        self.circuit = circuit
         _category = State(initialValue: category)
     }
 
@@ -82,18 +85,23 @@ struct NationView: View {
                 if athletes.isEmpty {
                     ContentUnavailableView("No athletes in the standings", systemImage: "person.3")
                 } else {
-                    ForEach(athletes) { StandingRow(row: $0, category: category) }
+                    ForEach(athletes) { StandingRow(row: $0, category: category, circuit: circuit) }
                 }
             } header: {
                 Text("\(category.title) · \(Text(StandingsDiscipline.total.label))")
             } footer: {
-                Text("The athletes who scored World Cup points in \(loaded.season.displayName).")
+                switch circuit {
+                case .worldCup: Text("The athletes who scored World Cup points in \(loaded.season.displayName).")
+                case .ibuCup: Text("The athletes who scored IBU Cup points in \(loaded.season.displayName).")
+                }
             }
         }
     }
 
     private func load() async {
-        await loader.load { try await ibu.worldCupStandings(category: category, discipline: .total, now: .now) }
+        await loader.load {
+            try await ibu.standings(of: circuit, category: category, discipline: .total, now: .now)
+        }
     }
 
     /// The team's press, once the standings name its athletes.

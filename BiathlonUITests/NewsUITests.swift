@@ -34,7 +34,7 @@ final class NewsUITests: XCTestCase {
     @MainActor func testAthleteLeadsToTheirTeamsPress() throws {
         let app = XCUIApplication.launchInEnglish()
         Self.openFirstAthlete(in: app)
-        let tabs = app.segmentedControls.firstMatch
+        let tabs = app.pressTabs
         XCTAssertTrue(tabs.buttons["Results"].isSelected)
         XCTAssertFalse(Self.headline("Aksel Vangen", in: app).exists)
         // The season picks the results: the press tab goes without it.
@@ -67,7 +67,7 @@ final class NewsUITests: XCTestCase {
         let globe = app.buttons["Press language"]
         // The results have no language to pick.
         XCTAssertFalse(globe.exists)
-        app.segmentedControls.firstMatch.buttons["News"].tap()
+        app.pressTabs.buttons["News"].tap()
         XCTAssertTrue(Self.headline("Aksel Vangen", in: app).waitForExistence(timeout: Self.timeout))
         XCTAssertTrue(Self.credit("English", in: app).exists)
 
@@ -103,7 +103,7 @@ final class NewsUITests: XCTestCase {
         let nation = app.cells.containing(.button, identifier: nil).firstMatch
         XCTAssertTrue(nation.waitForExistence(timeout: Self.timeout))
         nation.tap()
-        let tabs = app.segmentedControls.firstMatch
+        let tabs = app.pressTabs
         XCTAssertTrue(tabs.waitForExistence(timeout: Self.timeout))
         tabs.buttons["News"].tap()
         let article = app.links.firstMatch
@@ -129,7 +129,7 @@ final class NewsUITests: XCTestCase {
         let event = app.cells.containing(.button, identifier: nil).firstMatch
         XCTAssertTrue(event.waitForExistence(timeout: Self.timeout))
         event.tap()
-        let tabs = app.segmentedControls.firstMatch
+        let tabs = app.pressTabs
         XCTAssertTrue(tabs.waitForExistence(timeout: Self.timeout))
         XCTAssertTrue(tabs.buttons["Schedule"].isSelected)
 
@@ -149,10 +149,8 @@ final class NewsUITests: XCTestCase {
         // A whole season of results, longer than the screen.
         let season = app.pickPreviousSeason()
         let list = app.collectionViews.firstMatch
-        XCTAssertTrue(app.staticTexts["Season \(season)"].waitForExistence(timeout: Self.timeout))
-        let bars = [
-            app.navigationBars.firstMatch, app.navigationBars.staticTexts.firstMatch, app.segmentedControls.firstMatch,
-        ]
+        XCTAssertTrue(app.staticTexts["World Cup · \(season)"].waitForExistence(timeout: Self.timeout))
+        let bars = [app.navigationBars.firstMatch, app.navigationBars.staticTexts.firstMatch, app.pressTabs]
         let atRest = bars.map(\.roundedFrame)
         let profile = list.cells.firstMatch.frame
 

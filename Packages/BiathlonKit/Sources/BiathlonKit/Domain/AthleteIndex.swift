@@ -7,8 +7,8 @@ public struct IndexedAthlete: Codable, Identifiable, Hashable, Sendable {
     public let familyName: String
     public let givenName: String
     public let nation: String?
-    /// Their World Cup, World Championships and Olympic results (`AthleteResult.isWorldCupCircuit`),
-    /// as their profile lists them: the better known come first among equal matches.
+    /// Their World Cup, World Championships and Olympic results (`Circuit.worldCup`): the better
+    /// known come first among equal matches.
     public let results: Int
 
     /// As the athlete's profile names them: `Julia SIMON`.

@@ -1,6 +1,6 @@
 # Biathlon Live
 
-App iOS gratuite de suivi de la Coupe du monde de biathlon : course en direct, calendrier, résultats, classements et favoris.
+App iOS gratuite de suivi de la Coupe du monde de biathlon : course en direct, calendrier, résultats, classements et favoris. Le calendrier, les résultats, les classements et l'historique des athlètes couvrent aussi l'IBU Cup, avec les championnats d'Europe ouverts.
 
 ## Lancer le projet
 
@@ -29,7 +29,7 @@ Le script lance `swift` dans l'image de la CI, depuis la racine du dépôt et so
 
 Tests de l'app (cible `BiathlonTests`, Swift Testing, hébergée par l'app) et de `BiathlonKit` sur le simulateur : Product > Test (⌘U) dans Xcode, ou `xcodebuild test -scheme Biathlon -destination 'platform=iOS Simulator,name=<iPhone>'`. Le transport HTTP, App Attest et le centre de notifications y sont remplacés par des doublures : tout se teste sans serveur ni course.
 
-Tests d'interface (cible `BiathlonUITests`, XCTest) dans le même schéma : ils parcourent les listes de l'app et vérifient que VoiceOver lit chaque ligne d'un seul tenant, avec l'audit d'accessibilité de Xcode (`performAccessibilityAudit`). Ils lancent l'app avec `--sample-data` : en Debug, elle lit alors une Coupe du monde fictive placée autour de la date du jour (`IBUClient.sample`, dans BiathlonKit), sans serveur ni réseau. Avec `--sample-live` en plus, l'une de ses courses est en cours et se court seconde par seconde, tir par tir (`LiveRaceSource.sample`), pour voir l'écran du direct n'importe quel jour. Aucune course n'est nécessaire, et les données de l'IBU ne sont pas recopiées dans le dépôt.
+Tests d'interface (cible `BiathlonUITests`, XCTest) dans le même schéma : ils parcourent les listes de l'app et vérifient que VoiceOver lit chaque ligne d'un seul tenant, avec l'audit d'accessibilité de Xcode (`performAccessibilityAudit`). Ils lancent l'app avec `--sample-data` : en Debug, elle lit alors une Coupe du monde et une IBU Cup fictives placées autour de la date du jour (`IBUClient.sample`, dans BiathlonKit), sans serveur ni réseau. Avec `--sample-live` en plus, l'une de ses courses est en cours et se court seconde par seconde, tir par tir (`LiveRaceSource.sample`), pour voir l'écran du direct n'importe quel jour. Aucune course n'est nécessaire, et les données de l'IBU ne sont pas recopiées dans le dépôt.
 
 Mise en forme du code Swift (`swift format`, inclus dans la toolchain Swift 6 ; règles dans `.swift-format`) :
 

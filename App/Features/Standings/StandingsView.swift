@@ -4,6 +4,7 @@ import SwiftUI
 
 struct StandingsView: View {
     @Environment(\.ibu) private var ibu
+    @State private var circuit = Circuit.worldCup
     @State private var category = RaceCategory.men
     @State private var discipline = StandingsDiscipline.total
     /// The season picked in the toolbar; until then, the one the standings open on.
@@ -11,8 +12,8 @@ struct StandingsView: View {
     @State private var loader = Loader<SeasonStandings>()
     @Query private var favorites: [Favorite]
 
-    /// Every season with standings, back to the first World Cup.
-    private let seasons = SeasonID.since(.firstWorldCup, now: .now)
+    /// The circuit's seasons with standings, back to its first.
+    private var seasons: [SeasonID] { SeasonID.since(circuit.firstStandingsSeason, now: .now) }
 
     var body: some View {
         LoadableView(state: loader.state, retry: load) { loaded in
@@ -24,13 +25,14 @@ struct StandingsView: View {
                 if !mine.isEmpty {
                     Section("My favorites") {
                         ForEach(mine) { row in
-                            StandingRow(row: row, category: category, highlighted: true)
+                            StandingRow(row: row, category: category, circuit: circuit, highlighted: true)
                         }
                     }
                 }
                 Section {
                     ForEach(standings.rows) { row in
-                        StandingRow(row: row, category: category, highlighted: favoriteSet.contains(row))
+                        StandingRow(
+                            row: row, category: category, circuit: circuit, highlighted: favoriteSet.contains(row))
                     }
                 } header: {
                     // Names the standings shown, so the list reads on its own.
@@ -62,10 +64,12 @@ struct StandingsView: View {
                 }
             }
         }
+        // The circuit in tabs under the title, as the calendar's.
+        .circuitTabs($circuit)
         .navigationTitle("Standings")
-        // Each choice is a pop-up button in the toolbar, which shows its value (HIG Pop-up buttons),
-        // rather than a bar pinned under the title: a large title under that bar's scroll edge effect
-        // showed blurred and flickered (FB21613303).
+        // Under the tabs, a large title would show blurred (`screenTabs`).
+        .navigationBarTitleDisplayMode(.inline)
+        // Each other choice is a pop-up button in the toolbar, which shows its value (HIG Pop-up buttons).
         .toolbar {
             ToolbarItem {
                 Picker("Category", selection: $category) {
@@ -87,6 +91,10 @@ struct StandingsView: View {
                     .accessibilityIdentifier("season")
             }
         }
+        // A circuit's standings start later: a season picked before them moves to its first, as on the calendar.
+        .onChange(of: circuit) {
+            if let picked = pickedSeason { pickedSeason = max(picked, circuit.firstStandingsSeason) }
+        }
         // The task also runs again each time the screen reappears (back from an
         // athlete): it refreshes the list in place, so the scroll position stays.
         // Only a new filter shows the loading state.
@@ -94,8 +102,17 @@ struct StandingsView: View {
         .task(id: filters) { await load() }
     }
 
-    /// The standings shown depend on every picker.
-    private var filters: [String?] { [category.rawValue, discipline.rawValue, pickedSeason?.rawValue] }
+    /// The standings shown depend on the circuit and on every picker.
+    private var filters: Filters {
+        Filters(circuit: circuit, category: category, discipline: discipline, season: pickedSeason)
+    }
+
+    private struct Filters: Hashable {
+        let circuit: Circuit
+        let category: RaceCategory
+        let discipline: StandingsDiscipline
+        let season: SeasonID?
+    }
 
     /// The season shown until one is picked: the current one, or the previous before its first race.
     private var openingSeason: SeasonID {
@@ -105,9 +122,9 @@ struct StandingsView: View {
     private func load() async {
         await loader.load {
             if let pickedSeason {
-                try await ibu.worldCupStandings(category: category, discipline: discipline, season: pickedSeason)
+                try await ibu.standings(of: circuit, category: category, discipline: discipline, season: pickedSeason)
             } else {
-                try await ibu.worldCupStandings(category: category, discipline: discipline, now: .now)
+                try await ibu.standings(of: circuit, category: category, discipline: discipline, now: .now)
             }
         }
     }
@@ -126,11 +143,12 @@ extension StandingsDiscipline {
     }
 }
 
-/// A row of the World Cup standings, which opens its athlete or its nation.
+/// A row of the standings, which opens its athlete or its nation.
 struct StandingRow: View {
     let row: CupRow
-    /// The standings' category, which a nation's screen opens on.
+    /// The standings' category and circuit, which a nation's screen opens on.
     let category: RaceCategory
+    let circuit: Circuit
     var highlighted = false
     @ScaledMetric(relativeTo: .headline) private var rankWidth = 36.0
 
@@ -174,9 +192,9 @@ struct StandingRow: View {
 
     private var route: Route {
         if let id = row.athleteID {
-            .athlete(id: id, name: row.name)
+            .athlete(id: id, name: row.name, circuit: circuit)
         } else {
-            .nation(code: row.nation ?? row.name, category: category)
+            .nation(code: row.nation ?? row.name, category: category, circuit: circuit)
         }
     }
 }
@@ -194,7 +212,7 @@ struct StandingRow: View {
                 """#.utf8))
         NavigationStack {
             List {
-                ForEach(rows ?? []) { StandingRow(row: $0, category: .men) }
+                ForEach(rows ?? []) { StandingRow(row: $0, category: .men, circuit: .worldCup) }
             }
         }
         .environment(\.dynamicTypeSize, .accessibility5)

@@ -39,6 +39,17 @@ extension XCUIApplication {
         return previous
     }
 
+    /// The tabs between a screen's own content and its press, not the circuit tabs of the screen it
+    /// was pushed from, which can linger while it slides away.
+    @MainActor var pressTabs: XCUIElement {
+        segmentedControls.containing(.button, identifier: "News").firstMatch
+    }
+
+    /// The tabs between the World Cup and the IBU Cup, of the calendar or the standings.
+    @MainActor var circuitTabs: XCUIElement {
+        segmentedControls.containing(.button, identifier: "IBU Cup").firstMatch
+    }
+
     /// A pop-up button of the toolbar, found by its identifier once it shows `value`.
     @MainActor func toolbarPicker(_ identifier: String, shows value: String) -> XCUIElement {
         navigationBars.buttons.matching(identifier: identifier)

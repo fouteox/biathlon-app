@@ -21,10 +21,11 @@
                 }
                 .map { $0.element.lowercased() }
                 let titles =
-                    SampleWorldCup.athleteNames.map {
+                    SampleCircuits.athleteNames.map {
                         "\($0.given) \($0.family.capitalized) prepares for the World Cup"
                     }
-                    + SampleWorldCup.places.map { "The World Cup comes to \($0)" }
+                    + SampleCircuits.places(of: .worldCup).map { "The World Cup comes to \($0)" }
+                    + SampleCircuits.places(of: .ibuCup).map { "The IBU Cup comes to \($0)" }
                 // Each article keeps its link and its date, an hour apart, whatever the search.
                 let found = titles.enumerated().filter { _, title in
                     phrases.isEmpty || phrases.contains { title.lowercased().contains($0) }

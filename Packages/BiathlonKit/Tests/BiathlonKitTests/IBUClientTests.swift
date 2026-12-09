@@ -14,7 +14,17 @@ struct IBUClientTests {
             #expect(url.absoluteString == archiveURL.absoluteString + "Events?Level=1&SeasonId=2627")
             return (Data("[]".utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
-        #expect(try await client.events(season: SeasonID(rawValue: "2627")).isEmpty)
+        #expect(try await client.events(season: SeasonID(rawValue: "2627"), circuit: .worldCup).isEmpty)
+    }
+
+    /// The IBU Cup's calendar is its level's, as biathlonresults.com groups the events.
+    @Test func readsTheIBUCupCalendar() async throws {
+        let client = stubClient([
+            "Events?Level=2&SeasonId=2627":
+                "[\(event("BT2627SIBUCP01", start: "2026-11-26T12:00:00Z", end: "2026-11-29T12:00:00Z"))]"
+        ])
+        let events = try await client.events(season: SeasonID(rawValue: "2627"), circuit: .ibuCup)
+        #expect(events.map(\.id) == ["BT2627SIBUCP01"])
     }
 
     /// The app builds its base URL as the app does: the server URL plus `ibu/`.
@@ -26,7 +36,7 @@ struct IBUClientTests {
             #expect(url.absoluteString == "https://example.workers.dev/ibu/Events?Level=1&SeasonId=2627")
             return (Data("[]".utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
-        #expect(try await client.events(season: SeasonID(rawValue: "2627")).isEmpty)
+        #expect(try await client.events(season: SeasonID(rawValue: "2627"), circuit: .worldCup).isEmpty)
     }
 
     /// The app reads the IBU's data from the server's archive alone: a build without a server reads none.
@@ -35,7 +45,9 @@ struct IBUClientTests {
             Issue.record("Sent \(String(describing: request.url))")
             throw URLError(.unsupportedURL)
         }
-        let error = await #expect(throws: IBUError.self) { try await client.events(season: SeasonID(rawValue: "2627")) }
+        let error = await #expect(throws: IBUError.self) {
+            try await client.events(season: SeasonID(rawValue: "2627"), circuit: .worldCup)
+        }
         guard case .noServer? = error else {
             Issue.record("Expected no server, got \(String(describing: error))")
             return

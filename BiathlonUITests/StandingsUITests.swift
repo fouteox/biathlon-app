@@ -1,10 +1,11 @@
 import XCTest
 
-/// The standings read like the other tabs: the same title, with their filters in a toolbar menu.
+/// The standings of each circuit in tabs under the title, as the calendar's, with their other filters
+/// in the toolbar.
 final class StandingsUITests: XCTestCase {
-    /// A large title under a pinned filters bar showed blurred at the top of the list and flickered on
-    /// the way back up; an inline title fixed that but no longer matched the other tabs.
-    @MainActor func testTitleMatchesTheOtherTabsAndSettlesBackAtTheTop() {
+    /// A large title under the pinned tabs showed blurred at the top of the list and flickered on the
+    /// way back up: the standings and the calendar keep the same inline title.
+    @MainActor func testTitleMatchesTheCalendarsAndSettlesBackAtTheTop() {
         let app = XCUIApplication.launchInEnglish()
         app.openTab("Calendar")
         let calendarTitle = app.navigationBars.staticTexts["Calendar"]
@@ -67,6 +68,54 @@ final class StandingsUITests: XCTestCase {
         let mine = app.cells.containing(.button, identifier: nil).firstMatch.buttons.firstMatch.label
         XCTAssertTrue(mine.contains("Favorite"), mine)
         XCTAssertEqual(mine.replacingOccurrences(of: ", Favorite", with: ""), leader)
+    }
+
+    /// The IBU Cup's tab shows its own standings, whose athletes open on their IBU Cup results.
+    @MainActor func testIBUCupTabShowsItsOwnStandings() {
+        let app = XCUIApplication.launchInEnglish()
+        openIBUCupLeader(in: app)
+        let standing = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Overall"))
+        XCTAssertTrue(standing.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        // Below the World Cup's results, when the athlete raced both circuits that season.
+        let list = app.collectionViews.firstMatch
+        for text in ["IBU Cup · ", "IBU Cup and European Championships races."] {
+            let element = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
+            for _ in 0..<4 where !element.exists { list.swipeUp() }
+            XCTAssertTrue(element.exists, text)
+        }
+    }
+
+    /// An athlete opened from the IBU Cup's standings opens their nation on the IBU Cup's, even when
+    /// they raced the World Cup too, as the fictional athletes do.
+    @MainActor func testIBUCupAthletesNationOpensOnTheIBUCup() {
+        let app = XCUIApplication.launchInEnglish()
+        openIBUCupLeader(in: app)
+        let star = app.navigationBars.buttons["Add to favorites"]
+        XCTAssertTrue(star.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        // The nation: the row under the profile, in the same section.
+        let nation = app.cells.element(boundBy: 1)
+        XCTAssertTrue(nation.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        nation.tap()
+        let footer = app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "The athletes who scored IBU Cup points")
+        ).firstMatch
+        XCTAssertTrue(footer.waitForExistence(timeout: XCUIApplication.dataTimeout))
+    }
+
+    /// Opens the IBU Cup's tab, whose leader differs from the World Cup's, then the leader's profile.
+    @MainActor private func openIBUCupLeader(in app: XCUIApplication) {
+        app.openTab("Standings")
+        let first = app.cells.containing(.button, identifier: nil).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        let worldCupLeader = first.buttons.firstMatch.label
+
+        app.circuitTabs.buttons["IBU Cup"].tap()
+        // Another leader heads the list.
+        let ibuCupLeader = app.cells.containing(.button, identifier: nil).firstMatch.buttons
+            .matching(NSPredicate(format: "label != %@", worldCupLeader)).firstMatch
+        XCTAssertTrue(ibuCupLeader.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        XCTAssertTrue(app.staticTexts["Men · Overall"].exists)
+        ibuCupLeader.tap()
     }
 
     /// A past season keeps the category. How far back the seasons go is `SeasonID.since`'s, which

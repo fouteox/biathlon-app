@@ -530,6 +530,23 @@
         }
       }
     },
+    "Circuit": {
+      "comment": "Read by VoiceOver: the tabs between the World Cup and the IBU Cup, in the calendar and the standings.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wettkampfserie"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Circuit"
+          }
+        }
+      }
+    },
     "Course": {
       "comment": "Analysis ranking of the skiing times.",
       "localizations": {
@@ -651,6 +668,23 @@
         }
       }
     },
+    "European Championships": {
+      "comment": "Under an event of the IBU Cup calendar: the IBU Open European Championships.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Europameisterschaften"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Championnats d'Europe"
+          }
+        }
+      }
+    },
     "Event": {
       "localizations": {
         "de": {
@@ -760,6 +794,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Accueil"
+          }
+        }
+      }
+    },
+    "IBU Cup": {
+      "comment": "The IBU's second-tier circuit, below the World Cup.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IBU-Cup"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IBU Cup"
+          }
+        }
+      }
+    },
+    "IBU Cup and European Championships races.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IBU-Cup und Europameisterschaften."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IBU Cup et championnats d'Europe."
           }
         }
       }
@@ -1199,6 +1266,22 @@
         }
       }
     },
+    "No results this season": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Ergebnisse in dieser Saison"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun résultat cette saison"
+          }
+        }
+      }
+    },
     "No results yet.": {
       "localizations": {
         "de": {
@@ -1259,22 +1342,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pas encore de liste de départ"
-          }
-        }
-      }
-    },
-    "No World Cup results this season": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keine Weltcupergebnisse in dieser Saison"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucun résultat en Coupe du monde cette saison"
           }
         }
       }
@@ -2063,6 +2130,22 @@
         }
       }
     },
+    "The athletes who scored IBU Cup points in %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Athletinnen und Athleten mit IBU-Cup-Punkten in der Saison %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les athlètes ayant marqué des points en IBU Cup en %@."
+          }
+        }
+      }
+    },
     "The athletes who scored World Cup points in %@.": {
       "localizations": {
         "de": {
@@ -2433,6 +2516,22 @@
         }
       }
     },
+    "World Cup": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weltcup"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coupe du monde"
+          }
+        }
+      }
+    },
     "World Cup, World Championships and Olympic races.": {
       "localizations": {
         "de": {
@@ -2633,6 +2732,30 @@
         }
       }
     },
+    "race.SMM6": {
+      "comment": "Name of a race of IBU category SM and discipline M6, in the app and as the title of the server's alerts.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herren-Massenstart 60"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Men's Mass Start 60"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mass start 60 hommes"
+          }
+        }
+      }
+    },
     "race.SMMS": {
       "comment": "Name of a race of IBU category SM and discipline MS, in the app and as the title of the server's alerts.",
       "extractionState": "manual",
@@ -2705,6 +2828,30 @@
         }
       }
     },
+    "race.SMSF": {
+      "comment": "Name of a race of IBU category SM and discipline SF, in the app and as the title of the server's alerts.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herren-Supersprint-Finale"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Men's Super Sprint Final"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finale super sprint hommes"
+          }
+        }
+      }
+    },
     "race.SMSI": {
       "comment": "Name of a race of IBU category SM and discipline SI, in the app and as the title of the server's alerts.",
       "extractionState": "manual",
@@ -2753,6 +2900,54 @@
         }
       }
     },
+    "race.SMSQ": {
+      "comment": "Name of a race of IBU category SM and discipline SQ, in the app and as the title of the server's alerts.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herren-Supersprint-Qualifikation"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Men's Super Sprint Qualification"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qualification super sprint hommes"
+          }
+        }
+      }
+    },
+    "race.SMSS": {
+      "comment": "Name of a race of IBU category SM and discipline SS, in the app and as the title of the server's alerts.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herren-Supersprint"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Men's Super Sprint"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Super sprint hommes"
+          }
+        }
+      }
+    },
     "race.SWIN": {
       "comment": "Name of a race of IBU category SW and discipline IN, in the app and as the title of the server's alerts.",
       "extractionState": "manual",
@@ -2773,6 +2968,30 @@
           "stringUnit": {
             "state": "translated",
             "value": "Individuel femmes"
+          }
+        }
+      }
+    },
+    "race.SWM6": {
+      "comment": "Name of a race of IBU category SW and discipline M6, in the app and as the title of the server's alerts.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Damen-Massenstart 60"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Women's Mass Start 60"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mass start 60 femmes"
           }
         }
       }
@@ -2849,6 +3068,30 @@
         }
       }
     },
+    "race.SWSF": {
+      "comment": "Name of a race of IBU category SW and discipline SF, in the app and as the title of the server's alerts.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Damen-Supersprint-Finale"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Women's Super Sprint Final"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finale super sprint femmes"
+          }
+        }
+      }
+    },
     "race.SWSI": {
       "comment": "Name of a race of IBU category SW and discipline SI, in the app and as the title of the server's alerts.",
       "extractionState": "manual",
@@ -2893,6 +3136,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sprint femmes"
+          }
+        }
+      }
+    },
+    "race.SWSQ": {
+      "comment": "Name of a race of IBU category SW and discipline SQ, in the app and as the title of the server's alerts.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Damen-Supersprint-Qualifikation"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Women's Super Sprint Qualification"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qualification super sprint femmes"
+          }
+        }
+      }
+    },
+    "race.SWSS": {
+      "comment": "Name of a race of IBU category SW and discipline SS, in the app and as the title of the server's alerts.",
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Damen-Supersprint"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Women's Super Sprint"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Super sprint femmes"
           }
         }
       }

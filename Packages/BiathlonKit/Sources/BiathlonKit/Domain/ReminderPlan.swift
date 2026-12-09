@@ -27,10 +27,10 @@ public enum ReminderPlan {
 }
 
 extension IBUClient {
-    /// Races starting after `now` and within `horizon`.
+    /// World Cup races starting after `now` and within `horizon`.
     public func upcomingRaces(now: Date, horizon: TimeInterval) async throws -> [Competition] {
         let end = now.addingTimeInterval(horizon)
-        let events = try await events(season: SeasonID.containing(now))
+        let events = try await events(season: SeasonID.containing(now), circuit: .worldCup)
             .filter { $0.endDate >= now && $0.startDate <= end }
         return try await competitions(of: events).filter { $0.startTime > now && $0.startTime <= end }
     }
