@@ -72,6 +72,24 @@
         }
     }
 
+    extension SampleLiveRaceTests {
+        /// At 60 times real time, half a minute of the race goes by in about half a second, its
+        /// `updatedAt` with it.
+        @Test func theSourceRunsTheRaceAtItsSpeed() async throws {
+            let now = Date.now
+            let id = try #require(SampleCircuits(now: now, liveRace: true).liveRace?.id)
+            let clock = ContinuousClock()
+            let started = clock.now
+            var first: Date?
+            for await race in LiveRaceSource.sample(now: now, speed: 60).follow(raceID: id, onFailure: { _ in }) {
+                let updatedAt = try #require(race.updatedAt)
+                first = first ?? updatedAt
+                if let first, updatedAt.timeIntervalSince(first) >= 30 { break }
+            }
+            #expect(clock.now - started < .seconds(5))
+        }
+    }
+
     extension SampleLiveRace: CustomTestStringConvertible {
         public var testDescription: String { id }
     }
