@@ -9,7 +9,7 @@ struct SiriAnswerTests {
     private static let now = try! Date("2026-12-05T13:00:00Z", strategy: .iso8601)
 
     private static func feed() async throws -> HomeFeed {
-        try await IBUClient.sample(now: now).homeFeed(now: now)
+        try await IBUClient.sample(now: now).homeFeed(of: .worldCup, now: now)
     }
 
     @Test func nextRaceNamesItsPlaceAndStart() async throws {

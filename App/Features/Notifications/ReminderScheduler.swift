@@ -14,10 +14,11 @@ enum ReminderScheduler {
         _ preferences: NotificationPreferences, client: IBUClient, center: any LocalNotificationCenter, now: Date = .now
     ) async {
         var reminders: [Reminder] = []
-        if preferences.reminderEnabled, !preferences.categories.isEmpty {
+        if preferences.reminderEnabled, preferences.notifiesOfAnyRace {
             let races: [Competition]
             do {
-                races = try await client.upcomingRaces(now: now, horizon: ReminderPlan.horizon)
+                races = try await client.upcomingRaces(
+                    of: preferences.circuits, now: now, horizon: ReminderPlan.horizon)
             } catch {
                 // Keep the current reminders when the calendar can't be fetched (e.g. offline).
                 Logger.notifications.error(

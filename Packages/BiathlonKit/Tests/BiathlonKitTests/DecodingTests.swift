@@ -15,7 +15,20 @@ struct DecodingTests {
         let first = try #require(events.first)
         #expect(first.id == "BT2627SWRLCP01")
         #expect(first.nation == "FIN")
+        #expect(first.circuit == .worldCup)
         #expect(!first.isWorldChampionships)
+    }
+
+    /// An event's `Level`, a number, is its circuit's: 2 for the IBU Cup's (`BT2627SIBUCP03`, read on
+    /// 2026-12-09).
+    @Test func anEventTellsItsCircuit() throws {
+        let ibuCup: BiathlonEvent = try decode(
+            #"{"EventId":"BT2627SIBUCP03","ShortDescription":"Obertilliach","StartDate":"2026-12-14T12:00:00Z","#
+                + #""EndDate":"2026-12-20T12:00:00Z","Level":2}"#)
+        let unknown: BiathlonEvent = try decode(
+            event("BT2627SJUNWC01", start: "2026-12-14T12:00:00Z", end: "2026-12-20T12:00:00Z"))
+        #expect(ibuCup.circuit == .ibuCup)
+        #expect(unknown.circuit == nil)
     }
 
     @Test func competitionStates() throws {

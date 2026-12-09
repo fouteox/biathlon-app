@@ -36,7 +36,7 @@ struct ReminderPlanTests {
                 + race("started", start: "2026-11-26T11:00:00Z") + ","
                 + race("soon", start: "2026-11-27T11:00:00Z") + "]",
         ])
-        let races = try await client.upcomingRaces(now: now, horizon: ReminderPlan.horizon)
+        let races = try await client.upcomingRaces(of: [.worldCup], now: now, horizon: ReminderPlan.horizon)
         #expect(races.map(\.id) == ["soon"])
     }
 
@@ -50,7 +50,28 @@ struct ReminderPlanTests {
                 "Competitions?EventId=first": "[" + race("A", start: "2026-11-27T11:00:00Z") + "]",
                 "Competitions?EventId=second": "[" + race("B", start: "2026-12-02T11:00:00Z") + "]",
             ], together: [["Competitions?EventId=first", "Competitions?EventId=second"]])
-        let races = try await client.upcomingRaces(now: now, horizon: ReminderPlan.horizon)
+        let races = try await client.upcomingRaces(of: [.worldCup], now: now, horizon: ReminderPlan.horizon)
         #expect(races.map(\.id) == ["A", "B"])
+    }
+
+    /// Only the chosen circuits' calendars are read: no route for the others is stubbed.
+    @Test func upcomingRacesAreThoseOfTheChosenCircuits() async throws {
+        let routes = [
+            "Events?Level=1&SeasonId=2627": "["
+                + event("worldCup", start: "2026-11-23T12:00:00Z", end: "2026-11-29T12:00:00Z") + "]",
+            "Events?Level=2&SeasonId=2627": "["
+                + event("ibuCup", start: "2026-11-23T12:00:00Z", end: "2026-11-29T12:00:00Z") + "]",
+            "Competitions?EventId=worldCup": "[" + race("W", start: "2026-11-27T13:00:00Z") + "]",
+            "Competitions?EventId=ibuCup": "[" + race("I", start: "2026-11-27T09:30:00Z") + "]",
+        ]
+        let ibuCupOnly = routes.filter { !$0.key.contains("Level=1") && !$0.key.hasSuffix("worldCup") }
+
+        let both = try await stubClient(routes).upcomingRaces(
+            of: [.worldCup, .ibuCup], now: now, horizon: ReminderPlan.horizon)
+        let ibuCup = try await stubClient(ibuCupOnly).upcomingRaces(
+            of: [.ibuCup], now: now, horizon: ReminderPlan.horizon)
+
+        #expect(Set(both.map(\.id)) == ["W", "I"])
+        #expect(ibuCup.map(\.id) == ["I"])
     }
 }

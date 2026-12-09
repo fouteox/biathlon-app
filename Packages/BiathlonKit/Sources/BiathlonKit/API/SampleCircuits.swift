@@ -109,7 +109,7 @@
 
             var json: [String: Any] {
                 [
-                    "EventId": id, "ShortDescription": place, "Nat": nation,
+                    "EventId": id, "ShortDescription": place, "Nat": nation, "Level": Int(circuit.level)!,
                     "StartDate": start.formatted(.iso8601),
                     "EndDate": start.addingTimeInterval(6 * 86_400).formatted(.iso8601),
                 ]

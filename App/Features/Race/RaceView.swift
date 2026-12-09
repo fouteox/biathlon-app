@@ -54,7 +54,7 @@ struct RaceView: View {
                     .accessibilityElement(children: .combine)
                 }
                 // Only while it can still be watched live.
-                if competition.state.canBeFollowedLive, let listings = tvListings(of: competition) {
+                if competition.state.canBeFollowedLive, let listings = tvListings(of: competition, in: results.event) {
                     TVCoverageSection(listings: listings)
                 }
                 // Once the race being run tells more than the results, which it does sooner.
@@ -182,8 +182,9 @@ struct RaceView: View {
     }
 
     /// Nothing until the guide loads, or without a server, the guide then never loading.
-    private func tvListings(of competition: Competition) -> TVGuide.Listings? {
-        tvGuide.state.value?.listings(at: competition.startTime, home: Locale.current.region?.identifier)
+    private func tvListings(of competition: Competition, in event: BiathlonEvent?) -> TVGuide.Listings? {
+        tvGuide.state.value?.listings(
+            ofRaceAt: competition.startTime, in: event, home: Locale.current.region?.identifier)
     }
 
     private func isFavorite(_ row: ResultRow, in results: RaceResults) -> Bool {

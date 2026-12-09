@@ -45,6 +45,20 @@ struct TVGuideTests {
         #expect(listings.others.map(\.country) == ["FR", "GB", "DE"])
     }
 
+    /// The guide lists who shows the World Cup (server/src/tvCoverage.ts): an IBU Cup race the same
+    /// day has none of its broadcasters, nor a race whose event is unknown.
+    @Test func listsTheWorldCupsRacesAlone() throws {
+        let event = { (level: Int) throws -> BiathlonEvent in
+            try decode(
+                #"{"EventId":"E","ShortDescription":"E","StartDate":"2026-11-23T12:00:00Z","#
+                    + #""EndDate":"2026-11-29T12:00:00Z","Level":\#(level)}"#)
+        }
+        let start = date("2026-11-26T15:15:00Z")
+        #expect(guide.listings(ofRaceAt: start, in: try event(1), home: "FR").home?.names == ["La Chaîne L'Équipe"])
+        #expect(guide.listings(ofRaceAt: start, in: try event(2), home: "FR").isEmpty)
+        #expect(guide.listings(ofRaceAt: start, in: nil, home: "FR").isEmpty)
+    }
+
     /// A period includes its first instant and ends just before its last.
     @Test func followsThePeriods() {
         #expect(guide.listings(at: date("2026-11-29T23:59:59Z"), home: "DE").home?.names == ["ARD"])

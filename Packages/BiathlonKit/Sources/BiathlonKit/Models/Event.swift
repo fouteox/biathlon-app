@@ -7,6 +7,8 @@ public struct BiathlonEvent: Decodable, Identifiable, Hashable, Sendable {
     public let startDate: Date
     public let endDate: Date
     public let nation: String?
+    /// The circuit whose calendar lists it, by its `Level`; `nil` for another level.
+    public let circuit: Circuit?
 
     enum CodingKeys: String, CodingKey {
         case id = "EventId"
@@ -14,6 +16,7 @@ public struct BiathlonEvent: Decodable, Identifiable, Hashable, Sendable {
         case startDate = "StartDate"
         case endDate = "EndDate"
         case nation = "Nat"
+        case level = "Level"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -23,6 +26,7 @@ public struct BiathlonEvent: Decodable, Identifiable, Hashable, Sendable {
         startDate = try c.decode(Date.self, forKey: .startDate)
         endDate = try c.decode(Date.self, forKey: .endDate)
         nation = try c.decodeIfPresent(String.self, forKey: .nation)
+        circuit = try c.decodeLooseString(forKey: .level).flatMap(Circuit.init(level:))
     }
 
     /// World Championships IDs end in `SWRLCH__` (`BT2425SWRLCH__`), World Cup

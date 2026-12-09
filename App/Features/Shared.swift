@@ -88,6 +88,21 @@ struct SeasonPicker: View {
     }
 }
 
+extension Binding {
+    /// Whether `member` is in the set, as a toggle turns it on or off: on inserts it, off removes it.
+    func contains<Member: Hashable & Sendable>(_ member: Member) -> Binding<Bool> where Value == Set<Member> {
+        Binding<Bool> {
+            wrappedValue.contains(member)
+        } set: { isOn in
+            if isOn {
+                wrappedValue.insert(member)
+            } else {
+                wrappedValue.remove(member)
+            }
+        }
+    }
+}
+
 extension Binding<SeasonID> {
     /// The season picked, or the one the screen opens on until one is.
     init(picked: Binding<SeasonID?>, opening: SeasonID) {

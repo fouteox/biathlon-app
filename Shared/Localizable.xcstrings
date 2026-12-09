@@ -514,6 +514,23 @@
         }
       }
     },
+    "Categories": {
+      "comment": "Settings: the race categories whose notifications are on.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kategorien"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Catégories"
+          }
+        }
+      }
+    },
     "Category": {
       "localizations": {
         "de": {
@@ -530,8 +547,25 @@
         }
       }
     },
+    "Choose Circuit": {
+      "comment": "Title of the Next race widget's settings (Edit Widget).",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wettkampfserie wählen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisir le circuit"
+          }
+        }
+      }
+    },
     "Circuit": {
-      "comment": "Read by VoiceOver: the tabs between the World Cup and the IBU Cup, in the calendar and the standings.",
+      "comment": "The World Cup or the IBU Cup: read by VoiceOver on the tabs between them, and the setting of Siri's phrases and of the Next race widget.",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -543,6 +577,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Circuit"
+          }
+        }
+      }
+    },
+    "Circuits": {
+      "comment": "Settings: the circuits whose notifications are on.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wettkampfserien"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Circuits"
           }
         }
       }
@@ -1378,6 +1429,22 @@
         }
       }
     },
+    "Notifications are only for the races of the circuits and categories turned on.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mitteilungen gibt es nur für die Rennen der aktivierten Wettkampfserien und Kategorien."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les notifications ne concernent que les courses des circuits et catégories activés."
+          }
+        }
+      }
+    },
     "Notifications are turned off in Settings.": {
       "localizations": {
         "de": {
@@ -1390,22 +1457,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Les notifications sont désactivées dans Réglages."
-          }
-        }
-      }
-    },
-    "Notify for": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mitteilungen für"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notifier pour"
           }
         }
       }
@@ -2158,6 +2209,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Les athlètes ayant marqué des points en Coupe du monde en %@."
+          }
+        }
+      }
+    },
+    "The circuit of the race the widget shows.": {
+      "comment": "Description of the Next race widget's settings (Edit Widget).",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Wettkampfserie des Rennens, das das Widget zeigt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le circuit de la course que montre le widget."
           }
         }
       }

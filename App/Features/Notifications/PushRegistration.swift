@@ -43,6 +43,7 @@ final class PushRegistration {
             ? DeviceRegistration(
                 environment: .current,
                 categories: preferences.categories,
+                circuits: preferences.circuits,
                 cancellation: preferences.cancellationAlerts,
                 rescheduling: preferences.reschedulingAlerts,
                 locale: Locale.current.identifier(.bcp47),

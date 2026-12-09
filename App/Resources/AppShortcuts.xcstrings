@@ -10,7 +10,8 @@
             "values": [
               "Letztes Ergebnis in ${applicationName}",
               "Wer hat das letzte Rennen in ${applicationName} gewonnen",
-              "Ergebnis des letzten Rennens in ${applicationName}"
+              "Ergebnis des letzten Rennens in ${applicationName}",
+              "Letztes Ergebnis im ${circuit} in ${applicationName}"
             ]
           }
         },
@@ -20,7 +21,8 @@
             "values": [
               "Latest result in ${applicationName}",
               "Who won the last race in ${applicationName}",
-              "Last ${applicationName} result"
+              "Last ${applicationName} result",
+              "Latest ${circuit} result in ${applicationName}"
             ]
           }
         },
@@ -30,7 +32,8 @@
             "values": [
               "Dernier résultat dans ${applicationName}",
               "Qui a gagné la dernière course dans ${applicationName}",
-              "Résultat de la dernière course dans ${applicationName}"
+              "Résultat de la dernière course dans ${applicationName}",
+              "Dernier résultat en ${circuit} dans ${applicationName}"
             ]
           }
         }
@@ -45,7 +48,8 @@
             "values": [
               "Nächstes Rennen in ${applicationName}",
               "Wann ist das nächste Rennen in ${applicationName}",
-              "Was ist das nächste Rennen in ${applicationName}"
+              "Was ist das nächste Rennen in ${applicationName}",
+              "Nächstes Rennen im ${circuit} in ${applicationName}"
             ]
           }
         },
@@ -55,7 +59,8 @@
             "values": [
               "Next race in ${applicationName}",
               "When is the next race in ${applicationName}",
-              "What's the next ${applicationName} race"
+              "What's the next ${applicationName} race",
+              "Next ${circuit} race in ${applicationName}"
             ]
           }
         },
@@ -65,7 +70,8 @@
             "values": [
               "Prochaine course dans ${applicationName}",
               "Quelle est la prochaine course dans ${applicationName}",
-              "Quand a lieu la prochaine course dans ${applicationName}"
+              "Quand a lieu la prochaine course dans ${applicationName}",
+              "Prochaine course en ${circuit} dans ${applicationName}"
             ]
           }
         }

@@ -40,21 +40,20 @@ struct SettingsView: View {
                 Toggle("Start time changed", isOn: $settings.preferences.reschedulingAlerts)
             }
 
-            Section("Notify for") {
-                ForEach(RaceCategory.allCases) { category in
-                    Toggle(
-                        category.title,
-                        isOn: Binding(
-                            get: { settings.preferences.categories.contains(category) },
-                            set: { isOn in
-                                if isOn {
-                                    settings.preferences.categories.insert(category)
-                                } else {
-                                    settings.preferences.categories.remove(category)
-                                }
-                            }
-                        ))
+            // The races notified: those of a circuit and of a category turned on.
+            Section("Circuits") {
+                ForEach(Circuit.allCases) { circuit in
+                    Toggle(String(localized: circuit.title), isOn: $settings.preferences.circuits.contains(circuit))
                 }
+            }
+            Section {
+                ForEach(RaceCategory.allCases) { category in
+                    Toggle(category.title, isOn: $settings.preferences.categories.contains(category))
+                }
+            } header: {
+                Text("Categories")
+            } footer: {
+                Text("Notifications are only for the races of the circuits and categories turned on.")
             }
 
             #if DEBUG
