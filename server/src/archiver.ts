@@ -225,6 +225,9 @@ const MIGRATIONS = [
   // the IBU Cup's are added from now on (`seed`).
   `UPDATE units SET unit = 'season:1:' || substr(unit, 8) WHERE unit LIKE 'season:%';
    UPDATE units SET unit = 'standings:1:' || substr(unit, 11) WHERE unit LIKE 'standings:%';`,
+  // The IBU Cup's standings, chosen among those its season lists by their ids before: by their
+  // level, category and discipline from now on (`listedStandingsCupIds`), those read already, again.
+  `UPDATE units SET done = 0, attempts = 0, due = 0 WHERE unit LIKE 'standings:2:%' AND done = 1;`,
 ];
 
 /** Applies the migrations `sql` lacks. */

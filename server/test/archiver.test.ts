@@ -712,6 +712,33 @@ describe("the archiver", () => {
     expect(requested.filter((key) => !key.startsWith("Events?Level=2&"))).toEqual([]);
   });
 
+  it("reads again the IBU Cup standings it chose among those of the list by their ids", async () => {
+    const start = NOW - 365 * DAY;
+    const ibuCupEvent = `BT${PREVIOUS}SIBUCP01`;
+    const europeanCupStandings = `CupResults?CupId=BT${PREVIOUS}SCEUCP__SMTS`;
+    const answers = {
+      [`Events?Level=2&SeasonId=${PREVIOUS}`]: [event(ibuCupEvent, start)],
+      [`Competitions?EventId=${ibuCupEvent}`]: [],
+      [`Cups?SeasonId=${PREVIOUS}`]: [
+        { CupId: `BT${PREVIOUS}SCEUCP__SMTS`, Level: 2, CatId: "SM", DisciplineId: "TS" },
+      ],
+    };
+    await crawlAll(fakeIBU(answers));
+    // As the archiver that looked for `SIBUCP` ids in the list left its storage and its archive.
+    await runInDurableObject(archiver(), (_, state) => {
+      state.storage.sql.exec("DELETE FROM migrations WHERE id > 4");
+      migrate(state.storage.sql);
+    });
+    await env.IBU_ARCHIVE.delete(europeanCupStandings);
+
+    const requested = fakeIBU(answers);
+    await crawlAll(requested, NOW + MINUTE);
+
+    expect(requested.filter((key) => key.startsWith("Cups") || key.startsWith("CupResults"))).toEqual([
+      europeanCupStandings,
+    ]);
+  });
+
   it("crawls at each cron run", async () => {
     const requested = fakeIBU({});
 
