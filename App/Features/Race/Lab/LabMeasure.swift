@@ -8,9 +8,11 @@
     /// then the app quits. Read it with
     /// `xcrun simctl launch --console-pty <simulator> com.fouteox.biathlon --sample-data --live-lab --lab-measure`.
     /// `--lab-format <format>` measures one format, `--lab-only fluide-approche,juste-profil` some ways,
-    /// `--lab-heights 200,3` on heights every 200 m off by 3 m (`LabSurvey`); `--lab-why` adds whose
-    /// dots jumped most onto the range and the rule each way learned; `--lab-seek` places the dots at
-    /// dates out of order instead (`seek()`).
+    /// `--lab-heights 200,3` on heights every 200 m off by 3 m (`LabSurvey`); `--lab-seeds 0,1,2` over
+    /// three draws of the sample (`SampleRaceRun.seed`), each format's figures over all of them, then
+    /// a line by draw; `--lab-why` adds whose dots jumped most onto the range and from one frame to
+    /// the next, and the rule each way learned; `--lab-seek` places the dots at dates out of order
+    /// instead (`seek()`).
     ///
     /// Each second of the race, as the lab's model reads it, each athlete is placed at the second,
     /// half a second later, and a frame of 60 before the next second, which the race then updates:
@@ -42,6 +44,11 @@
             case realisteAthlete = "realiste-athlete"
             case realisteTir = "realiste-tir"
             case realisteReplay = "realiste-replay"
+            case realistePhysique = "realiste-physique"
+            case realisteChamp = "realiste-champ"
+            case realisteMarge = "realiste-marge"
+            case precisTir = "precis-tir"
+            case precisReplay = "precis-replay"
 
             func placing(run: SampleRaceRun, course: LabCourse) -> any LabPlacing {
                 switch self {
@@ -64,6 +71,17 @@
                 case .realisteReplay:
                     LabTrueEstimator(
                         options: .init(profile: true, replay: true, realism: .appris), run: run, course: course)
+                case .realistePhysique:
+                    LabTrueEstimator(options: .init(profile: true, realism: .physique), run: run, course: course)
+                case .realisteChamp:
+                    LabTrueEstimator(options: .init(profile: true, realism: .champ), run: run, course: course)
+                case .realisteMarge:
+                    LabTrueEstimator(options: .init(profile: true, realism: .marge), run: run, course: course)
+                case .precisTir:
+                    LabTrueEstimator(options: .init(profile: true, realism: .precis), run: run, course: course)
+                case .precisReplay:
+                    LabTrueEstimator(
+                        options: .init(profile: true, replay: true, realism: .precisReplay), run: run, course: course)
                 }
             }
         }
@@ -72,6 +90,8 @@
         struct Result {
             var errors: [Double] = []
             var jump = 0.0
+            /// Whose dot made the largest jump, when and where: `--lab-why`.
+            var jumpAt = ""
             var rangeJumps: [Double] = []
             /// The largest jumps onto the range, with whose and at which shooting: `--lab-why`.
             var worstRanges: [(jump: Double, bib: String, shooting: Int)] = []
@@ -84,6 +104,33 @@
             var inWindow = 0
             var windowed = 0
             var windowWidths = 0.0
+
+            /// This one's figures and `other`'s together, as over one longer race.
+            mutating func merge(_ other: Result) {
+                errors += other.errors
+                if other.jump > jump {
+                    jump = other.jump
+                    jumpAt = other.jumpAt
+                }
+                rangeJumps += other.rangeJumps
+                worstRanges = Array((worstRanges + other.worstRanges).sorted { $0.jump > $1.jump }.prefix(5))
+                held += other.held
+                moving += other.moving
+                lags += other.lags
+                covered += other.covered
+                banded += other.banded
+                widths += other.widths
+                inWindow += other.inWindow
+                windowed += other.windowed
+                windowWidths += other.windowWidths
+            }
+
+            /// The mean error and the band's share, for a line by draw.
+            var brief: String {
+                let mean = errors.isEmpty ? 0 : errors.reduce(0, +) / Double(errors.count)
+                let band = banded > 0 ? String(format: " %2.0f %%", 100 * Double(covered) / Double(banded)) : ""
+                return String(format: "%5.1f", mean) + band
+            }
 
             var row: [String] {
                 let sorted = errors.sorted()
@@ -112,8 +159,9 @@
 
         static var requested: Bool { ProcessInfo.processInfo.arguments.contains("--lab-measure") }
 
-        /// The formats and ways the launch asks for, all of them by default.
-        static func plan() -> (formats: [SampleRaceRun.Format], contenders: [Contender]) {
+        /// The formats, ways and draws of the sample the launch asks for: every format and way, the
+        /// usual draw, by default.
+        static func plan() -> (formats: [SampleRaceRun.Format], contenders: [Contender], seeds: [UInt64]) {
             let formats =
                 labLaunchArgument(after: "--lab-format").flatMap(SampleRaceRun.Format.init(rawValue:))
                 .map { [$0] } ?? SampleRaceRun.Format.allCases
@@ -121,12 +169,23 @@
                 labLaunchArgument(after: "--lab-only").map { list in
                     list.split(separator: ",").compactMap { Contender(rawValue: String($0)) }
                 } ?? Contender.allCases
-            return (formats, contenders)
+            let seeds = labLaunchArgument(after: "--lab-seeds").map { list in
+                list.split(separator: ",").compactMap { UInt64($0) }
+            }
+            return (formats, contenders, seeds?.isEmpty == false ? seeds ?? [0] : [0])
         }
 
-        /// Every way on the whole race of `format`, run from a fixed date; with `--lab-why`, the rule
-        /// each way learned by the race's end.
-        static func measure(_ format: SampleRaceRun.Format, contenders: [Contender]) async -> [Contender: Result] {
+        /// Every way on the whole race of `format`, as the sample draws it under `seed`, run from a
+        /// fixed date; with `--lab-why`, the rule each way learned by the race's end.
+        static func measure(
+            _ format: SampleRaceRun.Format, contenders: [Contender], seed: UInt64 = 0
+        ) async -> [Contender: Result] {
+            await SampleRaceRun.$seed.withValue(seed) { await measureDrawn(format, contenders: contenders) }
+        }
+
+        private static func measureDrawn(
+            _ format: SampleRaceRun.Format, contenders: [Contender]
+        ) async -> [Contender: Result] {
             let run = SampleRaceRun(start: Date(timeIntervalSince1970: 1_800_000_000), format: format)
             let course = LabCourse(run: run)
             let placings = contenders.map { $0.placing(run: run, course: course) }
@@ -152,7 +211,13 @@
                         if let previous = before[number][athlete.bib] {
                             switch (previous.position.state, now.position.state) {
                             case (.course, .course):
-                                result.jump = max(result.jump, abs(now.position.km - previous.position.km) * 1_000)
+                                let jump = abs(now.position.km - previous.position.km) * 1_000
+                                if jump > result.jump {
+                                    result.jump = jump
+                                    result.jumpAt = String(
+                                        format: "dossard %@ à %.0f s, %.3f km, à la seconde", athlete.bib,
+                                        second.timeIntervalSince(run.start), now.position.km)
+                                }
                             case (.course, .range(let shooting)):
                                 let jump = abs(course.rangeKm(shooting) - previous.position.km) * 1_000
                                 result.rangeJumps.append(jump)
@@ -173,9 +238,13 @@
                         let next = placing.estimate(of: athlete, in: race, at: second + 1 - frame)
                         before[number][athlete.bib] = next
                         if placed.position.state == .course, next.position.state == .course {
-                            result.jump = max(
-                                result.jump,
-                                abs(next.position.km - placed.position.km) * 1_000 / ((0.5 - frame) * 60))
+                            let jump = abs(next.position.km - placed.position.km) * 1_000 / ((0.5 - frame) * 60)
+                            if jump > result.jump {
+                                result.jump = jump
+                                result.jumpAt = String(
+                                    format: "dossard %@ à %.0f s, %.3f km, dans la seconde", athlete.bib,
+                                    second.timeIntervalSince(run.start), placed.position.km)
+                            }
                         }
                         guard let truth = truths[athlete.bib], truth.state == .course else { continue }
                         switch placed.position.state {
@@ -234,9 +303,15 @@
                 "|---|---|---|---|---|---|---|---|---|---|",
             ]
             var all: [SampleRaceRun.Format: [Contender: Result]] = [:]
+            var bySeed: [SampleRaceRun.Format: [Contender: [Result]]] = [:]
             for format in plan.formats {
                 let clock = ContinuousClock.now
-                all[format] = await measure(format, contenders: plan.contenders)
+                for seed in plan.seeds {
+                    for (contender, result) in await measure(format, contenders: plan.contenders, seed: seed) {
+                        all[format, default: [:]][contender, default: Result()].merge(result)
+                        bySeed[format, default: [:]][contender, default: []].append(result)
+                    }
+                }
                 print("\(format.rawValue) mesuré en \(ContinuousClock.now - clock)")
             }
             for contender in plan.contenders {
@@ -246,15 +321,37 @@
                         "| \(contender.rawValue) | \(format.rawValue) | " + result.row.joined(separator: " | ") + " |")
                 }
             }
+            // Over several draws, each one's mean error and band's share, to tell a gain from luck.
+            if plan.seeds.count > 1 {
+                lines.append("")
+                lines.append(
+                    "| Variante | Format | "
+                        + plan.seeds.map { "Tirage \($0) : moy. m, bande" }.joined(separator: " | ")
+                        + " |")
+                lines.append("|---|---|" + String(repeating: "---|", count: plan.seeds.count))
+                for contender in plan.contenders {
+                    for format in plan.formats {
+                        guard let results = bySeed[format]?[contender] else { continue }
+                        lines.append(
+                            "| \(contender.rawValue) | \(format.rawValue) | "
+                                + results.map(\.brief).joined(separator: " | ") + " |")
+                    }
+                }
+            }
             // `--lab-why`: whose dots jumped most onto the range, by bib and shooting.
             if ProcessInfo.processInfo.arguments.contains("--lab-why") {
                 for contender in plan.contenders {
                     for format in plan.formats {
-                        guard let worst = all[format]?[contender]?.worstRanges, !worst.isEmpty else { continue }
-                        let list = worst.map {
+                        guard let result = all[format]?[contender] else { continue }
+                        let list = result.worstRanges.map {
                             String(format: "%.0f m dossard %@ tir %d", $0.jump, $0.bib, $0.shooting)
                         }
-                        lines.append("\(contender.rawValue) \(format.rawValue) : " + list.joined(separator: ", "))
+                        if !list.isEmpty {
+                            lines.append("\(contender.rawValue) \(format.rawValue) : " + list.joined(separator: ", "))
+                        }
+                        lines.append(
+                            String(format: "%@ %@ : saut de %.2f m, ", contender.rawValue, format.rawValue, result.jump)
+                                + result.jumpAt)
                     }
                 }
             }

@@ -33,6 +33,13 @@
         case realisteAthlete = "realiste-athlete"
         case realisteTir = "realiste-tir"
         case realisteReplay = "realiste-replay"
+        // The heights read by a power balance too, the pace from the whole field, and the band where
+        // the athlete is eight times out of ten, drawn for the favourite and the athlete tapped once it
+        // outgrows the dot: a fading trail, a capsule, the capsule on the folded lines, a replay.
+        case precisTrainee = "precis-trainee"
+        case precisCapsule = "precis-capsule"
+        case precisRepliee = "precis-repliee"
+        case precisReplay = "precis-replay"
         // The replay's controls.
         case lecteurBarre = "lecteur-barre"
         case lecteurCompact = "lecteur-compact"
@@ -115,6 +122,7 @@
             case pisteFluide = "Piste fluide"
             case pisteJuste = "Piste juste"
             case pisteRealiste = "Piste réaliste"
+            case pistePrecise = "Piste précise"
             case lecteur = "Replay"
             case combinaison = "Combinaisons"
             case tirs = "Tirs et relais"
@@ -134,6 +142,7 @@
             case .fluideAllure, .fluidePeloton, .fluideApproche, .fluideReplay: .pisteFluide
             case .justeArrivee, .justeProfil, .justeBande, .justeReplay: .pisteJuste
             case .realisteLisse, .realisteAppris, .realisteAthlete, .realisteTir, .realisteReplay: .pisteRealiste
+            case .precisTrainee, .precisCapsule, .precisRepliee, .precisReplay: .pistePrecise
             case .lecteurBarre, .lecteurCompact, .lecteurChapitres: .lecteur
             case .combinaisonA, .combinaisonB, .combinaisonC, .combinaisonD, .combinaisonE, .combinaisonF: .combinaison
             case .piocheEmplacements, .piocheMarquees, .piocheSequence, .relaisEquipes, .relaisRelayeurs, .relaisBande,
@@ -177,6 +186,10 @@
             case .realisteAthlete: LabJusteScreen(options: .init(profile: true, realism: .athlete))
             case .realisteTir: LabJusteScreen(options: .init(profile: true, realism: .tir))
             case .realisteReplay: LabJusteScreen(options: .init(profile: true, replay: true, realism: .appris))
+            case .precisTrainee: LabPreciseScreen(replay: false, mark: .trail)
+            case .precisCapsule: LabPreciseScreen(replay: false, mark: .capsule)
+            case .precisRepliee: LabPreciseScreen(replay: false, mark: .capsule, folded: true)
+            case .precisReplay: LabPreciseScreen(replay: true, mark: .capsule)
             case .lecteurBarre: LabLecteurBarre()
             case .lecteurCompact: LabLecteurCompact()
             case .lecteurChapitres: LabLecteurChapitres()

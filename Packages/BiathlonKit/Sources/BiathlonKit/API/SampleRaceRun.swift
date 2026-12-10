@@ -1019,7 +1019,7 @@
 
             /// A draw from 0 to 1, the same for the same numbers on every run.
             static func unit(_ numbers: Int...) -> Double {
-                var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+                var state: UInt64 = 0x9E37_79B9_7F4A_7C15 ^ (SampleRaceRun.seed &* 0x5851_F42D_4C95_7F2D)
                 for number in numbers { state = mix(state ^ UInt64(bitPattern: Int64(number))) }
                 return Double(state >> 11) / Double(UInt64(1) << 53)
             }

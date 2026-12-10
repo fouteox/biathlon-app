@@ -9,6 +9,12 @@
     // momentum does, slower off a standstill, under rates from published race speeds; then, as the
     // race goes, under the rates its split times tell, and each athlete's pace set against the
     // field's on the same stretch a lap earlier.
+    //
+    // The « Piste précise » ones read the heights twice, as the rule has them and as a skier's power
+    // against gravity, the snow and the air has them, and average the two; time a stretch nobody
+    // has skied yet as that skier would; set the athlete against all of those who skied the stretch,
+    // on all the laps they skied it; and draw the band as wide as both the arrival's spread and the
+    // reading's own error make it, the spread widened as few errors call for.
 
     /// What a « Piste réaliste » estimator does beyond reading the heights as a skier skis them.
     struct LabRealism: Equatable {
@@ -20,6 +26,15 @@
         /// On the range before the dot got there, as when the athlete arrives early: the dot glides
         /// onto it rather than jumping.
         var rangeGuard = false
+        /// The heights also read as a skier's power has them (`LabTerrainReading.powerTable`), the
+        /// snow's friction as the split times tell it, and the two readings averaged.
+        var power = false
+        /// The athlete's pace set against all of those who skied the stretch rather than the last
+        /// eight, on their last two stretches and on the same stretch every earlier lap.
+        var wholeField = false
+        /// The band as wide as the arrival's spread and the reading's own error make it together,
+        /// rather than as far as the rule's rates a little off take it (`LabBand`).
+        var calibratedBand = false
     }
 
     extension LabRealism {
@@ -28,6 +43,16 @@
         static let appris = LabRealism(learnsRule: true)
         static let athlete = LabRealism(learnsRule: true, athleteTerrain: true)
         static let tir = LabRealism(learnsRule: true, athleteTerrain: true, rangeGuard: true)
+        /// « Piste réaliste »'s live, each with one of « Piste précise »'s changes, to set it apart.
+        static let physique = LabRealism(learnsRule: true, athleteTerrain: true, rangeGuard: true, power: true)
+        static let champ = LabRealism(learnsRule: true, athleteTerrain: true, rangeGuard: true, wholeField: true)
+        static let marge = LabRealism(learnsRule: true, athleteTerrain: true, rangeGuard: true, calibratedBand: true)
+        /// « Piste précise »: all of them.
+        static let precis = LabRealism(
+            learnsRule: true, athleteTerrain: true, rangeGuard: true, power: true, wholeField: true,
+            calibratedBand: true)
+        /// « Piste précise » in a replay, every stretch's time known.
+        static let precisReplay = LabRealism(learnsRule: true, power: true, calibratedBand: true)
     }
 
     /// The heights the server would serve: `--lab-heights <step>,<noise>`, every 100 m and a metre
@@ -130,10 +155,99 @@
                     into += self.lengths[index]
                 }
             }
+            return leg(costs: costs, lengths: lengths)
+        }
+
+        private func leg(costs: [Double], lengths: [Double]) -> LabCourseProfile.Table {
             var cumulative = [0.0]
             for cost in costs { cumulative.append(cumulative[cumulative.count - 1] + cost) }
             return LabCourseProfile.Table(
                 lapKm: course.totalKm, step: Self.part, lengths: lengths, costs: costs, cumulative: cumulative)
+        }
+
+        // MARK: Power
+
+        /// A skier of the published figures, as a power balance models one (Moxnes et al. 2014,
+        /// Sundström et al. 2013, Carlsson et al. 2011): 75 kg and the rifle's 3.5; an air drag area
+        /// of 0.5 m² skating and 0.3 tucked, in air of 1.1 kg/m³ at a venue's altitude; some 35 % more
+        /// power on a climb of 6 % or more than on the flat, as GNSS and power studies of races
+        /// find; none past 4 % down or once skating no longer helps, some 9 to 10.5 m/s; a descent's
+        /// curves taken at 12.5 m/s at the most, as GNSS traces of World Cup courses show.
+        enum Skier {
+            static let mass = 78.5
+            static let air = 1.1
+            static let upright = 0.5
+            static let tucked = 0.3
+            static let climbing = 0.35
+            static let cornering = 12.5
+            /// The snow's friction under the skis, before the race tells it: 0.02 to 0.05 as
+            /// measured on race snow (Budde and Himes 2017), the middle of it.
+            static let friction = 0.035
+            /// Metres a second on the flat, before the race tells it: 7.5 at race pace on a
+            /// treadmill (Sandbakk et al. 2010) to 8.3 in World Cup sprints (Luchsinger et al. 2019).
+            static let flatSpeed = 8.0
+            /// The flat against a stretch's mean speed: some 8.3 m/s to 6.9 over a lap of a World
+            /// Cup sprint (Luchsinger et al. 2019).
+            static let flatOverMean = 1.2
+        }
+
+        /// How long each part of the leg takes `Skier` holding `flatSpeed` on the flat on snow of
+        /// `friction`, in seconds: lap after lap from a standstill or off the range, momentum carried
+        /// from a metre to the next against gravity, the snow and the air, and easing off over the
+        /// last 150 m into a range, onto it at some 4 m/s.
+        func powerTable(friction: Double, flatSpeed: Double) -> LabCourseProfile.Table {
+            let gravity = 9.81
+            func drag(_ area: Double) -> Double { 0.5 * Skier.air * area / Skier.mass }
+            // Watts a kilogram that hold `flatSpeed` on the flat.
+            let power = flatSpeed * (friction * gravity + drag(Skier.upright) * flatSpeed * flatSpeed)
+            let lapMetres = course.lapKm * 1_000
+            let step = 2.5
+            var costs: [Double] = []
+            var lengths: [Double] = []
+            for lap in 1...course.laps {
+                let range = lap <= course.shootingsPerLeg
+                var speed = lap == 1 ? 0.5 : 3.5
+                var metre = 0.0
+                for (index, grade) in grades.enumerated() {
+                    let angle = atan(grade)
+                    var time = 0.0
+                    var into = 0.0
+                    while into < self.lengths[index] - 1e-9 {
+                        let dx = min(step, self.lengths[index] - into)
+                        let left = lapMetres - metre - dx
+                        var push = power
+                        push *= grade >= 0 ? 1 + Skier.climbing * min(grade / 0.06, 1) : max(0, 1 + grade / 0.04)
+                        push *= min(max((10.5 - speed) / 1.5, 0), 1)
+                        if range, left < 150 { push *= 0.75 }
+                        let area = push < 0.3 * power ? Skier.tucked : Skier.upright
+                        // The speed at the step's end, from the work done over it at the mean speed.
+                        var after = speed
+                        for _ in 0..<3 {
+                            let mean = max((speed + after) / 2, 0.5)
+                            let resist = gravity * (sin(angle) + friction * cos(angle)) + drag(area) * mean * mean
+                            after = (max(speed * speed + 2 * dx * (push / mean - resist), 1)).squareRoot()
+                        }
+                        after = min(after, Skier.cornering)
+                        if range, left < 60 { after = min(after, 4 + 3 * left / 60) }
+                        time += dx / ((speed + after) / 2)
+                        speed = after
+                        into += dx
+                        metre += dx
+                    }
+                    costs.append(time)
+                    lengths.append(self.lengths[index])
+                }
+            }
+            return leg(costs: costs, lengths: lengths)
+        }
+
+        /// Half of `table`'s share of the leg part by part, and half of `other`'s: two readings
+        /// averaged, as combined forecasts beat either alone (Bates and Granger 1969, Clemen 1989),
+        /// with equal weights, which fitted ones seldom beat (Smith and Wallis 2009); in `table`'s
+        /// unit, so that the leg costs what it does under `table`.
+        func averaged(_ table: LabCourseProfile.Table, _ other: LabCourseProfile.Table) -> LabCourseProfile.Table {
+            let scale = table.lapCost / max(other.lapCost, 1e-9)
+            return leg(costs: zip(table.costs, other.costs).map { 0.5 * $0 + 0.5 * $1 * scale }, lengths: table.lengths)
         }
     }
 
@@ -198,13 +312,78 @@
         func rule(version: Int, in timeline: LabTrueTimeline) -> LabCourseProfile.Rule {
             if version == 0 { return prior }
             if let fit = fits[version] { return fit }
+            let pairs = pairs(version: version, in: timeline)
+            let fit = pairs.isEmpty ? prior : fitted(pairs, checkpoints: timeline.checkpoints)
+            fits[version] = fit
+            return fit
+        }
+
+        /// What `LabTerrainReading.powerTable` reads the heights under.
+        struct Power: Equatable {
+            var friction: Double
+            var flatSpeed: Double
+        }
+
+        private var powers: [Int: Power] = [:]
+
+        /// The flat's speed and the snow's friction the first `version` × `every` stretches skied
+        /// in the race tell: the flat some `Skier.flatOverMean` times their median speed, the
+        /// friction that best explains their ratios as the rule's rates do, the published middle
+        /// weighing in.
+        func power(version: Int, in timeline: LabTrueTimeline) -> Power {
+            typealias Skier = LabTerrainReading.Skier
+            let published = Power(friction: Skier.friction, flatSpeed: Skier.flatSpeed)
+            if version == 0 { return published }
+            if let fit = powers[version] { return fit }
+            let known = known(version: version, in: timeline)
+            var speeds: [Double] = []
+            for (number, run) in timeline.runs.enumerated() {
+                for (stretch, time) in run.skied.enumerated() where known.contains(number * 1_000 + stretch) {
+                    let from = stretch > 0 ? timeline.checkpoints[stretch - 1] : 0
+                    speeds.append((timeline.checkpoints[stretch] - from) * 1_000 / time)
+                }
+            }
+            let pairs = pairs(version: version, in: timeline)
+            var fit = published
+            if !speeds.isEmpty {
+                speeds.sort()
+                fit.flatSpeed = Skier.flatOverMean * speeds[speeds.count / 2]
+            }
+            if !pairs.isEmpty {
+                var bestMisfit = Double.infinity
+                for step in 0...14 {
+                    let friction = 0.02 + 0.0025 * Double(step)
+                    let spread = (friction / Skier.friction - 1) / Self.priorSpread
+                    let value =
+                        misfit(
+                            reading.powerTable(friction: friction, flatSpeed: fit.flatSpeed), pairs,
+                            timeline.checkpoints)
+                        + spread * spread
+                    if value < bestMisfit {
+                        bestMisfit = value
+                        fit.friction = friction
+                    }
+                }
+            }
+            powers[version] = fit
+            return fit
+        }
+
+        /// Which stretches the first `version` × `every` skied in the race are, by date: run × 1 000
+        /// + stretch.
+        private func known(version: Int, in timeline: LabTrueTimeline) -> Set<Int> {
             var skied: [(date: Date, run: Int, stretch: Int)] = []
             for (stretch, finishers) in timeline.finishers.enumerated() {
                 for finisher in finishers { skied.append((finisher.date, finisher.run, stretch)) }
             }
             skied.sort { ($0.date, $0.run, $0.stretch) < ($1.date, $1.run, $1.stretch) }
-            let known = Set(skied.prefix(version * Self.every).map { $0.run * 1_000 + $0.stretch })
-            // Each pair of stretches one after the other in a lap, both skied: their times' ratio.
+            return Set(skied.prefix(version * Self.every).map { $0.run * 1_000 + $0.stretch })
+        }
+
+        /// Each pair of stretches one after the other in a lap among the first `version` × `every`
+        /// skied, by run: their times' ratio, in log.
+        private func pairs(version: Int, in timeline: LabTrueTimeline) -> [(first: Int, second: Int, ratio: Double)] {
+            let known = known(version: version, in: timeline)
             let lapOf = timeline.checkpoints.indices.map { stretch in
                 Int(
                     ((stretch > 0 ? timeline.checkpoints[stretch - 1] : 0) / reading.course.lapKm + 1e-6).rounded(.down)
@@ -219,9 +398,24 @@
                     pairs.append((stretch - 1, stretch, log(run.skied[stretch] / run.skied[stretch - 1])))
                 }
             }
-            let fit = pairs.isEmpty ? prior : fitted(pairs, checkpoints: timeline.checkpoints)
-            fits[version] = fit
-            return fit
+            return pairs
+        }
+
+        /// How badly `table` explains `pairs`' ratios.
+        private func misfit(
+            _ table: LabCourseProfile.Table, _ pairs: [(first: Int, second: Int, ratio: Double)],
+            _ checkpoints: [Double]
+        ) -> Double {
+            var bounds = [0.0]
+            bounds += checkpoints
+            let costs = zip(bounds, bounds.dropFirst()).map { table.cost(at: $1) - table.cost(at: $0) }
+            var total = 0.0
+            for pair in pairs {
+                let error = (pair.ratio - log(costs[pair.second] / costs[pair.first])) / Self.ratioNoise
+                // Huber's, so that an athlete who falls or stops weighs no more than a few.
+                total += abs(error) < 2 ? error * error : 4 * abs(error) - 4
+            }
+            return total
         }
 
         /// The rates that best explain `pairs`' ratios, the published ones weighing in: a coarse
@@ -230,19 +424,9 @@
             _ pairs: [(first: Int, second: Int, ratio: Double)], checkpoints: [Double]
         ) -> LabCourseProfile.Rule {
             func misfit(_ rule: LabCourseProfile.Rule) -> Double {
-                let table = reading.table(rule)
-                var bounds = [0.0]
-                bounds += checkpoints
-                let costs = zip(bounds, bounds.dropFirst()).map { table.cost(at: $1) - table.cost(at: $0) }
-                var total = 0.0
-                for pair in pairs {
-                    let error = (pair.ratio - log(costs[pair.second] / costs[pair.first])) / Self.ratioNoise
-                    // Huber's, so that an athlete who falls or stops weighs no more than a few.
-                    total += abs(error) < 2 ? error * error : 4 * abs(error) - 4
-                }
                 let climb = (rule.climb / prior.climb - 1) / Self.priorSpread
                 let descent = (rule.descent / prior.descent - 1) / Self.priorSpread
-                return total + climb * climb + descent * descent
+                return self.misfit(reading.table(rule), pairs, checkpoints) + climb * climb + descent * descent
             }
             var best = prior
             var bestMisfit = misfit(prior)
