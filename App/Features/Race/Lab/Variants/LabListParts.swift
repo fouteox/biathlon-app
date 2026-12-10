@@ -17,24 +17,61 @@
             date.formatted(.dateTime.hour().minute().second().locale(locale))
         }
 
-        /// A timing point: "km 6", "Tir 2", "Arrivée".
+        /// A timing point: "km 6", "Tir 2", "Arrivée"; in a relay, with its leg: "Relais 2 · km 1,8",
+        /// "Relais 2 · tir 1", "Passage 2".
         static func point(_ point: LiveRace.Point, in race: LiveRace) -> String {
-            switch point.kind {
+            if let leg = point.leg, let relay = relayPoint(point, leg: leg, in: race) {
+                return switch relay {
+                case .split(let km): "Relais \(leg) · " + Self.km(km, digits: 0...1)
+                case .shooting(let number): "Relais \(leg) · tir \(number)"
+                case .exchange: "Passage \(leg)"
+                }
+            }
+            return switch point.kind {
             case .split:
-                point.km.map { "km " + $0.formatted(.number.precision(.fractionLength(0...1)).locale(locale)) }
-                    ?? "Intermédiaire \(race.number(of: point))"
+                point.km.map { Self.km($0, digits: 0...1) } ?? "Intermédiaire \(race.number(of: point))"
             case .shooting: "Tir \(race.number(of: point))"
             case .finish: "Arrivée"
             }
         }
 
-        /// Where a time was taken: "au km 6", "au tir 2", "à l'arrivée".
+        /// Where a time was taken: "au km 6", "au tir 2", "à l'arrivée"; in a relay "au km 1,8 du
+        /// relais 2", "au passage du relais 2".
         static func at(_ point: LiveRace.Point, in race: LiveRace) -> String {
-            switch point.kind {
+            if let leg = point.leg, let relay = relayPoint(point, leg: leg, in: race) {
+                return switch relay {
+                case .split(let km): "au \(Self.km(km, digits: 0...1)) du relais \(leg)"
+                case .shooting(let number): "au tir \(number) du relais \(leg)"
+                case .exchange: "au passage du relais \(leg)"
+                }
+            }
+            return switch point.kind {
             case .split where point.km == nil: "à l’intermédiaire \(race.number(of: point))"
             case .split, .shooting: "au " + self.point(point, in: race).lowercased()
             case .finish: "à l’arrivée"
             }
+        }
+
+        /// A point of a relay's leg but its finish: a split, a shooting numbered in the leg, or the
+        /// exchange, the leg's last point.
+        private enum RelayPoint {
+            case split(km: Double)
+            case shooting(number: Int)
+            case exchange
+        }
+
+        private static func relayPoint(_ point: LiveRace.Point, leg: Int, in race: LiveRace) -> RelayPoint? {
+            let ofLeg = race.points.filter { $0.leg == leg }
+            switch point.kind {
+            case .finish: return nil
+            case .split where point == ofLeg.last: return .exchange
+            case .split: return point.km.map { .split(km: $0) }
+            case .shooting: return .shooting(number: ofLeg.prefix { $0 != point }.count { $0.kind == .shooting } + 1)
+            }
+        }
+
+        private static func km(_ km: Double, digits: ClosedRange<Int>) -> String {
+            "km " + km.formatted(.number.precision(.fractionLength(digits)).locale(locale))
         }
 
         /// "0 cible touchée sur 5", "4 cibles touchées sur 5".

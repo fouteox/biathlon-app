@@ -431,7 +431,9 @@
                 }
                 // One athlete doesn't start, one gives up on the second lap.
                 if runners.count > 12 {
-                    runners[11].stop("DNS", at: runners[11].setOff, toldAfter: 0)
+                    // The start list tells it before the first start.
+                    runners[11].stop(
+                        "DNS", at: runners[11].setOff, toldAfter: start.timeIntervalSince(runners[11].setOff))
                 }
                 if runners.count > 7 {
                     let giveUp = runners.count > 17 ? 16 : 6
@@ -588,7 +590,7 @@
             }
 
             /// Those the leader is about to lap leave the race, LAP, as in a pursuit or a relay: once
-            /// the leader is within 300 m of them on the course. `teams` are the runners of each team,
+            /// the leader is within 100 m of them on the course. `teams` are the runners of each team,
             /// by leg, or each athlete alone.
             private func lap(_ runners: inout [Runner], teams: [[Int]]) {
                 func along(_ team: [Int], at date: Date) -> Double {
@@ -606,7 +608,7 @@
                     while date < finishes[leader] {
                         date += 5
                         let gap = along(teams[leader], at: date) - along(team, at: date)
-                        guard gap >= course.lapKm - 0.3 else { continue }
+                        guard gap >= course.lapKm - 0.1 else { continue }
                         // The legs already relayed keep their race; the one under way and those to come leave it.
                         for index in team
                         where runners[index].out == nil
