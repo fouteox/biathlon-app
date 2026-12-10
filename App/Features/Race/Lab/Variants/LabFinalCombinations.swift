@@ -184,7 +184,11 @@
                                 .ignoresSafeArea(.container, edges: .bottom)
                         }
                     }
-                    .modifier(LabSubtitle(forms: subtitle))
+                    .modifier(
+                        LabBarSubtitle(
+                            forms: subtitle, spoken: subtitle?.first.map(LabFavoriSummaryWords.spoken),
+                            layout: [AnyHashable(model.title), AnyHashable(LiveLabLaunch.pushed)])
+                    )
                     .task(id: sight.bringing) {
                         guard sight.bringing > 0 else { return }
                         await bring(proxy)
