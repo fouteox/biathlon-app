@@ -179,11 +179,14 @@
             return figures
         }
 
-        /// The report, for every format head to head.
-        static func report() -> String {
+        /// The report, for every format head to head: on the order `LabRelayBoard` sets, or on the one
+        /// `make` gives a screen that orders its rows otherwise.
+        static func report(
+            timeline make: (SampleRaceRun.Format) -> Timeline = { LabCrossingMeasure.timeline(of: $0) }
+        ) -> String {
             var lines: [String] = []
             for format in [SampleRaceRun.Format.pursuit, .massStart, .relay] {
-                let timeline = timeline(of: format)
+                let timeline = make(format)
                 let busy = timeline.passings.filter { $0 > 0 }
                 lines.append(
                     "== \(format.rawValue): \(timeline.orders.count) s, \(busy.reduce(0, +)) passings in \(busy.count) s"
@@ -201,7 +204,9 @@
                         let room = LabCrossingPlanner.sliding(from: old.order, to: new.order).count
                         moved[rows, default: 0] += 1
                         sliding[room, default: 0] += 1
-                        let places = new.order.indices.filter { old.order[$0] != new.order[$0] }
+                        let places = new.order.indices.filter {
+                            !old.order.indices.contains($0) || old.order[$0] != new.order[$0]
+                        }
                         busiest.append(
                             (Int((new.at * rate).rounded()), rows, room, (places.first ?? 0)...(places.last ?? 0)))
                     }

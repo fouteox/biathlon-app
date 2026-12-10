@@ -27,31 +27,34 @@
         var hidden = false
         /// The line beneath, and a tap on a dot naming it; without, a tap goes to what holds the card.
         var footer = true
+        /// The dots placed by the « Piste juste » estimator these options make, rather than by
+        /// `estimation`'s.
+        var placing: LabTrueEstimator.Options?
         @Environment(LabModel.self) private var model
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         @State private var frozen: LabTrackSnapshot?
         /// `--lab-select <bib>` taps one at launch, for a screenshot.
         @State private var selection = labLaunchArgument(after: "--lab-select")
         @State private var cache = LabTrackCache()
         @State private var estimators = LabEstimators()
+        @State private var trueEstimators = LabTrueEstimators()
         @State private var showsLegend = false
 
         var body: some View {
             let course = LabTrackCourse(model: model)
-            let estimator = estimators.estimator(estimation, for: model)
-            let snapshot =
-                frozen ?? LabTrackSnapshot(model: model, estimator: estimator, at: model.race.updatedAt ?? .now)
+            let snapshot = frozen ?? race(at: model.race.updatedAt ?? .now)
             VStack(alignment: .leading, spacing: 8) {
                 Group {
                     switch form {
                     case .folded:
                         canvas(
                             LabFoldedTrack(course: model.course, window: LabFoldedTrack.window(for: snapshot)),
-                            course: course, estimator: estimator)
+                            course: course)
                     case .full:
-                        canvas(LabFluidTrack(course: model.course), course: course, estimator: estimator)
+                        canvas(LabFluidTrack(course: model.course), course: course)
                     case .mini:
-                        canvas(LabMiniTrack(), course: course, estimator: estimator)
+                        canvas(LabMiniTrack(), course: course)
                     }
                 }
                 .accessibilityElement(children: .ignore)
@@ -63,8 +66,17 @@
                 }
             }
             .onChange(of: paused, initial: true) { _, paused in
-                frozen = paused ? LabTrackSnapshot(model: model, estimator: estimator, at: raceDate(at: .now)) : nil
+                frozen = paused ? race(at: raceDate(at: .now)) : nil
             }
+        }
+
+        /// The race at `date`, each dot where the card's estimator places it.
+        private func race(at date: Date) -> LabTrackSnapshot {
+            if let placing {
+                let estimator = trueEstimators.estimator(placing, for: model)
+                return LabJusteFrame(model: model, estimator: estimator, at: date).snapshot
+            }
+            return LabTrackSnapshot(model: model, estimator: estimators.estimator(estimation, for: model), at: date)
         }
 
         private func raceDate(at real: Date) -> Date {
@@ -72,9 +84,7 @@
             return reduceMotion ? Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down)) : date
         }
 
-        private func canvas<Drawing: LabTrackDrawing>(
-            _ drawing: Drawing, course: LabTrackCourse, estimator: LabEstimator
-        ) -> some View {
+        private func canvas<Drawing: LabTrackDrawing>(_ drawing: Drawing, course: LabTrackCourse) -> some View {
             ZStack {
                 Canvas { context, size in
                     drawing.drawCourse(on: drawing.geometry(in: size, course: course), in: context)
@@ -83,9 +93,7 @@
                 { timeline in
                     Canvas { context, size in
                         let geometry = drawing.geometry(in: size, course: course)
-                        let snapshot =
-                            frozen
-                            ?? LabTrackSnapshot(model: model, estimator: estimator, at: raceDate(at: timeline.date))
+                        let snapshot = frozen ?? race(at: raceDate(at: timeline.date))
                         let placed = cache.glide(
                             drawing.place(snapshot, on: geometry), at: timeline.date,
                             animated: !reduceMotion && frozen == nil)
@@ -124,10 +132,15 @@
             let dot = selection.flatMap { id in snapshot.dots.first { $0.id == id } }
             return HStack(spacing: 8) {
                 ZStack(alignment: .leading) {
+                    // Its room kept, so that a count appearing never makes the card taller; at the
+                    // largest sizes, four lines, the words a little smaller rather than cut where the
+                    // counts need more.
+                    let large = dynamicTypeSize.isAccessibilitySize
                     Text(verbatim: snapshot.status.joined(separator: " · "))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2, reservesSpace: true)
+                        .lineLimit(large ? 4 : 2, reservesSpace: true)
+                        .minimumScaleFactor(large ? 0.6 : 1)
                         .labShown(dot == nil)
                     HStack(spacing: 10) {
                         NationMark(code: dot?.athlete.nation)
@@ -177,7 +190,10 @@
                 .buttonStyle(.borderless)
                 .popover(isPresented: $showsLegend) {
                     VStack(alignment: .leading, spacing: 12) {
-                        LabFluidLegend(relay: model.course.isRelay, overdue: estimation == .approach, truth: false)
+                        LabFluidLegend(
+                            relay: model.course.isRelay,
+                            overdue: placing.map { !$0.replay } ?? (estimation == .approach),
+                            truth: false)
                         Text(verbatim: "Touchez un point pour identifier l’athlète.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -198,6 +214,8 @@
         /// Head to head, those on the range: their lanes as a strip in a row under the track.
         var lanes: [LabRelayTeam]?
         var lanesOpen: Binding<Bool> = .constant(false)
+        /// The « Piste juste » estimator's options, folded or not, rather than `estimation`.
+        var placing: LabTrueEstimator.Options?
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         /// `--lab-paused` pauses the track at launch, for a screenshot.
@@ -207,7 +225,7 @@
             let form: LabFinitionTrackCard.Form =
                 if let collapsed { collapsed.wrappedValue ? .mini : .full } else { .folded }
             Section {
-                LabFinitionTrackCard(estimation: estimation, form: form, paused: paused)
+                LabFinitionTrackCard(estimation: estimation, form: form, paused: paused, placing: placing)
                     .padding(.vertical, 4)
                 if let lanes {
                     LabLaneSlot(shooting: lanes, expanded: lanesOpen)
@@ -368,9 +386,18 @@
     /// shooting as the results write it, then its time and rank once over, what it does while under
     /// way, « À venir » before. Never taller as the leg goes on.
     struct LabFinitionLegLine: View {
+        /// A leg of a team out of the race: the one it stopped on, or one after it.
+        enum Out {
+            /// The reason, in words: « Abandon », « Doublé ».
+            case stopped(irm: String)
+            case neverOff
+        }
+
         let leg: LabRelayTeam.Leg
         let number: Int
         let highlighted: Bool
+        /// In a team out of the race, from its leg out on: what that leg says rather than its state.
+        var out: Out?
         @ScaledMetric(relativeTo: .headline) private var rankWidth = 36.0
 
         var body: some View {
@@ -399,8 +426,23 @@
                         .foregroundStyle(.secondary)
                 }
                 .lineLimit(1)
+                // Its words whole, « Doublé » as « 1:13:18.9 »: the name gives way.
+                .fixedSize(horizontal: out != nil, vertical: false)
             }
-            .accessibilityElement(children: .combine)
+            // Its own words rather than the texts combined, whose blanks VoiceOver would read as pauses.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                Text(
+                    verbatim: "Relayeur \(number), " + (leg.athlete.shortName ?? leg.athlete.name)
+                        + (highlighted ? ", favori" : ""))
+            )
+            .accessibilityValue(
+                Text(
+                    verbatim: [
+                        trailing, leg.rank.map { $0 == 1 ? "meilleur temps" : "\($0)e temps" },
+                        shots.isEmpty ? nil : "tirs \(shots)",
+                    ]
+                    .compactMap(\.self).joined(separator: ", ")))
         }
 
         private var waiting: Bool {
@@ -409,6 +451,11 @@
         }
 
         private var trailing: String {
+            switch out {
+            case .stopped(let irm): return LabOutText.reason(irm, team: false)
+            case .neverOff: return "Ne part pas"
+            case nil: break
+            }
             if let time = leg.time { return time.raceTime }
             switch leg.live {
             case .waiting: return "À venir"
@@ -466,17 +513,65 @@
     /// leaves shows the card.
     struct LabBoard<Row: View>: View {
         let ids: [String]
-        let fresh: (String) -> Bool
         /// How the rows slide to their new places. The list hands its rows a change without the
         /// animation it came with, so the board animates its own order.
         var motion: Animation? = .snappy(duration: 0.35)
+        /// Besides the order, what changes the rows' heights: a row folded, a team's legs disclosed.
+        /// The board animates it as it does the order, the list handing it over without animation.
+        var shape: AnyHashable?
+        /// Rows that take their new places unseen, under Reduce Motion, to fade in there once shown.
+        var hidden: Set<String> = []
+        /// Whether the card's height follows its rows' in the same spring when a row leaves or folds.
+        /// The list resizes a row at once, whatever the transaction, the rows still sliding inside: the
+        /// board then steps its own height a frame at a time, which the list follows.
+        var animatesHeight = false
+        let fresh: (String) -> Bool
         @ViewBuilder let row: (String) -> Row
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @State private var height = LabBoardHeight()
 
         var body: some View {
+            if animatesHeight {
+                // The card's height drawn a frame at a time, the rows over it: the list takes a new
+                // height at each frame, where an animated one it would take at once.
+                TimelineView(.animation(paused: !height.moving)) { context in
+                    Color.clear
+                        .frame(height: height.value(at: context.date))
+                }
+                .overlay(alignment: .top) {
+                    rows
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) {
+                            $0.size.height
+                        } action: { new in
+                            guard height.placed else {
+                                height.aim(at: new, now: .now, animated: false)
+                                return
+                            }
+                            // The rows' slide starts once the update that moves them is over, which
+                            // may take a few frames: the card's sets off then too.
+                            Task { @MainActor in
+                                height.aim(at: new, now: .now, animated: !reduceMotion)
+                            }
+                        }
+                }
+                .task(id: height.since) {
+                    guard height.moving else { return }
+                    try? await Task.sleep(for: .seconds(LabBoardHeight.lasting))
+                    if !Task.isCancelled { height.settle() }
+                }
+                .listRowInsets(EdgeInsets())
+            } else {
+                rows
+                    .listRowInsets(EdgeInsets())
+            }
+        }
+
+        private var rows: some View {
             VStack(spacing: 0) {
                 ForEach(ids, id: \.self) { id in
                     row(id)
+                        .opacity(hidden.contains(id) ? 0 : 1)
                         .background {
                             ZStack {
                                 Color(.secondarySystemGroupedBackground)
@@ -493,7 +588,50 @@
                 }
             }
             .animation(reduceMotion ? nil : motion, value: ids)
-            .listRowInsets(EdgeInsets())
+            .animation(reduceMotion ? nil : motion, value: shape)
+            .animation(.easeInOut(duration: 0.3), value: hidden)
+        }
+    }
+
+    /// The board's height on its way to its rows', in the spring they slide in.
+    private struct LabBoardHeight {
+        /// The rows' slide's.
+        static let spring = Spring.snappy(duration: 0.35)
+        /// How far behind its rows' slide the card's shrinking sets off: two frames, as measured on
+        /// a recording, so that the card never cuts its last row on the way.
+        static let lag: TimeInterval = 0.04
+        /// How long its frames are drawn after it sets off.
+        static let lasting = lag + spring.settlingDuration
+
+        private var from: CGFloat?
+        private var to: CGFloat?
+        /// When it set off for `to`.
+        private(set) var since = Date.distantPast
+        /// Whether it is still on its way, its frames drawn.
+        private(set) var moving = false
+        /// Whether it has had a height yet.
+        var placed: Bool { to != nil }
+
+        func value(at date: Date) -> CGFloat? {
+            guard let to, let from, moving else { return to }
+            // A timeline just resumed may give a date from before it set off.
+            return from + Self.spring.value(target: to - from, time: max(0, date.timeIntervalSince(since)))
+        }
+
+        /// The rows' new height: the board gets there from where it is, at once the first time.
+        mutating func aim(at height: CGFloat, now: Date, animated: Bool) {
+            guard height != to else { return }
+            let start = animated ? value(at: now) ?? height : height
+            from = start
+            to = height
+            // A card that grows goes first, its rows then sliding into room already there.
+            since = height < start ? now.addingTimeInterval(Self.lag) : now
+            moving = animated && start != height
+        }
+
+        /// Once the spring has settled: its frames no longer drawn.
+        mutating func settle() {
+            moving = false
         }
     }
 

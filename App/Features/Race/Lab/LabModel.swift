@@ -8,8 +8,8 @@
     /// `--lab-field <athletes, or relay teams>`, and `--lab-more-outs` for a few more out of the race.
     /// `--lab-feed-every <seconds>` has the race told only that often, as after a feed silent that
     /// long, a reconnection, or the app back in front.
-    /// Without a variant, the gallery. With `--lab-measure`, no mockup: the table of how far each
-    /// estimator places the dots from the athletes (`LabMeasure`).
+    /// Without a variant, the gallery. With `--lab-measure` and no variant, no mockup: the table of how
+    /// far each estimator places the dots from the athletes (`LabMeasure`).
     struct LiveLabLaunch {
         let variant: LabVariant?
         let speed: Double

@@ -189,6 +189,22 @@
 
     // MARK: - A team's row
 
+    /// Where a row's rank comes from.
+    enum LabRankSource: Equatable {
+        /// The rank at the team's own last point, as the feed gives it.
+        case lastPoint
+        /// Head to head, its place in the race order among those still ranked, which the screen
+        /// numbers as the IBU ranks a race stopped on the way (ECR 9.2.8); `nil` for none.
+        case order(Int?)
+
+        /// "2 places gagnées", "1 place perdue".
+        static func spokenMove(_ places: Int) -> String {
+            places > 0
+                ? labCount(places, "place gagnée", "places gagnées")
+                : labCount(-places, "place perdue", "places perdues")
+        }
+    }
+
     /// A team's line, three lines long, each with its own trailing part: its flag and nation, its place
     /// at its last point and its gap there, or the targets while its athlete shoots; the athlete under
     /// way and the leg, where they are; then the shootings so far. At the tag, a moment, the athlete
@@ -208,6 +224,13 @@
         var layout = Layout.slot
         /// While many shoot at once, the targets as a count, "3/5", the range's overview drawing them.
         var quiet = false
+        /// Where the rank comes from: the team's own last point unless the screen numbers its order.
+        var rankSource = LabRankSource.lastPoint
+        /// The places it gained, positive, or lost a moment ago, which VoiceOver says after its rank.
+        var move: Int?
+        /// Whether the row keeps its height through an exchange: the tag's symbol, a little taller than
+        /// the caption's line, drawn over the line rather than in it.
+        var steadyHeight = false
         @Environment(LabModel.self) private var model
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         @ScaledMetric(relativeTo: .headline) private var rankWidth = 36.0
@@ -217,7 +240,7 @@
             let glyph = layout == .slot && !quiet && team.onRange != nil
             RowStack(spacing: 12) { _ in
                 HStack(spacing: 12) {
-                    LabRank(rank: team.out == nil ? team.passing?.rank : nil)
+                    LabRank(rank: rank)
                         .frame(width: rankWidth, alignment: .leading)
                     NationMark(code: team.nation)
                 }
@@ -270,6 +293,13 @@
             .accessibilityValue(Text(verbatim: spokenValue(tagged: tagged)))
         }
 
+        private var rank: Int? {
+            switch rankSource {
+            case .lastPoint: team.out == nil ? team.passing?.rank : nil
+            case .order(let rank): rank
+            }
+        }
+
         /// A line of the row, its trailing part at its end; at the accessibility sizes, under it.
         private func line(@ViewBuilder _ leading: () -> some View, @ViewBuilder trailing: () -> some View)
             -> some View
@@ -319,6 +349,7 @@
             if let before = team.legs.prefix(team.leg - 1).last {
                 HStack(spacing: 4) {
                     Image(systemName: "arrow.left.arrow.right")
+                        .frame(height: steadyHeight ? 0 : nil)
                     Text(verbatim: "\(before.athlete.shortName ?? before.athlete.name) \(before.time?.raceTime ?? "")")
                 }
                 .foregroundStyle(.tint)
@@ -365,12 +396,11 @@
             }
         }
 
-        /// "Norvège, 3e" or "France, en tête".
+        /// "Norvège, 3e" or "France, en tête"; "Norvège, 3e, 2 places gagnées" just after a move.
         private var spokenLabel: String {
-            let rank = team.out == nil ? team.passing?.rank : nil
             let place = rank.map { $0 == 1 ? "en tête" : "\($0)e" } ?? team.out ?? ""
-            return [team.name + (team.highlighted ? ", favori" : ""), place].filter { !$0.isEmpty }.joined(
-                separator: ", ")
+            return [team.name + (team.highlighted ? ", favori" : ""), place, move.map(LabRankSource.spokenMove) ?? ""]
+                .filter { !$0.isEmpty }.joined(separator: ", ")
         }
 
         /// "Relais 2 sur 4, DUMONT L., tir couché en cours, 4 cibles sur 5, 1 balle de pioche, couché…".
@@ -480,14 +510,18 @@
                         .font(.subheadline)
                         .opacity(waiting ? 0.45 : 1)
                     // A line a shooting, its position first: two side by side don't fit beside the time.
+                    // Where the targets don't fit beside it, at the largest sizes, they go under it.
                     ForEach(leg.shots.indices, id: \.self) { index in
-                        HStack(spacing: 6) {
-                            Text(verbatim: leg.shots[index].positionName)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .frame(minWidth: positionWidth, alignment: .leading)
-                                .accessibilityHidden(true)
-                            LabShootingGlyph(rounds: leg.shots[index], style: style, font: .caption, notation: true)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) {
+                                position(index)
+                                    .frame(minWidth: positionWidth, alignment: .leading)
+                                glyph(index)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                position(index)
+                                glyph(index)
+                            }
                         }
                     }
                 }
@@ -504,6 +538,18 @@
                 }
             }
             .accessibilityElement(children: .combine)
+        }
+
+        private func position(_ index: Int) -> some View {
+            Text(verbatim: leg.shots[index].positionName)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+
+        private func glyph(_ index: Int) -> some View {
+            LabShootingGlyph(rounds: leg.shots[index], style: style, font: .caption, notation: true)
+                .fixedSize()
         }
 
         private var waiting: Bool {

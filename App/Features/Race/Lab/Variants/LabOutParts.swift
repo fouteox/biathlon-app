@@ -264,6 +264,9 @@
     struct LabOutTeamRow: View {
         let team: LabRelayTeam
         let course: LabCourse
+        /// Where a lapped relay team's rank comes from: its own last point unless the screen numbers its
+        /// order.
+        var rankSource = LabRankSource.lastPoint
         @Environment(LabModel.self) private var model
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         @ScaledMetric(relativeTo: .headline) private var rankWidth = 36.0
@@ -271,7 +274,11 @@
         var body: some View {
             let race = model.race
             let irm = team.out ?? ""
-            let rank = LabOutOrder.keepsRank(irm, relay: team.isRelay) ? team.passing?.rank : nil
+            let rank: Int? =
+                switch rankSource {
+                case .lastPoint: LabOutOrder.keepsRank(irm, relay: team.isRelay) ? team.passing?.rank : nil
+                case .order(let rank): rank
+                }
             RowStack(spacing: 12) { _ in
                 HStack(spacing: 12) {
                     LabRank(rank: rank)

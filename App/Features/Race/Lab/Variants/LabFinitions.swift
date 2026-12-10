@@ -558,7 +558,7 @@
 
     /// A bar under the list that never leaves, as a toolbar: the point held, and the later one once it
     /// has times.
-    private struct LabPointBar: View {
+    struct LabPointBar: View {
         let offer: LabPointOffer?
         @Binding var heldPointID: LiveRace.Point.ID?
         @Environment(LabModel.self) private var model

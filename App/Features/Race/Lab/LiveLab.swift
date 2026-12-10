@@ -33,6 +33,10 @@
         case combinaisonB = "combinaison-b"
         case combinaisonC = "combinaison-c"
         case combinaisonD = "combinaison-d"
+        // The screen put together from the families below: the « repli »'s layout, the crossings' marks,
+        // those out of the race folded in place, the dots of « Piste juste ».
+        case combinaisonE = "combinaison-e"
+        case combinaisonF = "combinaison-f"
         // Spare rounds, relay teams, a crowded range, the individual's minutes.
         case piocheEmplacements = "pioche-emplacements"
         case piocheMarquees = "pioche-marquees"
@@ -98,7 +102,7 @@
             case .fluideAllure, .fluidePeloton, .fluideApproche, .fluideReplay: .pisteFluide
             case .justeArrivee, .justeProfil, .justeBande, .justeReplay: .pisteJuste
             case .lecteurBarre, .lecteurCompact, .lecteurChapitres: .lecteur
-            case .combinaisonA, .combinaisonB, .combinaisonC, .combinaisonD: .combinaison
+            case .combinaisonA, .combinaisonB, .combinaisonC, .combinaisonD, .combinaisonE, .combinaisonF: .combinaison
             case .piocheEmplacements, .piocheMarquees, .piocheSequence, .relaisEquipes, .relaisRelayeurs, .relaisBande,
                 .pasDeTirDense, .individuelMinute:
                 .tirs
@@ -136,6 +140,8 @@
             case .combinaisonB: LabCombinaisonB()
             case .combinaisonC: LabCombinaisonC()
             case .combinaisonD: LabCombinaisonD()
+            case .combinaisonE: LabCombinaisonE()
+            case .combinaisonF: LabCombinaisonF()
             case .piocheEmplacements: LabRelayList(rows: .slot, style: .slots, plate: true)
             case .piocheMarquees: LabRelayList(rows: .slot, style: .marked, plate: true)
             case .piocheSequence: LabRelayList(rows: .slot, style: .sequence, plate: true)
@@ -184,8 +190,9 @@
         }
 
         var body: some View {
-            // `--lab-measure` measures the estimators rather than showing a mockup (`LabMeasure`).
-            if LabMeasure.requested {
+            // `--lab-measure` alone measures the estimators rather than showing a mockup (`LabMeasure`);
+            // after a mockup's name, it probes what moves on its screen (`LabShiftProbe`).
+            if LabMeasure.requested, launch.variant == nil {
                 LabMeasureView()
             } else {
                 mockups

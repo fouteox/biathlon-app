@@ -231,7 +231,7 @@
 
     /// The places a row gained, a green triangle up, or lost, an orange one down, with their count:
     /// in the list's margin, beside the rank.
-    private struct LabCrossingMarkView: View {
+    struct LabCrossingMarkView: View {
         let places: Int
 
         var body: some View {
