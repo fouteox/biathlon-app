@@ -6,6 +6,8 @@
     /// How the lab was launched: `--live-lab [variant]`, with `--sample-speed <rate>`, `--lab-at
     /// <seconds into the race>`, `--lab-format <sprint|poursuite|mass-start|individuel|relais>` and
     /// `--lab-field <athletes, or relay teams>`, and `--lab-more-outs` for a few more out of the race.
+    /// `--lab-feed-every <seconds>` has the race told only that often, as after a feed silent that
+    /// long, a reconnection, or the app back in front.
     /// Without a variant, the gallery. With `--lab-measure`, no mockup: the table of how far each
     /// estimator places the dots from the athletes (`LabMeasure`).
     struct LiveLabLaunch {
@@ -18,6 +20,8 @@
         let fieldSize: Int?
         /// A relay team and a leader out of the race besides any day's.
         var moreOuts = false
+        /// How often the race is told, in seconds of the race: every second, as the server sends it.
+        var feedEvery = 1
 
         init?(arguments: [String]) {
             guard let flag = arguments.firstIndex(of: "--live-lab") else { return nil }
@@ -30,6 +34,7 @@
             format = value(after: "--lab-format").flatMap(SampleRaceRun.Format.init(rawValue:)) ?? .sprint
             fieldSize = value(after: "--lab-field").flatMap(Int.init).map { min(max($0, 2), 120) }
             moreOuts = arguments.contains("--lab-more-outs")
+            feedEvery = value(after: "--lab-feed-every").flatMap(Int.init).map { max(1, $0) } ?? 1
         }
     }
 
@@ -43,6 +48,8 @@
         let favorites = FavoriteSet(athleteIDs: ["BTFRASM02"], nations: [])
         /// The race at the clock's date, to the second of the race.
         private(set) var race: LiveRace
+        /// How often the race is told, in seconds of the race.
+        let feedEvery: Int
 
         init(launch: LiveLabLaunch) {
             let now = Date.now
@@ -52,6 +59,7 @@
             clock = LabClock(bounds: start...run.end, at: now, rate: launch.speed)
             race = run.race(at: now)
             course = LabCourse(run: run)
+            feedEvery = launch.feedEvery
         }
 
         /// When the first athlete reaches each range: the replay's chapters.
@@ -91,7 +99,11 @@
             while !Task.isCancelled {
                 let raceDate = clock.raceDate()
                 if clock.isPlaying, raceDate >= clock.bounds.upperBound { clock.pause() }
-                let date = Date(timeIntervalSince1970: raceDate.timeIntervalSince1970.rounded(.down))
+                var date = Date(timeIntervalSince1970: raceDate.timeIntervalSince1970.rounded(.down))
+                if feedEvery > 1 {
+                    let told = (raceDate.timeIntervalSince(run.start) / Double(feedEvery)).rounded(.down)
+                    date = run.start + told * Double(feedEvery)
+                }
                 if race.updatedAt != date { race = run.race(at: date) }
                 // Often enough that a seek shows at once, whatever the rate.
                 try? await Task.sleep(for: .seconds(min(0.1, max(0.05, 1 / clock.rate))))

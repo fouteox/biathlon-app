@@ -67,6 +67,12 @@
         case finitionSceneReplay = "finition-scene-replay"
         case finitionBandeauReplay = "finition-bandeau-replay"
         case finitionRepliReplay = "finition-repli-replay"
+        // The « repli »'s board under realistic packs: what an update that moves many rows does.
+        case pelotonsTemoin = "pelotons-temoin"
+        case pelotonsPlafond = "pelotons-plafond"
+        case pelotonsEcran = "pelotons-ecran"
+        case pelotonsGroupes = "pelotons-groupes"
+        case pelotonsResume = "pelotons-resume"
 
         var id: String { rawValue }
 
@@ -82,6 +88,7 @@
             case croisements = "Croisements"
             case horsCourse = "Hors course"
             case finitions = "Finitions"
+            case pelotons = "Pelotons"
         }
 
         var family: Family {
@@ -102,6 +109,7 @@
             case .finitionTemoin, .finitionReserve, .finitionScene, .finitionBandeau, .finitionRepli,
                 .finitionReserveReplay, .finitionSceneReplay, .finitionBandeauReplay, .finitionRepliReplay:
                 .finitions
+            case .pelotonsTemoin, .pelotonsPlafond, .pelotonsEcran, .pelotonsGroupes, .pelotonsResume: .pelotons
             }
         }
 
@@ -157,6 +165,11 @@
             case .finitionSceneReplay: LabFinitionScreen(finition: .scene, replay: true)
             case .finitionBandeauReplay: LabFinitionScreen(finition: .bandeau, replay: true)
             case .finitionRepliReplay: LabFinitionScreen(finition: .repli, replay: true)
+            case .pelotonsTemoin: LabPelotons(style: .reference)
+            case .pelotonsPlafond: LabPelotons(style: .cap)
+            case .pelotonsEcran: LabPelotons(style: .screen)
+            case .pelotonsGroupes: LabPelotons(style: .groups)
+            case .pelotonsResume: LabPelotons(style: .summary)
             }
         }
     }
