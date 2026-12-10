@@ -604,15 +604,14 @@
     }
 
     extension LabFinalChange {
-        /// `--lab-measure`: the résumé's short form, and its width in points in the footnote's font, the
-        /// navigation bar's subtitle's, as it comes and with its longest age.
+        /// `--lab-measure`: the résumé's short form, and its width in points in the navigation bar's
+        /// subtitle's font at the large size, as it comes and with its longest age, then without who
+        /// moved.
         static func subtitleWidth(_ summary: LabFavoriSummary) -> String {
-            let font = UIFont.preferredFont(forTextStyle: .footnote)
-            let width = { (text: String) in
-                Int((text as NSString).size(withAttributes: [.font: font]).width.rounded(.up))
-            }
+            let width = { (text: String) in Int(LabSubtitleRoom.width(of: text, size: .large)) }
             let aged = width(summary.short + " · il y a 50 s")
-            return "short=« \(summary.short) » w=\(width(summary.short)) aged=\(aged)"
+            let bare = width(summary.bare + " · il y a 50 s")
+            return "short=« \(summary.short) » w=\(width(summary.short)) aged=\(aged) bare-aged=\(bare)"
         }
 
         /// Sets `apply`'s change as `self` plays it; `told` needs the board's order before, and plays

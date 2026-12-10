@@ -184,7 +184,7 @@
                                 .ignoresSafeArea(.container, edges: .bottom)
                         }
                     }
-                    .modifier(LabSubtitle(text: subtitle))
+                    .modifier(LabSubtitle(forms: subtitle))
                     .task(id: sight.bringing) {
                         guard sight.bringing > 0 else { return }
                         await bring(proxy)
@@ -286,11 +286,18 @@
         /// The navigation bar's subtitle, with that placement: the résumé while it holds, the race's
         /// state otherwise, so that the bar never changes height. The résumé in its short form, which
         /// says what an update did and no rank, and how long ago once it is no longer new: the pin and
-        /// the rows say where everyone is now, and the subtitle never says otherwise.
-        private var subtitle: String? {
+        /// the rows say where everyone is now, and the subtitle never says otherwise. Where the bar has
+        /// less room, who moved gives way first, their row's mark and the pin saying it besides; then
+        /// the age; what the update did, last.
+        private var subtitle: [String]? {
             guard design.placement == .subtitle else { return nil }
-            guard let showing else { return replay ? "Replay" : "En direct" }
-            return showing.short + (age > 0 ? " · il y a \(age) s" : "")
+            guard let showing else { return [replay ? "Replay" : "En direct"] }
+            let ago = age > 0 ? " · il y a \(age) s" : ""
+            var forms = [showing.short + ago]
+            for form in [showing.bare + ago, showing.bare] where form != forms.last {
+                forms.append(form)
+            }
+            return forms
         }
 
         /// Under the list: the capsule's bar, then with an interval start the point held and the later

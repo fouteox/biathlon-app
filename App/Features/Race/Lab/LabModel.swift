@@ -10,6 +10,13 @@
     /// long, a reconnection, or the app back in front.
     /// Without a variant, the gallery. With `--lab-measure` and no variant, no mockup: the table of how
     /// far each estimator places the dots from the athletes (`LabMeasure`).
+    /// `--lab-pushed` pushes the mockup over the gallery, as the app pushes the race screen, and
+    /// `--lab-width <points>` narrows the screen. To set a change against what it replaced, on the same
+    /// build: `--lab-pin-top`, `--lab-bar-raised`, `--lab-arrivals-slide`, `--lab-board-gap`,
+    /// `--lab-board-unsettled`, `--lab-board-together` and `--lab-board-unwatched`, each told where it
+    /// acts. To place the list and watch it: `--lab-scroll-to <points>`, `--lab-scroll-end`,
+    /// `--lab-scroll-out`, `--lab-bring <seconds>`, and `--lab-scroll-probe`, which prints what the
+    /// list does at each frame.
     struct LiveLabLaunch {
         let variant: LabVariant?
         let speed: Double
@@ -22,6 +29,12 @@
         var moreOuts = false
         /// How often the race is told, in seconds of the race: every second, as the server sends it.
         var feedEvery = 1
+        /// The screen this wide, in points, rather than the simulator's: 375 for the narrowest iPhones.
+        var width: CGFloat?
+
+        /// Whether the mockup is pushed over the gallery, as the app pushes the race screen, its bar
+        /// holding the back button and the Live Activity toggle.
+        static let pushed = ProcessInfo.processInfo.arguments.contains("--lab-pushed")
 
         init?(arguments: [String]) {
             guard let flag = arguments.firstIndex(of: "--live-lab") else { return nil }
@@ -35,6 +48,7 @@
             fieldSize = value(after: "--lab-field").flatMap(Int.init).map { min(max($0, 2), 120) }
             moreOuts = arguments.contains("--lab-more-outs")
             feedEvery = value(after: "--lab-feed-every").flatMap(Int.init).map { max(1, $0) } ?? 1
+            width = value(after: "--lab-width").flatMap(Double.init).map { CGFloat($0) }
         }
     }
 

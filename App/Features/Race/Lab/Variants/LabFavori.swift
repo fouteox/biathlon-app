@@ -275,6 +275,9 @@
         /// For a line a third as wide, or one that stays while the race goes on, without the ranks the
         /// next update may change: « Tir 1 : 11 changent · MARTEL H. ▼5 ».
         let short: String
+        /// The short form without who moved, for a line narrower still: « Tir 1 : 11 changent ». Their
+        /// row's mark and the pin say it besides.
+        let bare: String
         let at: TimeInterval
 
         /// What VoiceOver says.
@@ -510,7 +513,8 @@
                 + " de place"
             let shortCount = labCount(rows.count, "change", "changent")
             var text = (place.isEmpty ? "" : place + " : ") + count
-            var brief = (short.isEmpty ? "" : short + " : ") + shortCount
+            let bare = (short.isEmpty ? "" : short + " : ") + shortCount
+            var brief = bare
             // The favourite whenever their place changed, passed or passing; else who gained most.
             let favorite = teams.values.first(where: \.highlighted).flatMap { team in
                 move.shifts[team.bib].map { (bib: team.bib, places: $0) }
@@ -528,7 +532,7 @@
                 // which the next update may change while the pin and the rows show it as it is.
                 brief += " · \(team.name)\(arrow)"
             }
-            return LabFavoriSummary(text: text, short: brief, at: at)
+            return LabFavoriSummary(text: text, short: brief, bare: bare, at: at)
         }
 
         /// With an interval start, a silence of the feed: « En 30 s : 6 nouveaux temps au tir 1 · MARTEL
@@ -549,7 +553,7 @@
             let brief = favorite.map { ", dont \($0.athlete.shortName ?? $0.athlete.name)" } ?? ""
             return LabFavoriSummary(
                 text: "\(silent) : \(count) \(LabText.at(point, in: race))" + (who ?? ""),
-                short: "\(silent) : \(count)" + brief, at: at)
+                short: "\(silent) : \(count)" + brief, bare: "\(silent) : \(count)", at: at)
         }
 
         /// What VoiceOver says: the arrows in words, « 7e, 5 places perdues ».

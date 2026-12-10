@@ -348,7 +348,9 @@
     }
 
     /// A team out of the race folded into a single line: its flag and name, the reason and where it
-    /// was last timed. At the accessibility sizes, the reason under the name.
+    /// was last timed. At the accessibility sizes, the reason under the name; the flag at the row's
+    /// edge rather than past a rank's room, the rows above setting their rank on a line of its own
+    /// there, and the name whole, on two lines if need be: the room cut it to « Tché… » at the largest.
     struct LabOutFoldedRow: View {
         let team: LabRelayTeam
         @Environment(LabModel.self) private var model
@@ -356,16 +358,18 @@
 
         var body: some View {
             let race = model.race
-            RowStack(spacing: 12) { _ in
+            RowStack(spacing: 12) { columns in
                 HStack(spacing: 12) {
-                    Color.clear
-                        .frame(width: rankWidth, height: 1)
+                    if columns == .sideBySide {
+                        Color.clear
+                            .frame(width: rankWidth, height: 1)
+                    }
                     NationMark(code: team.nation)
                         .opacity(0.45)
                     RowName(name: team.name, highlighted: team.highlighted)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(columns == .sideBySide ? 1 : nil)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 6) {

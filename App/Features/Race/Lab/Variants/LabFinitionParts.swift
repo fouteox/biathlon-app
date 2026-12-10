@@ -623,43 +623,56 @@
         @State private var height: CGFloat?
         /// The rows' height as last measured, for a change `LabBoardSprings` puts off.
         @State private var measured = LabBoardMeasure()
+        /// How much of the card lies off screen, for where its rows sit while it waits to shrink.
+        @State private var exposure = LabBoardExposure()
 
         var body: some View {
             if animatesHeight {
                 Color.clear
                     .modifier(LabBoardHeightFrame(height: height))
-                    .overlay(alignment: .top) {
-                        rows
-                            .fixedSize(horizontal: false, vertical: true)
-                            .onGeometryChange(for: CGFloat.self) {
-                                $0.size.height
-                            } action: { new in
-                                // In the update that moves the rows, so in the same frame as their
-                                // slide, and in the same spring: the card's edge follows the last row's.
-                                // One board's height at a time, though: see `LabBoardSprings`.
-                                measured.height = new
-                                let motion = reduceMotion ? nil : motion
-                                let apply = { (springs: Bool) -> Bool in
-                                    guard height != measured.height else { return false }
-                                    LabScrollProbe.board(from: height, to: measured.height, springs: springs)
-                                    withAnimation(springs ? motion : nil) { height = measured.height }
-                                    return true
+                    .overlay {
+                        LabBoardRowsPlacement(exposure: reduceMotion ? LabBoardExposure() : exposure) {
+                            rows
+                                .fixedSize(horizontal: false, vertical: true)
+                                .onGeometryChange(for: CGFloat.self) {
+                                    $0.size.height
+                                } action: { new in
+                                    // In the update that moves the rows, so in the same frame as their
+                                    // slide, and in the same spring: the card's edge follows the last row's.
+                                    // One board's height at a time, though: see `LabBoardSprings`.
+                                    measured.height = new
+                                    let motion = reduceMotion ? nil : motion
+                                    let apply = { (springs: Bool) -> Bool in
+                                        guard height != measured.height else { return false }
+                                        LabScrollProbe.board(from: height, to: measured.height, springs: springs)
+                                        withAnimation(springs ? motion : nil) { height = measured.height }
+                                        return true
+                                    }
+                                    guard let old = height else {
+                                        LabScrollProbe.board(from: nil, to: new, springs: false)
+                                        height = new
+                                        return
+                                    }
+                                    if new < old {
+                                        LabBoardSprings.shrinks(springs: motion != nil, apply)
+                                    } else {
+                                        LabBoardSprings.grows(springs: motion != nil, apply)
+                                    }
                                 }
-                                guard let old = height else {
-                                    LabScrollProbe.board(from: nil, to: new, springs: false)
-                                    height = new
-                                    return
-                                }
-                                if new < old {
-                                    LabBoardSprings.shrinks(springs: motion != nil, apply)
-                                } else {
-                                    LabBoardSprings.grows(springs: motion != nil, apply)
-                                }
-                            }
+                        }
                     }
                     // The list sizes its row a frame after the card asks, and centres it meanwhile:
                     // on top, the rows stay where they are while the card's edge moves.
                     .frame(maxHeight: .infinity, alignment: .top)
+                    .onGeometryChange(for: CGRect.self) { proxy in
+                        proxy.frame(in: .global)
+                    } action: { card in
+                        guard let screen = LabBoardList.screen else { return }
+                        let new = LabBoardExposure(card: card, screen: screen)
+                        guard new != exposure else { return }
+                        if LabScrollProbe.enabled { print("XEXPOSE above=\(new.above) below=\(new.below)") }
+                        exposure = new
+                    }
                     .modifier(LabBoardRowWatch())
                     .background { LabBoardList.Finder() }
                     .modifier(LabScrollProbeHook())
@@ -730,6 +743,60 @@
     /// A board's rows' height as last measured.
     final class LabBoardMeasure {
         var height: CGFloat = 0
+    }
+
+    /// Where a board's rows sit on its card: at its top, as the list lays a row out; at its foot while
+    /// the card waits to shrink (`LabBoardSprings`), taller than its rows, if its foot shows and its top
+    /// lies far enough above the screen to hide the room it keeps. When the first relay team out of the
+    /// race went below, the list at its foot, the card kept the team's room half a second, a blank row
+    /// at its foot, the rows below the team risen into their places; then the card shrank, the list
+    /// scrolling 43 of its 50 points back, and every row came down 43 points. At the card's foot
+    /// instead, the rows above the team come down into its place and those below stay, the room above
+    /// the screen; once the card shrinks, the rows rise 7 points with its foot. Not under Reduce Motion,
+    /// where the card shrinks at once and the list makes up none of it: the rows would come down, then
+    /// the whole screen of them go up 50 points half a second later. `--lab-board-gap` keeps them at
+    /// the card's top, to measure against.
+    private struct LabBoardRowsPlacement: Layout {
+        let exposure: LabBoardExposure
+        private static let gap = ProcessInfo.processInfo.arguments.contains("--lab-board-gap")
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            proposal.replacingUnspecifiedDimensions()
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            for rows in subviews {
+                let size = rows.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+                let spare = bounds.height - size.height
+                let atFoot = !Self.gap && spare > 0 && spare <= exposure.above && spare > exposure.below
+                rows.place(
+                    at: CGPoint(x: bounds.minX, y: atFoot ? bounds.maxY - size.height : bounds.minY),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: bounds.width, height: size.height))
+            }
+        }
+    }
+
+    /// How much of a board's card lies off screen above and below, in steps of 50 points and up to
+    /// 600, so that scrolling sets it now and then rather than at each frame.
+    nonisolated struct LabBoardExposure: Equatable, Sendable {
+        /// Above the screen, while the card's foot shows or lies near it; 0 otherwise.
+        var above: CGFloat = 0
+        /// Below the screen; 600 when the foot lies farther or the card is off screen.
+        var below: CGFloat = Self.most
+
+        private static let step: CGFloat = 50
+        private static let most: CGFloat = 600
+
+        init() {}
+
+        /// For a card at `card` on screen, in the list's `screen`, both in the window.
+        init(card: CGRect, screen: CGRect) {
+            let below = card.maxY - screen.maxY
+            guard below < Self.most, card.maxY > screen.minY else { return }
+            self.below = max(0, (below / Self.step).rounded(.down) * Self.step)
+            above = min(Self.most, (max(0, screen.minY - card.minY) / Self.step).rounded(.down) * Self.step)
+        }
     }
 
     /// The boards' heights, one at a time, and never while the list animates a section or a row coming
@@ -850,6 +917,11 @@
         private static weak var list: UICollectionView?
         /// The rows of each section when last asked.
         private static var shape: [Int] = []
+
+        /// The list's frame in its window: what of it shows, bars included.
+        static var screen: CGRect? {
+            list.map { $0.convert($0.bounds, to: nil) }
+        }
 
         /// Whether the list's sections or their rows changed since last asked.
         static func reshaped() -> Bool {

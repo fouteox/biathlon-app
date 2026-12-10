@@ -73,16 +73,70 @@
         }
     }
 
-    /// The navigation bar's subtitle, when there is one.
+    /// The navigation bar's subtitle, when there is one: of its forms, the longest the bar has room for.
+    /// The bar cuts a subtitle too long at its end, an age to « il y… », an arrow to « ▼… »: a shorter
+    /// form says less, never something cut. Set in the bar's subtitle placement, in the font and colour
+    /// of the system's subtitle, the same to the pixel at the large size, and no larger than it at the
+    /// extra extra large size: under iOS 27.2 the system's own, from its second change on, grows past
+    /// that size with the caption, 18 points and up to 43, and the bar cuts it.
     struct LabSubtitle: ViewModifier {
-        let text: String?
+        /// Longest first, each saying less than the one before; the last, cut by the bar should it
+        /// still not fit.
+        let forms: [String]?
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+        @State private var width: CGFloat = 0
 
         func body(content: Content) -> some View {
-            if let text {
-                content.navigationSubtitle(Text(verbatim: text))
-            } else {
-                content
-            }
+            content
+                .toolbar {
+                    if let forms {
+                        ToolbarItem(placement: .subtitle) {
+                            Text(verbatim: fitting(forms))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .dynamicTypeSize(...LabSubtitleRoom.largest)
+                        }
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.width
+                } action: { width in
+                    self.width = width
+                }
+        }
+
+        private func fitting(_ forms: [String]) -> String {
+            let room = LabSubtitleRoom.room(width: width, size: dynamicTypeSize, buttons: LiveLabLaunch.pushed)
+            return forms.first { LabSubtitleRoom.width(of: $0, size: dynamicTypeSize) <= room } ?? forms.last ?? ""
+        }
+    }
+
+    /// The room the navigation bar leaves its subtitle, as measured under iOS 27.2 at 375, 402 and 440
+    /// points wide, from the medium text size to the largest: the bar's margins, 16 points, 20 on the
+    /// widest screens; then pushed, as the app pushes the race screen, the back button, 44 points and 12
+    /// before the subtitle, and at the other end the Live Activity toggle, 4 points inside the margin,
+    /// 36 points wide up to the large size, 39 at the extra large, 43 past it, and 16 before the
+    /// subtitle. Centred, the subtitle has as much room on each side; once it doesn't fit, the bar sets
+    /// it and the title against the back button, with the same room. So 231 points on the narrowest
+    /// iPhones, 375 wide, and 224 past the extra large size; 258 and 251 at 402; 288 and 281 at 440.
+    enum LabSubtitleRoom {
+        /// The size past which the system's subtitle grows no more: 16 points, the caption's there.
+        static let largest = DynamicTypeSize.xxLarge
+
+        static func room(width: CGFloat, size: DynamicTypeSize, buttons: Bool) -> CGFloat {
+            let margin: CGFloat = width > 402 ? 20 : 16
+            guard buttons else { return width - 2 * margin }
+            let toggle: CGFloat = size <= .large ? 36 : size == .xLarge ? 39 : 43
+            return width - 2 * margin - (44 + 12) - (4 + toggle + 16)
+        }
+
+        /// `text`'s width in the subtitle's font, the caption's, 12 points at the large size.
+        static func width(of text: String, size: DynamicTypeSize) -> CGFloat {
+            let category = UIContentSizeCategory(min(size, largest))
+            let traits = UITraitCollection(preferredContentSizeCategory: category)
+            let font = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traits)
+            return (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
         }
     }
 

@@ -244,9 +244,13 @@
         let launch: LiveLabLaunch
         @State private var model: LabModel
 
+        /// `--lab-pushed`: the mockup over the gallery, as the app pushes the race screen.
+        @State private var path: [LabVariant]
+
         init(launch: LiveLabLaunch) {
             self.launch = launch
             _model = State(initialValue: LabModel(launch: launch))
+            _path = State(initialValue: LiveLabLaunch.pushed ? [launch.variant].compactMap(\.self) : [])
         }
 
         var body: some View {
@@ -260,8 +264,8 @@
         }
 
         private var mockups: some View {
-            NavigationStack {
-                if let variant = launch.variant {
+            NavigationStack(path: $path) {
+                if let variant = launch.variant, !LiveLabLaunch.pushed {
                     variant.content
                         .navigationTitle(Text(verbatim: model.title))
                         .navigationBarTitleDisplayMode(.inline)
@@ -269,6 +273,7 @@
                     LabGallery()
                 }
             }
+            .frame(width: launch.width)
             .environment(model)
             .task { await model.follow() }
         }
@@ -297,6 +302,20 @@
                 variant.content
                     .navigationTitle(Text(verbatim: model.title))
                     .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        // The race screen's while the race can be followed live, inert.
+                        if LiveLabLaunch.pushed {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Toggle(isOn: .constant(false)) {
+                                    Label {
+                                        Text(verbatim: "Activité en direct")
+                                    } icon: {
+                                        Image(systemName: "dot.radiowaves.left.and.right")
+                                    }
+                                }
+                            }
+                        }
+                    }
             }
         }
     }
