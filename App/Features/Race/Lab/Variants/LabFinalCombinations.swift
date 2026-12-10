@@ -7,7 +7,7 @@
     // relay team's legs on a tap, the point held in a bar under the list, the standings one card.
     // The crossings' motion: every row an update moves slides at once, each marked a moment with the
     // places it gained or lost. Those who leave the race fold in place, then go below without
-    // crossing a row. The track's dots where « Piste juste » places them.
+    // crossing a row. The track's dots where « Piste réaliste » places them.
     //
     // A row's content and its place change in the same transaction: the standings show a snapshot of
     // the race, taken whole at each update, rather than the model's content in the order of the
@@ -43,10 +43,10 @@
 
         private var headToHead: Bool { model.course.timesFromFirstStart }
 
-        /// `juste-profil` live, or `juste-arrivee` without the course's heights; `juste-replay` replayed.
+        /// `realiste-tir` live and `realiste-replay` replayed; `juste-arrivee` without the course's heights.
         private var placing: LabTrueEstimator.Options {
-            let heights = !model.run.lapHeights().isEmpty
-            return LabTrueEstimator.Options(profile: heights, replay: replay)
+            guard !model.run.lapHeights().isEmpty else { return LabTrueEstimator.Options(profile: false) }
+            return LabTrueEstimator.Options(profile: true, replay: replay, realism: replay ? .appris : .tir)
         }
 
         var body: some View {
