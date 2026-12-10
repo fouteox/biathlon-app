@@ -1,6 +1,7 @@
 #if DEBUG
     import BiathlonKit
     import SwiftUI
+    import UIKit
 
     // The « Finitions » parts: a track card whose height the race never changes, the range as a strip
     // of thirty lanes, a relay team's legs a line each, and the probe that measures what moves.
@@ -640,10 +641,12 @@
                                 let motion = reduceMotion ? nil : motion
                                 let apply = { (springs: Bool) -> Bool in
                                     guard height != measured.height else { return false }
+                                    LabScrollProbe.board(from: height, to: measured.height, springs: springs)
                                     withAnimation(springs ? motion : nil) { height = measured.height }
                                     return true
                                 }
                                 guard let old = height else {
+                                    LabScrollProbe.board(from: nil, to: new, springs: false)
                                     height = new
                                     return
                                 }
@@ -658,9 +661,12 @@
                     // on top, the rows stay where they are while the card's edge moves.
                     .frame(maxHeight: .infinity, alignment: .top)
                     .modifier(LabBoardRowWatch())
+                    .background { LabBoardList.Finder() }
+                    .modifier(LabScrollProbeHook())
                     .listRowInsets(EdgeInsets())
             } else {
                 rows
+                    .modifier(LabScrollProbeHook())
                     .listRowInsets(EdgeInsets())
             }
         }
@@ -726,26 +732,47 @@
         var height: CGFloat = 0
     }
 
-    /// The boards' heights, one at a time. Two rows of a list resizing in the same update send it to
-    /// its top for that frame, wherever the reader had scrolled it: a row that goes below leaves a
-    /// board as it comes into the other, and with both springing the list showed its top every other
+    /// The boards' heights, one at a time, and never while the list animates a section or a row coming
+    /// in or going. Two rows of a list resizing in the same update send it to its top for that frame,
+    /// wherever the reader had scrolled it: with both springing, the list showed its top every other
     /// frame, 17 to 31 frames each time, in 12 runs of 12 at its foot or in its middle. So a board
-    /// springs only while no other does, and none of 13 runs since went to the top: one that shrinks
-    /// waits for the other's spring to be over, its card a moment taller than its rows; one that grows
-    /// takes its height at once instead, the frame after the update, its rows sliding into the room.
-    /// Under Reduce Motion, where nothing springs, one that grows still waits for the frame after.
+    /// springs only while no other does: one that shrinks waits for the other's spring to be over, its
+    /// card a moment taller than its rows; one that grows takes its height at once instead, the frame
+    /// after the update, its rows sliding into the room. Under Reduce Motion, where nothing springs,
+    /// one that grows still waits for the frame after.
+    ///
+    /// The list's own updates count every row on screen at its estimate, 52 points, before measuring
+    /// it again: a board, far taller than the screen, then leaves the content shorter than the screen,
+    /// and the list sets itself at its top until the rows are measured, most often in the same pass,
+    /// before anything is drawn. The resizes asked while the list animates a section coming in, though,
+    /// come together in one update once the animation is over, 27 or 28 frames on, whose rows are
+    /// measured a frame later or in the same: the first relay team out of the race went below as its
+    /// row left the board above and the « Hors course » section came in, and the list set itself at
+    /// its top again in each of 24 runs, showing it for a frame in 5, at its top, in its middle and at
+    /// its foot, in 3 of 4 under Reduce Motion. So a board's height waits for that animation to be
+    /// over, its card a moment taller or shorter than its rows: in none of 28 runs since did the list
+    /// set itself at its top but within the pass that brings the section in, never drawn.
     @MainActor enum LabBoardSprings {
         /// About how long `LabBoard`'s spring moves a height.
         static let settle: TimeInterval = 0.6
+        /// About how long the list animates a section or a row coming in or going: 27 or 28 frames,
+        /// measured.
+        static let sectionSettle: TimeInterval = 0.5
         /// `--lab-board-together`: every board's height on its way at once, to measure against.
         private static let together = ProcessInfo.processInfo.arguments.contains("--lab-board-together")
+        /// `--lab-board-unsettled`: a board's height on its way while the list brings a section in, to
+        /// measure against.
+        private static let unsettled = ProcessInfo.processInfo.arguments.contains("--lab-board-unsettled")
         /// Until when a board's height springs.
         private static var busy = Date.distantPast
+        /// Until when the list animates a section or a row coming in or going.
+        private static var sectioning = Date.distantPast
         private static var shrank = false
         private static var growing: [(springs: Bool, apply: (Bool) -> Bool)] = []
         private static var waiting = false
 
-        /// A board shrinks: `apply(springs)` sets its height, and says whether it changed.
+        /// A board shrinks: `apply(springs)` sets its height, and says whether it changed. Once the
+        /// update is over, which may bring a section in.
         static func shrinks(springs: Bool, _ apply: @escaping (Bool) -> Bool) {
             if together {
                 _ = apply(springs)
@@ -753,7 +780,18 @@
             }
             shrank = true
             endOfUpdate()
-            if springs { springWhenFree(apply) } else { _ = apply(false) }
+            let shrink = { @MainActor @Sendable in
+                notesSections()
+                if springs { springWhenFree(apply) } else { once(after: sectioning) { _ = apply(false) } }
+            }
+            if unsettled { shrink() } else { DispatchQueue.main.async(execute: shrink) }
+        }
+
+        /// Once an update is over: whether it brought a section or a row of the list in or took one out,
+        /// which the list then animates.
+        private static func notesSections() {
+            guard !unsettled, LabBoardList.reshaped() else { return }
+            sectioning = .now + sectionSettle
         }
 
         /// A board grows: once the update is over, it springs if nothing else changed or springs,
@@ -768,26 +806,77 @@
         }
 
         private static func springWhenFree(_ apply: @escaping (Bool) -> Bool) {
-            let wait = busy.timeIntervalSinceNow
-            guard wait <= 0 else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { springWhenFree(apply) }
-                return
+            once(after: max(busy, sectioning)) {
+                // Another board may have sprung meanwhile.
+                guard busy <= .now else { return springWhenFree(apply) }
+                if apply(true) { busy = .now + settle }
             }
-            if apply(true) { busy = .now + settle }
         }
 
         private static func endOfUpdate() {
             guard !waiting else { return }
             waiting = true
             DispatchQueue.main.async {
-                let alone = !shrank && growing.count == 1 && busy <= .now
-                let grown = growing
-                shrank = false
-                growing = []
-                waiting = false
-                for board in grown {
-                    let springs = alone && board.springs
-                    if board.apply(springs), springs { busy = .now + settle }
+                notesSections()
+                once(after: sectioning) {
+                    let alone = !shrank && growing.count == 1 && busy <= .now
+                    let grown = growing
+                    shrank = false
+                    growing = []
+                    waiting = false
+                    for board in grown {
+                        let springs = alone && board.springs
+                        if board.apply(springs), springs { busy = .now + settle }
+                    }
+                }
+            }
+        }
+
+        /// `action` now if `date` is past, else then, or later should the list bring another section
+        /// in meanwhile.
+        private static func once(after date: Date, _ action: @escaping () -> Void) {
+            let wait = date.timeIntervalSinceNow
+            guard wait > 0 else { return action() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+                once(after: max(date, sectioning), action)
+            }
+        }
+    }
+
+    /// The list the boards lie in, as UIKit holds it: its sections and their rows, counted, which
+    /// SwiftUI doesn't tell. The section of the rows out of the race comes in when the first team goes
+    /// below, and may lie off screen, its board then never laid out.
+    @MainActor enum LabBoardList {
+        private static weak var list: UICollectionView?
+        /// The rows of each section when last asked.
+        private static var shape: [Int] = []
+
+        /// Whether the list's sections or their rows changed since last asked.
+        static func reshaped() -> Bool {
+            guard let list else { return false }
+            let now = (0..<list.numberOfSections).map(list.numberOfItems(inSection:))
+            defer { shape = now }
+            return !shape.isEmpty && now != shape
+        }
+
+        /// An empty view behind a board that hands the list holding it over.
+        struct Finder: UIViewRepresentable {
+            func makeUIView(context: Context) -> FinderView {
+                let view = FinderView()
+                view.isUserInteractionEnabled = false
+                return view
+            }
+
+            func updateUIView(_ view: FinderView, context: Context) {}
+
+            final class FinderView: UIView {
+                override func didMoveToWindow() {
+                    super.didMoveToWindow()
+                    var view = superview
+                    while let current = view, !(current is UICollectionView) { view = current.superview }
+                    guard let found = view as? UICollectionView, found !== LabBoardList.list else { return }
+                    LabBoardList.list = found
+                    LabBoardList.shape = []
                 }
             }
         }

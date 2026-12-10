@@ -248,12 +248,16 @@
                     line {
                         RowName(name: team.name, highlighted: team.highlighted)
                     } trailing: {
-                        ZStack(alignment: .trailing) {
+                        // Under the name at the accessibility sizes: there, at its start.
+                        ZStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing) {
                             Text(verbatim: standing)
                                 .font(.subheadline.monospacedDigit())
                                 .labShown(!glyph)
-                            LabShootingGlyph(rounds: team.onRange ?? LabRounds.empty(course: course), style: style)
-                                .labShown(glyph)
+                            LabFittingGlyph(
+                                rounds: team.onRange ?? LabRounds.empty(course: course), style: style,
+                                font: .footnote
+                            )
+                            .labShown(glyph)
                         }
                     }
                     Group {
@@ -299,18 +303,20 @@
             }
         }
 
-        /// A line of the row, its trailing part at its end; at the accessibility sizes, under it.
+        /// A line of the row, its trailing part at its end; at the accessibility sizes, under it, within
+        /// the row's width: as wide as it would be, the targets and their spare rounds overflowed the
+        /// row at the largest, the row then sliding left past the card's edge.
         private func line(@ViewBuilder _ leading: () -> some View, @ViewBuilder trailing: () -> some View)
             -> some View
         {
+            let stacked = dynamicTypeSize.isAccessibilitySize
             let layout =
-                dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
+                stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
             return layout {
                 leading()
                     .frame(maxWidth: .infinity, alignment: .leading)
                 trailing()
-                    .fixedSize()
+                    .fixedSize(horizontal: !stacked, vertical: true)
             }
         }
 
@@ -384,7 +390,7 @@
             ZStack(alignment: .leading) {
                 LabLegStrip(team: team, course: course)
                     .labShown(team.onRange == nil || quiet)
-                LabShootingGlyph(rounds: team.onRange ?? LabRounds.empty(course: course), style: style, font: .caption)
+                LabFittingGlyph(rounds: team.onRange ?? LabRounds.empty(course: course), style: style, font: .caption)
                     .labShown(team.onRange != nil && !quiet)
             }
         }
@@ -439,12 +445,39 @@
         }
     }
 
+    /// A shooting's targets as `LabShootingGlyph` draws them; at the accessibility sizes, as large as
+    /// the row lets them be: at the largest, the five targets and the spare rounds' capsule are wider
+    /// than a row.
+    struct LabFittingGlyph: View {
+        let rounds: LabRounds
+        let style: LabSpareStyle
+        let font: Font
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+        var body: some View {
+            if dynamicTypeSize.isAccessibilitySize {
+                ViewThatFits(in: .horizontal) {
+                    glyph
+                    glyph.dynamicTypeSize(...DynamicTypeSize.accessibility3)
+                    glyph.dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                }
+            } else {
+                glyph
+            }
+        }
+
+        private var glyph: some View {
+            LabShootingGlyph(rounds: rounds, style: style, font: font)
+        }
+    }
+
     /// A team's four legs as a strip: each leg a segment, full once relayed, filled as far as the
     /// athlete under way, empty for those to come, notched at the ranges.
     struct LabLegStrip: View {
         let team: LabRelayTeam
         let course: LabCourse
         @Environment(LabModel.self) private var model
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         @ScaledMetric(relativeTo: .caption) private var width = 112.0
         @ScaledMetric(relativeTo: .caption) private var height = 6.0
 
@@ -476,9 +509,17 @@
                     }
                 }
             }
-            .frame(width: team.isRelay ? width : width / 2, height: height)
+            // At the accessibility sizes, no wider than the row: scaled with the text, it outgrew the
+            // row at the two largest.
+            .frame(
+                minWidth: dynamicTypeSize.isAccessibilitySize ? 0 : full, idealWidth: full, maxWidth: full,
+                minHeight: height, maxHeight: height
+            )
             .accessibilityHidden(true)
         }
+
+        /// The strip's width as the text scales it.
+        private var full: CGFloat { team.isRelay ? width : width / 2 }
 
         private func fraction(_ index: Int) -> Double {
             let leg = team.legs[index]
