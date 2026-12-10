@@ -1,0 +1,163 @@
+import Foundation
+
+/// One update of a board, from the order of rows it showed to the next: the rows it takes out of
+/// their place and puts back elsewhere, those that make room, and how far each travels. Rows are ids,
+/// so that a race order and the standings at a point held feed it alike. Leave out the rows out of the
+/// race: passing one gains no place.
+public struct StandingsMove: Hashable, Sendable {
+    public enum Direction: Hashable, Sendable {
+        case up, down
+    }
+
+    /// The rows taken out of their place and put back elsewhere, from the top of the new order: those
+    /// out of the longest run that keeps its order. A row new to the board is none of them.
+    public let moved: [String]
+    /// The places each row moved gained, positive, or lost, negative.
+    public let places: [String: Int]
+    /// The places every row whose place changed gained or lost, those passed included.
+    public let shifts: [String: Int]
+    /// The first row after the update, when another was first before.
+    public let leader: String?
+
+    /// The most rows an update sets sliding: under the four or so objects the eye tracks at once, since
+    /// the rows look alike and pass close and fast (Pylyshyn & Storm 1988; Alvarez & Franconeri 2007).
+    public static let mostMoved = 3
+    /// The farthest a row slides, the rows an iPhone shows under the folded track: a row that travels
+    /// farther leaves the screen on one side and comes in on the other.
+    public static let longestSlide = 5
+
+    public init(from old: [String], to new: [String]) {
+        let before = Self.positions(old)
+        let after = Self.positions(new)
+        let kept = Self.longestIncreasing(old.compactMap { after[$0] })
+        var moved: [String] = []
+        var places: [String: Int] = [:]
+        var shifts: [String: Int] = [:]
+        for (index, id) in new.enumerated() {
+            guard let from = before[id] else { continue }
+            if !kept.contains(index) { moved.append(id) }
+            guard from != index else { continue }
+            shifts[id] = from - index
+            if !kept.contains(index) { places[id] = from - index }
+        }
+        self.moved = moved
+        self.places = places
+        self.shifts = shifts
+        leader = old.isEmpty || new.first == old.first ? nil : new.first
+    }
+
+    /// The rows whose place changes: those moved and those that make room for them.
+    public var sliding: Set<String> { Set(shifts.keys) }
+
+    /// The farthest a moved row travels, in places.
+    public var farthest: Int { places.values.map(abs).max() ?? 0 }
+
+    /// Which way `id` moved, for its ▲▼ mark; `nil` for a row that only made room, or stayed.
+    public func direction(of id: String) -> Direction? {
+        places[id].map { $0 > 0 ? .up : .down }
+    }
+
+    /// Whether the update moves more than the eye follows: more than `mostMoved` rows, or one farther
+    /// than `longestSlide` places. Then no row slides: the board fades into its new order, and the
+    /// subtitle says what happened.
+    public var isToldInWords: Bool {
+        moved.count > Self.mostMoved || farthest > Self.longestSlide
+    }
+
+    /// At a point held, the rows of `timed`, those timed there, that the update takes farther than
+    /// `longestSlide`: each fades out of its row and into its place rather than travel past every row
+    /// between, those between sliding a place each, as a list inserts a row. A time once given stands,
+    /// so only a row newly timed travels so far. From the top of the new order.
+    public func arrivals(timed: Set<String>) -> [String] {
+        moved.filter { timed.contains($0) && abs(places[$0] ?? 0) > Self.longestSlide }
+    }
+
+    private static func positions(_ ids: [String]) -> [String: Int] {
+        Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The values of a longest increasing run in `values`, the first found.
+    private static func longestIncreasing(_ values: [Int]) -> Set<Int> {
+        guard !values.isEmpty else { return [] }
+        var length = Array(repeating: 1, count: values.count)
+        var previous = Array(repeating: -1, count: values.count)
+        for i in values.indices {
+            for j in 0..<i where values[j] < values[i] && length[j] + 1 > length[i] {
+                length[i] = length[j] + 1
+                previous[i] = j
+            }
+        }
+        var index = length.indices.max { length[$0] < length[$1] } ?? 0
+        var kept: Set<Int> = []
+        while index >= 0 {
+            kept.insert(values[index])
+            index = previous[index]
+        }
+        return kept
+    }
+}
+
+/// The ▲▼ marks of the rows updates moved, each kept `lifetime` beside the row's rank.
+public struct MoveMarks: Hashable, Sendable {
+    /// A row's move a moment ago.
+    public struct Mark: Hashable, Sendable {
+        /// The places it gained, positive, or lost.
+        public let places: Int
+        /// When it moved.
+        public let date: Date
+
+        public var direction: StandingsMove.Direction { places > 0 ? .up : .down }
+    }
+
+    /// How long a row keeps the mark of its move.
+    public static let lifetime: TimeInterval = 3
+
+    /// The marks still young at the last `record` or `prune`, by row.
+    public private(set) var marks: [String: Mark] = [:]
+
+    public init() {}
+
+    /// Marks each row `move` took out and put back elsewhere, as of `date`, over any mark it had.
+    public mutating func record(_ move: StandingsMove, at date: Date) {
+        prune(at: date)
+        for (id, places) in move.places {
+            marks[id] = Mark(places: places, date: date)
+        }
+    }
+
+    /// Takes off the marks `lifetime` old at `date`.
+    public mutating func prune(at date: Date) {
+        marks = marks.filter { date.timeIntervalSince($0.value.date) < Self.lifetime }
+    }
+
+    /// When the oldest mark comes off, for the board to prune then.
+    public var nextExpiry: Date? {
+        marks.values.map(\.date).min()?.addingTimeInterval(Self.lifetime)
+    }
+}
+
+/// A run of updates told in words a few seconds apart, as a range's exit lets out one or two athletes
+/// at a time: one summary, which grows, rather than one each that the next replaces.
+public struct SummaryBurst: Hashable, Sendable {
+    /// How long after one update told the next still joins it.
+    public static let joins: TimeInterval = 6
+
+    /// The order before the run's first update.
+    private var start: [String] = []
+    /// When the run's last update was told.
+    private var last: Date?
+
+    public init() {}
+
+    /// The move to tell for an update told in words at `date`, from `old` to `new`: since the run
+    /// began if the last update told is under `joins` old, else this update's, which begins a run.
+    public mutating func tell(from old: [String], to new: [String], at date: Date) -> StandingsMove {
+        if let last, date.timeIntervalSince(last) < Self.joins {
+            self.last = date
+            return StandingsMove(from: start, to: new)
+        }
+        start = old
+        last = date
+        return StandingsMove(from: old, to: new)
+    }
+}
