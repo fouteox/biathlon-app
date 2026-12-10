@@ -57,6 +57,16 @@
         case horsCourseDistance = "hors-course-distance"
         case horsCourseBandeau = "hors-course-bandeau"
         case horsCourseMesures = "hors-course-mesures"
+        // The combination C put right: nothing the race does pushes the standings.
+        case finitionTemoin = "finition-temoin"
+        case finitionReserve = "finition-reserve"
+        case finitionScene = "finition-scene"
+        case finitionBandeau = "finition-bandeau"
+        case finitionRepli = "finition-repli"
+        case finitionReserveReplay = "finition-reserve-replay"
+        case finitionSceneReplay = "finition-scene-replay"
+        case finitionBandeauReplay = "finition-bandeau-replay"
+        case finitionRepliReplay = "finition-repli-replay"
 
         var id: String { rawValue }
 
@@ -71,6 +81,7 @@
             case stable = "Classement stable"
             case croisements = "Croisements"
             case horsCourse = "Hors course"
+            case finitions = "Finitions"
         }
 
         var family: Family {
@@ -88,6 +99,9 @@
             case .croisementsEnsemble, .croisementsCascade, .croisementsMarques, .croisementsFenetre: .croisements
             case .horsCourseGlisse, .horsCourseRepli, .horsCourseDistance, .horsCourseBandeau, .horsCourseMesures:
                 .horsCourse
+            case .finitionTemoin, .finitionReserve, .finitionScene, .finitionBandeau, .finitionRepli,
+                .finitionReserveReplay, .finitionSceneReplay, .finitionBandeauReplay, .finitionRepliReplay:
+                .finitions
             }
         }
 
@@ -134,6 +148,15 @@
             case .horsCourseDistance: LabHorsCourse(rule: .distance)
             case .horsCourseBandeau: LabHorsCourse(rule: .banner)
             case .horsCourseMesures: LabHorsCourseMesures()
+            case .finitionTemoin: LabFinitionScreen(finition: .temoin)
+            case .finitionReserve: LabFinitionScreen(finition: .reserve)
+            case .finitionScene: LabFinitionScreen(finition: .scene)
+            case .finitionBandeau: LabFinitionScreen(finition: .bandeau)
+            case .finitionRepli: LabFinitionScreen(finition: .repli)
+            case .finitionReserveReplay: LabFinitionScreen(finition: .reserve, replay: true)
+            case .finitionSceneReplay: LabFinitionScreen(finition: .scene, replay: true)
+            case .finitionBandeauReplay: LabFinitionScreen(finition: .bandeau, replay: true)
+            case .finitionRepliReplay: LabFinitionScreen(finition: .repli, replay: true)
             }
         }
     }

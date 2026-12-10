@@ -1,0 +1,366 @@
+#if DEBUG
+    import BiathlonKit
+    import SwiftUI
+
+    // The « Finitions » tracks: the laps' lines folded to those the race is on, and the whole race on
+    // one short line, for a card or a bar that never changes height.
+
+    // MARK: - Folded laps
+
+    /// `LabFluidTrack` drawing only the laps the race is on, three at most: a mass start's five laps
+    /// take the height of a sprint's three, the lines named after the laps they stand for. Those still
+    /// on an earlier lap are counted top left.
+    struct LabFoldedTrack: LabTrackDrawing {
+        let course: LabCourse
+        /// The laps drawn, a line each.
+        let window: ClosedRange<Int>
+        let showsLap = false
+
+        /// The most lines the card draws.
+        static let lines = 3
+
+        var radius: CGFloat { course.isRelay ? 5.5 : 4.5 }
+        var spacing: CGFloat { radius * 2 + 1 }
+        // As far apart as the whole race's lines would be: a stack reads the same.
+        private var gap: CGFloat { course.isRelay ? 60 : course.laps > 3 ? 40 : 52 }
+        private let top: CGFloat = 54
+        var height: CGFloat { top + gap * CGFloat(window.count - 1) + 24 }
+        private var maxRow: Int { max(1, Int((gap - 2 * spacing) / spacing)) }
+
+        /// The laps to draw at `snapshot`: the three ending at the front of the race, from the first.
+        static func window(for snapshot: LabTrackSnapshot) -> ClosedRange<Int> {
+            let course = snapshot.course
+            let count = min(course.laps, lines)
+            guard course.laps > count else { return 1...course.laps }
+            let laps = snapshot.dots.compactMap { dot -> Int? in
+                switch dot.position.state {
+                case .course: course.lap(at: dot.position.km)
+                case .range(let number): number
+                case .penaltyLoop: dot.athlete.shootings.count
+                case .finished: course.isRelay ? nil : course.laps
+                default: nil
+                }
+            }
+            let front = laps.max() ?? 1
+            let lower = min(max(1, front - count + 1), course.laps - count + 1)
+            return lower...(lower + count - 1)
+        }
+
+        struct Geometry {
+            let course: LabTrackCourse
+            let window: ClosedRange<Int>
+            let size: CGSize
+            let left: CGFloat
+            let right: CGFloat
+            let top: CGFloat
+            let gap: CGFloat
+
+            func x(inLap km: Double) -> CGFloat {
+                left + (right - left) * CGFloat(km / course.course.lapKm)
+            }
+
+            var baselines: [CGFloat] { window.map(baseline) }
+
+            func baseline(_ lap: Int) -> CGFloat {
+                top + CGFloat(min(max(lap, window.lowerBound), window.upperBound) - window.lowerBound) * gap
+            }
+
+            func range(_ number: Int) -> CGPoint {
+                CGPoint(x: right + 12, y: baseline(number))
+            }
+
+            func penaltyLoop(_ number: Int) -> CGRect {
+                CGRect(x: right + 26, y: baseline(number) + 6, width: 24, height: 12)
+            }
+        }
+
+        func geometry(in size: CGSize, course: LabTrackCourse) -> Geometry {
+            Geometry(
+                course: course, window: window, size: size, left: 50, right: size.width - 66, top: top, gap: gap)
+        }
+
+        func drawCourse(on geometry: Geometry, in context: GraphicsContext) {
+            let course = geometry.course.course
+            func line(_ x: CGFloat, from top: CGFloat, to bottom: CGFloat, width: CGFloat = 1) {
+                var path = Path()
+                path.move(to: CGPoint(x: x, y: top))
+                path.addLine(to: CGPoint(x: x, y: bottom))
+                context.stroke(path, with: .color(LabTrackStyle.tick), lineWidth: width)
+            }
+            let lapSplits = Set(geometry.course.splits.map { $0.truncatingRemainder(dividingBy: course.lapKm) })
+            for lap in window {
+                let y = geometry.baseline(lap)
+                context.drawCaption("Tour \(lap)", at: CGPoint(x: 0, y: y), anchor: .leading)
+                var path = Path()
+                path.move(to: CGPoint(x: geometry.left, y: y))
+                path.addLine(to: CGPoint(x: geometry.right, y: y))
+                context.stroke(
+                    path, with: .color(LabTrackStyle.line), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                for km in 1..<Int(course.lapKm.rounded(.up)) where Double(km) < course.lapKm {
+                    line(geometry.x(inLap: Double(km)), from: y + 3, to: y + 6)
+                }
+                for split in lapSplits where split > 0.01 {
+                    line(geometry.x(inLap: split), from: y - 4, to: y + 4, width: 1.5)
+                }
+                line(geometry.right, from: y - 7, to: y + 7, width: 2)
+                if lap < course.laps {
+                    context.drawSymbol("target", at: geometry.range(lap), size: 11)
+                    if !course.penaltyMinute {
+                        context.stroke(
+                            Path(ellipseIn: geometry.penaltyLoop(lap)), with: .color(LabTrackStyle.line), lineWidth: 2)
+                    }
+                } else if !course.isRelay {
+                    context.drawSymbol("flag.checkered", at: geometry.range(lap), size: 11)
+                }
+            }
+            let last = geometry.baseline(window.upperBound)
+            for km in 1..<Int(course.lapKm.rounded(.up)) where Double(km) < course.lapKm {
+                context.drawCaption(
+                    "\(km) km", at: CGPoint(x: geometry.x(inLap: Double(km)), y: last + 14), faint: true)
+            }
+        }
+
+        /// A block of dots past a marker, by column of `rows`, tighter when there are many.
+        private func block(_ dots: [LabTrackDot], at marker: CGPoint, room: CGFloat) -> [LabPlacedDot] {
+            let crowded = dots.count > 9
+            let rows = crowded ? 4 : 3
+            let size: CGFloat = crowded ? 3.2 : radius
+            let step = crowded ? size * 2 + 0.6 : spacing
+            let columns = max(1, Int(room / step))
+            return dots.enumerated().map { index, dot in
+                let column = min(index / rows, columns - 1)
+                return LabPlacedDot(
+                    dot: dot,
+                    point: CGPoint(
+                        x: marker.x + 14 + CGFloat(column) * step, y: marker.y - CGFloat(index % rows) * step),
+                    radius: size)
+            }
+        }
+
+        func place(_ snapshot: LabTrackSnapshot, on geometry: Geometry) -> [LabPlacedDot] {
+            let course = snapshot.course
+            let room = geometry.size.width - geometry.right - 26
+            var placed: [LabPlacedDot] = []
+            for lap in window {
+                let onLap = snapshot.onCourse.filter { course.lap(at: $0.position.km) == lap }
+                func x(_ dot: LabTrackDot) -> CGFloat {
+                    geometry.x(inLap: dot.position.km - Double(lap - 1) * course.lapKm)
+                }
+                let rows = labStackRows(
+                    onLap.map { ($0, x($0)) }, spacing: spacing, maxRow: maxRow, highlightedOnTop: true)
+                let y = geometry.baseline(lap)
+                placed += onLap.map { dot in
+                    LabPlacedDot(
+                        dot: dot, point: CGPoint(x: x(dot), y: y - CGFloat(rows[dot.id] ?? 0) * spacing),
+                        radius: radius)
+                }
+                guard lap < course.laps else {
+                    placed += block(snapshot.tagging, at: geometry.range(lap), room: room)
+                    continue
+                }
+                placed += block(snapshot.onRange(lap), at: geometry.range(lap), room: room)
+                let loop = geometry.penaltyLoop(lap)
+                for dot in snapshot.onPenaltyLoop(after: lap) {
+                    let turn = (dot.loopProgress ?? 0).truncatingRemainder(dividingBy: 1)
+                    let angle = .pi + 2 * .pi * turn
+                    placed.append(
+                        LabPlacedDot(
+                            dot: dot,
+                            point: CGPoint(
+                                x: loop.midX + loop.width / 2 * CGFloat(cos(angle)),
+                                y: loop.midY + loop.height / 2 * CGFloat(sin(angle))),
+                            radius: radius))
+                }
+            }
+            return placed
+        }
+
+        /// Those on a lap before the first line, on its course, range or penalty loop.
+        private func behind(in snapshot: LabTrackSnapshot) -> Int {
+            let course = snapshot.course
+            return snapshot.dots.count { dot in
+                switch dot.position.state {
+                case .course: course.lap(at: dot.position.km) < window.lowerBound
+                case .range(let number): number < window.lowerBound
+                case .penaltyLoop: dot.athlete.shootings.count < window.lowerBound
+                default: false
+                }
+            }
+        }
+
+        func drawAthletes(
+            _ placed: [LabPlacedDot], snapshot: LabTrackSnapshot, selection: String?, on geometry: Geometry,
+            in context: GraphicsContext
+        ) {
+            let course = snapshot.course
+            let ordered = placed.sorted { !$0.dot.favorite && !$0.dot.leader && ($1.dot.favorite || $1.dot.leader) }
+            for dot in ordered {
+                context.drawFluidDot(
+                    dot, selected: dot.id == selection, leg: course.isRelay ? dot.dot.position.leg : nil)
+            }
+            for lap in window where lap < course.laps {
+                let count = snapshot.onRange(lap).count
+                if count > 0 {
+                    let range = geometry.range(lap)
+                    context.drawCaption("\(count)", at: CGPoint(x: range.x, y: range.y + 13))
+                }
+            }
+            let end = geometry.range(course.laps)
+            if course.isRelay, window.contains(course.laps) {
+                let last = snapshot.dots.contains { $0.position.leg == course.legs && $0.position.state != .waiting }
+                context.drawSymbol(last ? "flag.checkered" : "arrow.left.arrow.right", at: end, size: 11)
+            }
+            // Who waits top right, who is still on an earlier lap top left.
+            let waiting = snapshot.waiting.count
+            let waitingFrame = CGRect(x: geometry.size.width - 120, y: 0, width: 120, height: 16)
+            if waiting > 0 {
+                context.drawCaption(
+                    course.isRelay ? "\(waiting) en attente" : "\(waiting) au départ",
+                    at: CGPoint(x: waitingFrame.maxX, y: waitingFrame.midY), anchor: .trailing, faint: true)
+            }
+            let behind = behind(in: snapshot)
+            let behindFrame = CGRect(x: 0, y: 0, width: 150, height: 16)
+            if behind > 0 {
+                let earlier = window.lowerBound - 1
+                let laps =
+                    earlier == 1 ? "au tour 1" : earlier == 2 ? "aux tours 1 et 2" : "aux tours 1 à \(earlier)"
+                context.drawCaption(
+                    "\(behind) \(laps)", at: CGPoint(x: 0, y: behindFrame.midY), anchor: .leading, faint: true)
+            }
+            let arrived = snapshot.arrived.count
+            if arrived > 0, window.contains(course.laps) {
+                context.drawCaption(
+                    course.isRelay ? labCount(arrived, "arrivée", "arrivées") : labCount(arrived, "arrivé", "arrivés"),
+                    at: CGPoint(x: end.x + 12, y: end.y + 14))
+            }
+            let labelled = snapshot.labelled(selection: selection).compactMap { dot -> LabPlacedDot? in
+                if let spot = placed.first(where: { $0.id == dot.id }) { return spot }
+                guard dot.position.state == .finished, window.contains(course.laps),
+                    !course.isRelay || dot.position.leg == course.legs
+                else { return nil }
+                return LabPlacedDot(dot: dot, point: end, radius: 6)
+            }
+            let last = geometry.baseline(window.upperBound)
+            let markers =
+                window.flatMap { lap in
+                    let range = geometry.range(lap)
+                    return [
+                        CGRect(x: range.x - 8, y: range.y - 8, width: 16, height: 30), geometry.penaltyLoop(lap),
+                    ]
+                }
+                + (1..<Int(course.lapKm.rounded(.up))).map { km in
+                    CGRect(x: geometry.x(inLap: Double(km)) - 18, y: last + 7, width: 36, height: 14)
+                } + (waiting > 0 ? [waitingFrame] : []) + (behind > 0 ? [behindFrame] : [])
+            let baselines = geometry.baselines
+            func baseline(of spot: LabPlacedDot) -> CGFloat {
+                baselines.first { spot.point.y <= $0 + spacing * 2 } ?? spot.point.y
+            }
+            context.drawStackedLabels(
+                for: labelled, among: placed, avoiding: markers,
+                in: CGRect(origin: .zero, size: geometry.size).insetBy(dx: 0, dy: 1)
+            ) { spot in
+                baseline(of: spot) - geometry.gap + radius + 2...baseline(of: spot) + spacing * 2
+            } below: { spot in
+                spot.point.x <= geometry.right ? baseline(of: spot) + 7 : nil
+            }
+        }
+    }
+
+    // MARK: - The whole race on one short line
+
+    /// The race from the start to the finish on one short bar, for a bar pinned over the list or a
+    /// card folded away: the dots stacked two high at most, each range a mark beneath the bar with
+    /// how many shoot there, the leader's and the favorites' names above.
+    struct LabMiniTrack: LabTrackDrawing {
+        struct Geometry {
+            let course: LabTrackCourse
+            let left: CGFloat
+            let right: CGFloat
+            let width: CGFloat
+            let barY: CGFloat
+
+            func x(_ km: Double) -> CGFloat {
+                left + (right - left) * CGFloat(km / course.course.totalKm)
+            }
+        }
+
+        let height: CGFloat = 76
+        let showsLap = false
+        private let radius: CGFloat = 3.5
+        private let rowSpacing: CGFloat = 7.5
+
+        func geometry(in size: CGSize, course: LabTrackCourse) -> Geometry {
+            Geometry(course: course, left: 6, right: size.width - 14, width: size.width, barY: 54)
+        }
+
+        func drawCourse(on geometry: Geometry, in context: GraphicsContext) {
+            let course = geometry.course.course
+            let barY = geometry.barY
+            func line(_ x: CGFloat, from top: CGFloat, to bottom: CGFloat, width: CGFloat = 1) {
+                var path = Path()
+                path.move(to: CGPoint(x: x, y: top))
+                path.addLine(to: CGPoint(x: x, y: bottom))
+                context.stroke(path, with: .color(LabTrackStyle.tick), lineWidth: width)
+            }
+            var bar = Path()
+            bar.move(to: CGPoint(x: geometry.left, y: barY))
+            bar.addLine(to: CGPoint(x: geometry.right, y: barY))
+            context.stroke(bar, with: .color(LabTrackStyle.line), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            line(geometry.left, from: barY - 5, to: barY + 5, width: 2)
+            for number in 1..<course.laps {
+                let x = geometry.x(course.rangeKm(number))
+                line(x, from: barY - 5, to: barY + 5, width: 1.5)
+                context.drawSymbol("target", at: CGPoint(x: x, y: barY + 13), size: 9)
+            }
+            context.drawSymbol(
+                course.isRelay ? "arrow.left.arrow.right" : "flag.checkered",
+                at: CGPoint(x: geometry.right, y: barY + 13),
+                size: 9)
+        }
+
+        func place(_ snapshot: LabTrackSnapshot, on geometry: Geometry) -> [LabPlacedDot] {
+            let course = snapshot.course
+            // On the bar where they are; the shooters and the penalty loop's at their range.
+            let racing = snapshot.dots.compactMap { dot -> (LabTrackDot, CGFloat)? in
+                switch dot.position.state {
+                case .course: (dot, geometry.x(dot.position.km))
+                case .range(let number): (dot, geometry.x(course.rangeKm(number)))
+                case .penaltyLoop: (dot, geometry.x(course.rangeKm(dot.athlete.shootings.count)) + 4)
+                default: nil
+                }
+            }
+            let rows = labStackRows(
+                racing.map { ($0.0, $0.1) }, spacing: rowSpacing, maxRow: 2, highlightedOnTop: true)
+            return racing.map { dot, x in
+                LabPlacedDot(
+                    dot: dot, point: CGPoint(x: x, y: geometry.barY - CGFloat(rows[dot.id] ?? 0) * rowSpacing),
+                    radius: radius)
+            }
+        }
+
+        func drawAthletes(
+            _ placed: [LabPlacedDot], snapshot: LabTrackSnapshot, selection: String?, on geometry: Geometry,
+            in context: GraphicsContext
+        ) {
+            let course = snapshot.course
+            let ordered = placed.sorted { !$0.dot.favorite && !$0.dot.leader && ($1.dot.favorite || $1.dot.leader) }
+            for dot in ordered {
+                context.drawFluidDot(dot, selected: dot.id == selection, leg: nil)
+            }
+            for number in 1..<course.laps {
+                let count = snapshot.onRange(number).count
+                if count > 0 {
+                    let x = geometry.x(course.rangeKm(number))
+                    context.drawCaption("\(count)", at: CGPoint(x: x + 8, y: geometry.barY + 13), anchor: .leading)
+                }
+            }
+            let labelled = snapshot.labelled(selection: selection).compactMap { dot in
+                placed.first { $0.id == dot.id }
+            }
+            context.drawStackedLabels(
+                for: labelled, among: placed,
+                in: CGRect(x: 0, y: 0, width: geometry.width, height: geometry.barY - 2 * rowSpacing - 2)
+            ) { _ in -.infinity...geometry.barY + 1 }
+        }
+    }
+#endif
