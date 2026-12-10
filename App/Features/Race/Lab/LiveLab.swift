@@ -20,6 +20,15 @@
         // The mockups put together.
         case combinaisonA = "combinaison-a"
         case combinaisonB = "combinaison-b"
+        // Spare rounds, relay teams, a crowded range, the individual's minutes.
+        case piocheEmplacements = "pioche-emplacements"
+        case piocheMarquees = "pioche-marquees"
+        case piocheSequence = "pioche-sequence"
+        case relaisEquipes = "relais-equipes"
+        case relaisRelayeurs = "relais-relayeurs"
+        case relaisBande = "relais-bande"
+        case pasDeTirDense = "pas-de-tir-dense"
+        case individuelMinute = "individuel-minute"
 
         var id: String { rawValue }
 
@@ -28,6 +37,7 @@
             case piste = "Piste"
             case lecteur = "Replay"
             case combinaison = "Combinaisons"
+            case tirs = "Tirs et relais"
         }
 
         var family: Family {
@@ -36,6 +46,9 @@
             case .pisteLineaire, .boucle, .tours: .piste
             case .lecteurBarre, .lecteurCompact, .lecteurChapitres: .lecteur
             case .combinaisonA, .combinaisonB: .combinaison
+            case .piocheEmplacements, .piocheMarquees, .piocheSequence, .relaisEquipes, .relaisRelayeurs, .relaisBande,
+                .pasDeTirDense, .individuelMinute:
+                .tirs
             }
         }
 
@@ -52,6 +65,14 @@
             case .lecteurChapitres: LabLecteurChapitres()
             case .combinaisonA: LabCombinaisonA()
             case .combinaisonB: LabCombinaisonB()
+            case .piocheEmplacements: LabRelayList(rows: .slot, style: .slots, plate: true)
+            case .piocheMarquees: LabRelayList(rows: .slot, style: .marked, plate: true)
+            case .piocheSequence: LabRelayList(rows: .slot, style: .sequence, plate: true)
+            case .relaisEquipes: LabRelayList(rows: .slot, style: .marked)
+            case .relaisRelayeurs: LabRelayList(rows: .legs, style: .marked)
+            case .relaisBande: LabRelayList(rows: .strip, style: .marked)
+            case .pasDeTirDense: LabPasDeTirDense()
+            case .individuelMinute: LabIndividuelMinute()
             }
         }
     }
