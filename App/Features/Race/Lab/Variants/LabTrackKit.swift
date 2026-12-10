@@ -17,6 +17,11 @@
         let timed: Bool
         /// The penalty laps run so far, with their fraction, while on the penalty loop.
         let loopProgress: Double?
+        /// How far an estimated place can be trusted, from 1 just timed down to 0 once the athlete
+        /// is due at the next point: the fill of the « Piste fluide » mockups' dots.
+        var certainty = 1.0
+        /// Past the date the athlete was due at the next point, which hasn't timed them yet.
+        var overdue = false
 
         var id: String { athlete.bib }
         var name: String { athlete.shortName ?? athlete.name }

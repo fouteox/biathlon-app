@@ -13,6 +13,11 @@
         case pisteLineaire = "piste-lineaire"
         case boucle
         case tours
+        // The laps' lines again, each placing a dot between two timing points another way.
+        case fluideAllure = "fluide-allure"
+        case fluidePeloton = "fluide-peloton"
+        case fluideApproche = "fluide-approche"
+        case fluideReplay = "fluide-replay"
         // The replay's controls.
         case lecteurBarre = "lecteur-barre"
         case lecteurCompact = "lecteur-compact"
@@ -39,6 +44,7 @@
         enum Family: String, CaseIterable {
             case liste = "Classement"
             case piste = "Piste"
+            case pisteFluide = "Piste fluide"
             case lecteur = "Replay"
             case combinaison = "Combinaisons"
             case tirs = "Tirs et relais"
@@ -49,6 +55,7 @@
             switch self {
             case .listeUnique, .ordreDeCourse, .pasDeTirFixe: .liste
             case .pisteLineaire, .boucle, .tours: .piste
+            case .fluideAllure, .fluidePeloton, .fluideApproche, .fluideReplay: .pisteFluide
             case .lecteurBarre, .lecteurCompact, .lecteurChapitres: .lecteur
             case .combinaisonA, .combinaisonB: .combinaison
             case .piocheEmplacements, .piocheMarquees, .piocheSequence, .relaisEquipes, .relaisRelayeurs, .relaisBande,
@@ -66,6 +73,10 @@
             case .pisteLineaire: LabPisteLineaire()
             case .boucle: LabBoucle()
             case .tours: LabTours()
+            case .fluideAllure: LabFluideAllure()
+            case .fluidePeloton: LabFluidePeloton()
+            case .fluideApproche: LabFluideApproche()
+            case .fluideReplay: LabFluideReplay()
             case .lecteurBarre: LabLecteurBarre()
             case .lecteurCompact: LabLecteurCompact()
             case .lecteurChapitres: LabLecteurChapitres()
