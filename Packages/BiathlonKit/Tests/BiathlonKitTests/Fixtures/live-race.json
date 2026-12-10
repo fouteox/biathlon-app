@@ -73,10 +73,10 @@
   "race": {
     "points": [
       { "id": "I1", "kind": "split", "km": 2.5 },
-      { "id": "ST1", "kind": "shooting", "shooting": 1 },
+      { "id": "ST1", "kind": "shooting", "shooting": 1, "km": 2.6 },
       { "id": "I2", "kind": "split", "km": 5 },
-      { "id": "ST2", "kind": "shooting", "shooting": 2 },
-      { "id": "finish", "kind": "finish" }
+      { "id": "ST2", "kind": "shooting", "shooting": 2, "km": 5.1 },
+      { "id": "finish", "kind": "finish", "km": 7.5 }
     ],
     "athletes": [
       {
@@ -89,8 +89,8 @@
           { "point": "finish", "time": 1301200, "rank": 1, "behind": 0 }
         ],
         "shootings": [
-          { "lane": 1, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true },
-          { "lane": 1, "shots": [true, true, true, true, false], "targets": [true, true, true, true, false], "penalties": 1, "done": true }
+          { "lane": 1, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true, "arrival": 1796908920600, "departure": 1796908949900 },
+          { "lane": 1, "shots": [true, true, true, true, false], "targets": [true, true, true, true, false], "penalties": 1, "done": true, "arrival": 1796909477300, "departure": 1796909506100 }
         ]
       },
       {
@@ -101,8 +101,8 @@
           { "point": "I2", "time": 958100, "rank": 2, "behind": 5300 }
         ],
         "shootings": [
-          { "lane": 2, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true },
-          { "lane": 9, "shots": [true, true, false], "targets": [true, true, false, false, false], "penalties": 0, "done": false }
+          { "lane": 2, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true, "arrival": 1796908954800, "departure": 1796908981700 },
+          { "lane": 9, "shots": [true, true, false], "targets": [true, true, false, false, false], "penalties": 0, "done": false, "arrival": 1796909513900 }
         ]
       },
       {
@@ -114,7 +114,7 @@
         "bib": "4", "ibuId": "BTSWE00000000014", "name": "LUND Elin", "shortName": "LUND E.", "nation": "SWE", "start": 1796908590000, "irm": "DNF",
         "passings": [{ "point": "I1", "time": 425400, "rank": 4, "behind": 30000 }],
         "shootings": [
-          { "lane": 4, "shots": [false, true, false, true, false], "targets": [false, true, true, false, false], "penalties": 3, "done": true }
+          { "lane": 4, "shots": [false, true, false, true, false], "targets": [false, true, true, false, false], "penalties": 3, "done": true, "arrival": 1796909042100, "departure": 1796909079600 }
         ]
       }
     ]
@@ -138,7 +138,7 @@
               { "point": "I2", "time": 952800, "rank": 1, "behind": 0 }
             ],
             "shootings": [
-              { "lane": 1, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true }
+              { "lane": 1, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true, "arrival": 1796908920600, "departure": 1796908949900 }
             ]
           },
           {
@@ -149,7 +149,7 @@
               { "point": "I2", "time": 958100, "rank": 2, "behind": 5300 }
             ],
             "shootings": [
-              { "lane": 2, "shots": [true, true, false, true, true], "targets": [true, true, false, true, true], "penalties": 1, "done": true }
+              { "lane": 2, "shots": [true, true, false, true, true], "targets": [true, true, false, true, true], "penalties": 1, "done": true, "arrival": 1796908954800, "departure": 1796908981700 }
             ]
           },
           {
@@ -159,7 +159,7 @@
               { "point": "ST1", "time": 560000, "rank": 3, "behind": 17200 }
             ],
             "shootings": [
-              { "lane": 3, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true }
+              { "lane": 3, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true, "arrival": 1796908996200, "departure": 1796909022500 }
             ]
           },
           {
@@ -169,7 +169,7 @@
               { "point": "ST1", "time": 601000, "rank": 4, "behind": 58200 }
             ],
             "shootings": [
-              { "lane": 4, "shots": [false, true, false, true, false], "targets": [false, true, false, true, false], "penalties": 3, "done": true }
+              { "lane": 4, "shots": [false, true, false, true, false], "targets": [false, true, false, true, false], "penalties": 3, "done": true, "arrival": 1796909042100, "departure": 1796909079600 }
             ]
           }
         ]

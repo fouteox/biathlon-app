@@ -29,7 +29,7 @@ struct LiveRaceTests {
     @Test func decodesTheServersRace() throws {
         let race = try Self.fixture().race
         #expect(race.points.map(\.kind) == [.split, .shooting, .split, .shooting, .finish])
-        #expect(race.points.first?.km == 2.5)
+        #expect(race.points.map(\.km) == [2.5, 2.6, 5, 5.1, 7.5])
         let martin = try #require(race.athletes.first)
         #expect(martin.athleteID == "BTFRA00000000011")
         #expect(martin.start == Date(timeIntervalSince1970: 1_796_908_500))

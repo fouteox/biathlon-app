@@ -415,9 +415,10 @@ function byDisplayOrder(entries: [string, FeedNode][]): [string, FeedNode][] {
 const isShootingData = (node: FeedNode) => node.number("ShootingNr") !== undefined;
 
 /**
- * The points the IBU ranks (`IntermediateNr`), in race order: the last is the finish, one after a
- * shooting is its way out past the penalty loop, which the IBU's "Shooting 1" ranks, and the
- * others are splits on the course. The range's entrance and exit, which it doesn't rank, are left out.
+ * The points the IBU ranks (`IntermediateNr`), in race order, each at its distance from the start
+ * when the feed gives it: the last is the finish, one after a shooting is its way out past the
+ * penalty loop, which the IBU's "Shooting 1" ranks, and the others are splits on the course. The
+ * range's entrance and exit, which it doesn't rank, are left out.
  */
 function pointsOf(data: [string, FeedNode][]): LivePoint[] {
   const ranked: { code: string; node: FeedNode; shootingsBefore: number }[] = [];
@@ -429,10 +430,11 @@ function pointsOf(data: [string, FeedNode][]): LivePoint[] {
     }
   }
   return ranked.map(({ code, node, shootingsBefore }, index): LivePoint => {
-    if (index === ranked.length - 1) return { id: code, kind: "finish" };
-    if (node.boolean("IsAfterShooting")) return { id: code, kind: "shooting", shooting: shootingsBefore };
     const meters = node.number("MetersFromStart");
-    return { id: code, kind: "split", ...(meters === undefined ? {} : { km: meters / 1000 }) };
+    const km = meters === undefined ? {} : { km: meters / 1000 };
+    if (index === ranked.length - 1) return { id: code, kind: "finish", ...km };
+    if (node.boolean("IsAfterShooting")) return { id: code, kind: "shooting", shooting: shootingsBefore, ...km };
+    return { id: code, kind: "split", ...km };
   });
 }
 
@@ -504,7 +506,8 @@ function shootingsOf(raceData: FeedNode, codes: string[], active: string | undef
 /**
  * A shooting: its lane, its shots, none yet on arriving, and the targets from left to right,
  * which `Target` gives as the number of the shot that hit each one, "0" for one standing
- * ("12305"); its penalties, final once done, the misses so far until then.
+ * ("12305"); its penalties, final once done, the misses so far until then; and when the athlete
+ * reached the range, then left it, in the feed's times of day.
  */
 function shootingOf(data: FeedNode, shots: boolean[], done: boolean): LiveShooting {
   const lane = data.number("LaneNr");
@@ -512,11 +515,15 @@ function shootingOf(data: FeedNode, shots: boolean[], done: boolean): LiveShooti
   const targets = target && /^\d{5}$/.test(target) ? target.split("").map((shot) => shot !== "0") : undefined;
   const misses = shots.filter((hit) => !hit).length;
   const penalties = done ? (data.number("Penalties") ?? data.number("MissedShots") ?? misses) : misses;
+  const arrival = data.number("ArrivalTime");
+  const departure = data.number("DepartureTime");
   return {
     ...(lane === undefined ? {} : { lane }),
     shots,
     ...(targets ? { targets } : {}),
     penalties,
     done,
+    ...(arrival === undefined ? {} : { arrival: Math.round(arrival / MICROSECONDS_PER_MS) }),
+    ...(departure === undefined ? {} : { departure: Math.round(departure / MICROSECONDS_PER_MS) }),
   };
 }

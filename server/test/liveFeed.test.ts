@@ -36,10 +36,10 @@ const SERVER = LIVE_FEED_SERVERS[0]!;
 
 const points = [
   { id: "R1SN", kind: "split", km: 2.37 },
-  { id: "I1SN", kind: "shooting", shooting: 1 },
+  { id: "I1SN", kind: "shooting", shooting: 1, km: 2.5 },
   { id: "R2SN", kind: "split", km: 4.87 },
-  { id: "I2SN", kind: "shooting", shooting: 2 },
-  { id: "FINN", kind: "finish" },
+  { id: "I2SN", kind: "shooting", shooting: 2, km: 5 },
+  { id: "FINN", kind: "finish", km: 7.5 },
 ];
 
 const clean = {
@@ -49,7 +49,10 @@ const clean = {
   done: true,
 };
 
-/** Bib 1 on the range, two shots in. */
+/**
+ * Bib 1 on the range, two shots in. The times on the range are the feed's times of day, in
+ * milliseconds: no departure yet from the second.
+ */
 const onRange: LiveAthlete = {
   bib: "1",
   ibuId: "BTBRA12808198901",
@@ -69,8 +72,17 @@ const onRange: LiveAthlete = {
       targets: [true, true, true, false, true],
       penalties: 1,
       done: true,
+      arrival: 1_796_802_974_631,
+      departure: 1_796_803_026_715,
     },
-    { lane: 7, shots: [true, true], targets: [true, true, false, false, false], penalties: 0, done: false },
+    {
+      lane: 7,
+      shots: [true, true],
+      targets: [true, true, false, false, false],
+      penalties: 0,
+      done: false,
+      arrival: 1_796_803_828_232,
+    },
   ],
 };
 
@@ -85,6 +97,8 @@ const offRange: LiveAthlete = {
       targets: [true, true, true, false, false],
       penalties: 2,
       done: true,
+      arrival: 1_796_803_828_232,
+      departure: 1_796_803_864_752,
     },
   ],
 };
@@ -114,6 +128,8 @@ const others: LiveAthlete[] = [
         targets: [false, false, true, true, false],
         penalties: 3,
         done: true,
+        arrival: 1_796_803_126_402,
+        departure: 1_796_803_207_518,
       },
     ],
   },
@@ -137,8 +153,10 @@ const others: LiveAthlete[] = [
         targets: [false, true, true, false, true],
         penalties: 2,
         done: true,
+        arrival: 1_796_802_956_232,
+        departure: 1_796_802_998_722,
       },
-      { lane: 14, ...clean },
+      { lane: 14, ...clean, arrival: 1_796_803_765_257, departure: 1_796_803_809_408 },
     ],
   },
   {
@@ -155,8 +173,8 @@ const others: LiveAthlete[] = [
       { point: "I2SN", time: 1_137_300, rank: 11, behind: 157_900 },
     ],
     shootings: [
-      { lane: 8, ...clean },
-      { lane: 8, ...clean },
+      { lane: 8, ...clean, arrival: 1_796_802_917_047, departure: 1_796_802_964_580 },
+      { lane: 8, ...clean, arrival: 1_796_803_532_472, departure: 1_796_803_582_653 },
     ],
   },
 ];
@@ -209,6 +227,35 @@ describe("A session of the live feed", () => {
     expect(raceUpdate(graph, RACE)?.athletes[0]).toEqual(offRange);
     graph.apply(pointPassed!);
     expect(raceUpdate(graph, RACE)?.athletes[0]).toEqual(pastShooting);
+  });
+
+  it("times the range from the feed's times of day, in microseconds", () => {
+    const [first, second] = raceUpdate(stateRead(), RACE)!.athletes[0]!.shootings;
+    // The feed's own time on the range, `S1TM`, is 52084616 µs.
+    expect(first!.departure! - first!.arrival!).toBe(52_084);
+    expect(new Date(first!.arrival!).toISOString()).toBe("2026-12-09T07:56:14.631Z");
+    expect(second).not.toHaveProperty("departure");
+  });
+
+  it("leaves out the distances and the times on the range the feed doesn't give", () => {
+    const graph = stateRead();
+    const cleared = (property: string, value: number) => ({ O: 2, I: keyOf(property, value), X: property, V: null });
+    graph.apply({
+      O: [
+        cleared("MetersFromStart", 7500),
+        cleared("ArrivalTime", 1_796_802_974_630_602),
+        cleared("DepartureTime", 1_796_803_026_715_218),
+      ],
+    });
+    const update = raceUpdate(graph, RACE)!;
+    expect(update.points?.at(-1)).toStrictEqual({ id: "FINN", kind: "finish" });
+    expect(update.athletes[0]!.shootings[0]).toStrictEqual({
+      lane: 7,
+      shots: [true, true, true, false, true],
+      targets: [true, true, true, false, true],
+      penalties: 1,
+      done: true,
+    });
   });
 
   it("tells nothing of a race it doesn't hold, nor of a relay, which its results tell for now", () => {

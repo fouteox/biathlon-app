@@ -25,7 +25,7 @@ import {
   type LiveContent,
   type LiveState,
 } from "../src/live";
-import { activityOf, type LiveRaceState } from "../src/liveRace";
+import { activityOf, type LiveAthlete, type LivePoint, type LiveRaceState } from "../src/liveRace";
 import { parseStartRegistration, pruneStarts, saveStartToken } from "../src/liveStarts";
 import { ProviderTokens } from "../src/providerTokens";
 import { SubrequestBudget } from "../src/subrequests";
@@ -368,6 +368,42 @@ describe("Live Activity channels", () => {
     });
     // Showing it reads no results.
     expect(sent.some((request) => request.url.includes("biathlonresults.com"))).toBe(false);
+  });
+
+  it("broadcasts the race as it is run within the 4 KB of a push, without the times on the range", async () => {
+    const env = await makeEnv();
+    stubNetwork();
+    await sync(env, [race({ IsLive: true })], NOW);
+
+    // As long as the activity gets: long names, and a relay's shooting with its three spare rounds.
+    const point: LivePoint = { id: "ST8", kind: "shooting", shooting: 2, leg: 4, km: 29.6 };
+    const shooting = {
+      lane: 30,
+      shots: [false, false, false, true, true, true, true, true],
+      targets: [true, true, true, true, true],
+      penalties: 0,
+      spares: 3,
+      done: true,
+    };
+    const athlete = (rank: number): LiveAthlete => ({
+      bib: `${rank}-4`,
+      name: `FERNANDEZ DE LA TORRE VON ARX-${rank} Maria Magdalena`,
+      shortName: `FERNANDEZ DE LA TORRE VON ARX-${rank} M.`,
+      nation: "SUI",
+      passings: [{ point: point.id, time: 4_069_900 + rank * 80_100, rank, behind: (rank - 1) * 80_100 }],
+      shootings: [{ ...shooting, arrival: 1_796_912_500_000, departure: 1_796_912_530_000 }],
+    });
+    const content = activityOf({ points: [point], athletes: [1, 2, 3].map(athlete) })!;
+
+    const sent = stubNetwork();
+    await activity().showLive(content, NOW + 5_000);
+    const updates = broadcasts(sent);
+    expect(updates).toHaveLength(2);
+    for (const { body } of updates) {
+      const state = (body as { aps: { "content-state": LiveState } }).aps["content-state"];
+      expect(state.rangeExit?.shooting).toStrictEqual(shooting);
+      expect(new TextEncoder().encode(JSON.stringify(body)).length).toBeLessThan(4096);
+    }
   });
 
   it("keeps showing the race as it is run at the cron runs, rather than its results", async () => {
