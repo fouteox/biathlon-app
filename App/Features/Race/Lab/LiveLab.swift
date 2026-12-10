@@ -29,6 +29,10 @@
         case relaisBande = "relais-bande"
         case pasDeTirDense = "pas-de-tir-dense"
         case individuelMinute = "individuel-minute"
+        // The standings in an order that stays put, those out of the race below.
+        case classementVirtuel = "classement-virtuel"
+        case pointTenu = "point-tenu"
+        case basculeDouce = "bascule-douce"
 
         var id: String { rawValue }
 
@@ -38,6 +42,7 @@
             case lecteur = "Replay"
             case combinaison = "Combinaisons"
             case tirs = "Tirs et relais"
+            case stable = "Classement stable"
         }
 
         var family: Family {
@@ -49,6 +54,7 @@
             case .piocheEmplacements, .piocheMarquees, .piocheSequence, .relaisEquipes, .relaisRelayeurs, .relaisBande,
                 .pasDeTirDense, .individuelMinute:
                 .tirs
+            case .classementVirtuel, .pointTenu, .basculeDouce: .stable
             }
         }
 
@@ -73,6 +79,9 @@
             case .relaisBande: LabRelayList(rows: .strip, style: .marked)
             case .pasDeTirDense: LabPasDeTirDense()
             case .individuelMinute: LabIndividuelMinute()
+            case .classementVirtuel: LabClassementVirtuel()
+            case .pointTenu: LabPointTenu()
+            case .basculeDouce: LabBasculeDouce()
             }
         }
     }
