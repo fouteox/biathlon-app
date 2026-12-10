@@ -12,8 +12,14 @@ struct LiveRaceTests {
             let update: LiveRace
         }
 
+        struct Activity: Decodable {
+            let name: String
+            let race: LiveRace
+        }
+
         let fromResults: [FromResults]
         let race: LiveRace
+        let activities: [Activity]
     }
 
     static func fixture() throws -> Fixture {
@@ -44,6 +50,14 @@ struct LiveRaceTests {
                     done: false))
         #expect(race.athletes.map(\.irm) == [nil, nil, nil, "DNF"])
         #expect(race.updatedAt == nil)
+    }
+
+    /// A relay's points tell their leg.
+    @Test func relayPointsTellTheirLeg() throws {
+        let fixture = try Self.fixture()
+        let relay = try #require(fixture.activities.first { $0.name.hasPrefix("a relay") }?.race)
+        #expect(relay.points.map(\.leg) == [1, 1, 2])
+        #expect(fixture.race.points.allSatisfy { $0.leg == nil })
     }
 
     /// The server's race made of results, before the IBU's live feed tells more.
