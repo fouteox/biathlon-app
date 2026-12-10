@@ -18,8 +18,14 @@ public struct StandingsMove: Hashable, Sendable {
     public let places: [String: Int]
     /// The places every row whose place changed gained or lost, those passed included.
     public let shifts: [String: Int]
+    /// The rows new to the board, from the top of the new order: with no place to slide from, each
+    /// comes in at its own. At a point held whose list has only the rows timed there, as
+    /// `LiveRace.standings(at:)` gives it, a row newly timed is one of them.
+    public let added: [String]
     /// The first row after the update, when another was first before.
     public let leader: String?
+    /// The new order, for `arrivals(timed:)`.
+    private let order: [String]
 
     /// The most rows an update sets sliding: under the four or so objects the eye tracks at once, since
     /// the rows look alike and pass close and fast (Pylyshyn & Storm 1988; Alvarez & Franconeri 2007).
@@ -35,8 +41,13 @@ public struct StandingsMove: Hashable, Sendable {
         var moved: [String] = []
         var places: [String: Int] = [:]
         var shifts: [String: Int] = [:]
+        var added: [String] = []
         for (index, id) in new.enumerated() {
-            guard let from = before[id], from != index else { continue }
+            guard let from = before[id] else {
+                added.append(id)
+                continue
+            }
+            guard from != index else { continue }
             shifts[id] = from - index
             guard !kept.contains(index) else { continue }
             moved.append(id)
@@ -45,6 +56,8 @@ public struct StandingsMove: Hashable, Sendable {
         self.moved = moved
         self.places = places
         self.shifts = shifts
+        self.added = added
+        order = new
         leader = old.isEmpty || new.first == old.first ? nil : new.first
     }
 
@@ -66,12 +79,16 @@ public struct StandingsMove: Hashable, Sendable {
         moved.count > Self.mostMoved || farthest > Self.longestSlide
     }
 
-    /// At a point held, the rows of `timed`, those timed there, that the update takes farther than
-    /// `longestSlide`: each fades out of its row and into its place rather than travel past every row
-    /// between, those between sliding a place each, as a list inserts a row. A time once given stands,
-    /// so only a row newly timed travels so far. From the top of the new order.
+    /// At a point held, the rows of `timed`, those timed there, that fade into their place: those the
+    /// update takes farther than `longestSlide`, which fade out of their row rather than travel past
+    /// every row between, those between sliding a place each, as a list inserts a row; and those new to
+    /// the board, which have no row to come from. A time once given stands, so only a row newly timed
+    /// travels so far. From the top of the new order.
     public func arrivals(timed: Set<String>) -> [String] {
-        moved.filter { timed.contains($0) && abs(places[$0] ?? 0) > Self.longestSlide }
+        let added = Set(self.added)
+        return order.filter { id in
+            timed.contains(id) && (added.contains(id) || abs(places[id] ?? 0) > Self.longestSlide)
+        }
     }
 
     private static func positions(_ ids: [String]) -> [String: Int] {

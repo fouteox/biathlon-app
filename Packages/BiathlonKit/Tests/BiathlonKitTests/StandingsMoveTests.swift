@@ -38,8 +38,11 @@ struct StandingsMoveTests {
         let move = StandingsMove(from: board("ABC"), to: board("ADB"))
         #expect(move.moved.isEmpty)
         #expect(move.shifts == ["B": -1])
-        // The first order moves nothing either.
-        #expect(StandingsMove(from: [], to: board("AB")) == StandingsMove(from: board("AB"), to: board("AB")))
+        #expect(move.added == ["D"])
+        // The first order moves nothing either: every row is new to the board, and none leads anew.
+        let first = StandingsMove(from: [], to: board("AB"))
+        #expect(first.moved.isEmpty && first.shifts.isEmpty && first.leader == nil)
+        #expect(first.added == ["A", "B"])
     }
 
     @Test func aRowInPlaceNeverMoves() {
@@ -128,6 +131,16 @@ struct StandingsMoveTests {
         #expect(move.arrivals(timed: ["A", "B", "C", "D", "E", "F", "G", "X", "Y"]) == ["X"])
         // A row the point hasn't timed slides however far.
         #expect(move.arrivals(timed: ["Y"]).isEmpty)
+    }
+
+    /// At a point held whose list has only the rows timed there, as `LiveRace.standings(at:)` gives
+    /// it, a row newly timed is new to the board: it comes in at its place, wherever that is.
+    @Test func aRowNewToTheBoardArrivesAtItsPlace() {
+        let move = StandingsMove(from: board("ABCDEFG"), to: board("XABCDEFYG"))
+        #expect(move.added == ["X", "Y"])
+        #expect(move.moved.isEmpty)
+        #expect(move.arrivals(timed: Set(board("XABCDEFYG"))) == ["X", "Y"])
+        #expect(move.arrivals(timed: ["Y"]) == ["Y"])
     }
 
     @Test func updatesToldUnderSixSecondsApartAreToldTogether() {
