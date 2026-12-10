@@ -13,10 +13,11 @@
     /// `--lab-pushed` pushes the mockup over the gallery, as the app pushes the race screen, and
     /// `--lab-width <points>` narrows the screen. To set a change against what it replaced, on the same
     /// build: `--lab-pin-top`, `--lab-bar-raised`, `--lab-arrivals-slide`, `--lab-board-gap`,
-    /// `--lab-board-unsettled`, `--lab-board-together` and `--lab-board-unwatched`, each told where it
-    /// acts. To place the list and watch it: `--lab-scroll-to <points>`, `--lab-scroll-end`,
-    /// `--lab-scroll-out`, `--lab-bring <seconds>`, and `--lab-scroll-probe`, which prints what the
-    /// list does at each frame.
+    /// `--lab-board-unsettled`, `--lab-board-together`, `--lab-board-unwatched`,
+    /// `--lab-board-undecided` and `--lab-board-same-pass`, each told where it acts. To place the list
+    /// and watch it: `--lab-scroll-to <points>`, `--lab-scroll-end`, `--lab-scroll-out`,
+    /// `--lab-bring <seconds>`, `--lab-board-drag <points>`, which scrolls the list during a board's
+    /// wait, and `--lab-scroll-probe`, which prints what the list does at each frame.
     struct LiveLabLaunch {
         let variant: LabVariant?
         let speed: Double
