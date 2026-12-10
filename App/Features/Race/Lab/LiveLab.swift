@@ -86,6 +86,16 @@
         case pelotonsEcran = "pelotons-ecran"
         case pelotonsGroupes = "pelotons-groupes"
         case pelotonsResume = "pelotons-resume"
+        // `combinaison-e` and `-f` with a rule that keeps the favourite in view and one that tells in
+        // words what moves too much: pinned, in the track's line, in a bar, or the range in one row.
+        case favoriEpingle = "favori-epingle"
+        case favoriEpingleReplay = "favori-epingle-replay"
+        case favoriPiste = "favori-piste"
+        case favoriPisteReplay = "favori-piste-replay"
+        case favoriCapsule = "favori-capsule"
+        case favoriCapsuleReplay = "favori-capsule-replay"
+        case favoriBloc = "favori-bloc"
+        case favoriBlocReplay = "favori-bloc-replay"
 
         var id: String { rawValue }
 
@@ -103,6 +113,7 @@
             case horsCourse = "Hors course"
             case finitions = "Finitions"
             case pelotons = "Pelotons"
+            case favori = "Favori"
         }
 
         var family: Family {
@@ -125,6 +136,9 @@
                 .finitionReserveReplay, .finitionSceneReplay, .finitionBandeauReplay, .finitionRepliReplay:
                 .finitions
             case .pelotonsTemoin, .pelotonsPlafond, .pelotonsEcran, .pelotonsGroupes, .pelotonsResume: .pelotons
+            case .favoriEpingle, .favoriEpingleReplay, .favoriPiste, .favoriPisteReplay, .favoriCapsule,
+                .favoriCapsuleReplay, .favoriBloc, .favoriBlocReplay:
+                .favori
             }
         }
 
@@ -192,6 +206,14 @@
             case .pelotonsEcran: LabPelotons(style: .screen)
             case .pelotonsGroupes: LabPelotons(style: .groups)
             case .pelotonsResume: LabPelotons(style: .summary)
+            case .favoriEpingle: LabFavori(style: .pin)
+            case .favoriEpingleReplay: LabFavori(style: .pin, replay: true)
+            case .favoriPiste: LabFavori(style: .track)
+            case .favoriPisteReplay: LabFavori(style: .track, replay: true)
+            case .favoriCapsule: LabFavori(style: .capsule)
+            case .favoriCapsuleReplay: LabFavori(style: .capsule, replay: true)
+            case .favoriBloc: LabFavori(style: .block)
+            case .favoriBlocReplay: LabFavori(style: .block, replay: true)
             }
         }
     }

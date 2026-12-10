@@ -30,6 +30,9 @@
         /// The dots placed by the « Piste juste » estimator these options make, rather than by
         /// `estimation`'s.
         var placing: LabTrueEstimator.Options?
+        /// Shown in the line's room while no dot is tapped, rather than the race in a phrase: the
+        /// « Favori » mockups' favourite.
+        var standIn: LabTrackStandIn?
         @Environment(LabModel.self) private var model
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -141,7 +144,10 @@
                         .foregroundStyle(.secondary)
                         .lineLimit(large ? 4 : 2, reservesSpace: true)
                         .minimumScaleFactor(large ? 0.6 : 1)
-                        .labShown(dot == nil)
+                        .labShown(dot == nil && standIn == nil)
+                    LabTrackStandInLine(standIn: dot == nil ? standIn : nil)
+                        .labShown(dot == nil && standIn != nil)
+                        .allowsHitTesting(dot == nil && standIn != nil)
                     HStack(spacing: 10) {
                         NationMark(code: dot?.athlete.nation)
                         VStack(alignment: .leading, spacing: 1) {
@@ -216,6 +222,8 @@
         var lanesOpen: Binding<Bool> = .constant(false)
         /// The « Piste juste » estimator's options, folded or not, rather than `estimation`.
         var placing: LabTrueEstimator.Options?
+        /// What the card's line shows while no dot is tapped, rather than the race in a phrase.
+        var standIn: LabTrackStandIn?
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         /// `--lab-paused` pauses the track at launch, for a screenshot.
@@ -225,8 +233,10 @@
             let form: LabFinitionTrackCard.Form =
                 if let collapsed { collapsed.wrappedValue ? .mini : .full } else { .folded }
             Section {
-                LabFinitionTrackCard(estimation: estimation, form: form, paused: paused, placing: placing)
-                    .padding(.vertical, 4)
+                LabFinitionTrackCard(
+                    estimation: estimation, form: form, paused: paused, placing: placing, standIn: standIn
+                )
+                .padding(.vertical, 4)
                 if let lanes {
                     LabLaneSlot(shooting: lanes, expanded: lanesOpen)
                 }
