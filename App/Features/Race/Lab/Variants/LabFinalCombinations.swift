@@ -7,7 +7,11 @@
     // relay team's legs on a tap, the point held in a bar under the list, the standings one card.
     // The crossings' motion: every row an update moves slides at once, each marked a moment with the
     // places it gained or lost. Those who leave the race fold in place, then go below without
-    // crossing a row. The track's dots where « Piste réaliste » places them.
+    // crossing a row. The track's dots where « Piste réaliste » places them. The « Favori »'s pin,
+    // which keeps the favourite's line at the edge their row left, and its rule that an update moving
+    // more rows than the eye follows dissolves under words; those words in the navigation bar's
+    // subtitle, the place the « Écran final » found for them: in sight whatever the scroll, over no
+    // row, in a bar whose height never changes.
     //
     // A row's content and its place change in the same transaction: the standings show a snapshot of
     // the race, taken whole at each update, rather than the model's content in the order of the
@@ -28,13 +32,72 @@
         }
     }
 
-    private struct LabFinalScreen: View {
+    /// What a screen built on `combinaison-e` keeps of the favourite, and where and when it tells an
+    /// update in words.
+    struct LabFinalDesign: Equatable {
+        /// How the favourite stays findable while their row is off screen.
+        enum Keeper: Equatable {
+            /// Their line in glass at the edge their row left; a tap brings the row.
+            case pin
+            /// Their line in the track card's, in the room it keeps.
+            case track
+            /// A bar under the list that never leaves.
+            case capsule
+            case none
+        }
+
+        /// Where the résumé of an update told in words shows.
+        enum Placement: Equatable {
+            /// A line of its own over the board, its room always kept: the « Favori »'s.
+            case section
+            /// The capsule's second line.
+            case capsule
+            /// A glass line under the navigation bar while fresh, which takes no room in the list.
+            case toast
+            /// The track card's line, in the room it keeps for the race in a phrase.
+            case track
+            /// The pin's second line, the pin shown while the résumé is.
+            case pin
+            /// The navigation bar's subtitle, under the race's name.
+            case subtitle
+        }
+
+        var keeper = Keeper.pin
+        var placement = Placement.subtitle
+        var trigger = LabSummaryTrigger.travel
+        /// Those on a range in one row, the « bloc »'s.
+        var blocks = false
+        /// The dots where « Piste réaliste » places them, else « Piste juste ».
+        var realistic = true
+
+        /// `combinaison-e`'s and `-f`'s: the placement the « Écran final » recommends.
+        static let final = LabFinalDesign(keeper: .pin, placement: .subtitle)
+
+        /// How long the résumé stays, in seconds of the reader's: a line of its own keeps the last; a
+        /// glass over the list goes soon, a place shared with something else is given back later.
+        var holds: TimeInterval? {
+            switch placement {
+            case .section, .capsule: nil
+            case .toast: 6
+            case .pin: 8
+            case .track, .subtitle: 60
+            }
+        }
+    }
+
+    /// `combinaison-e`'s screen, live or replayed, with a design's pin and résumé.
+    struct LabFinalScreen: View {
         let replay: Bool
+        var design = LabFinalDesign.final
         @Environment(LabModel.self) private var model
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @State private var sight = LabFavoriSight()
         @State private var heldPointID: LiveRace.Point.ID?
         @State private var scrolling = false
         @State private var trackCollapsed = true
         @State private var rangeOpen = false
+        /// The résumé the design's placement shows, until it gives its room back.
+        @State private var showing: LabFavoriSummary?
 
         /// The standings' card's id in the list.
         static let standingsEnd = "standings"
@@ -43,8 +106,12 @@
 
         private var headToHead: Bool { model.course.timesFromFirstStart }
 
-        /// `realiste-tir` live and `realiste-replay` replayed; `juste-arrivee` without the course's heights.
+        /// `realiste-tir` live and `realiste-replay` replayed; `juste-profil` and `juste-replay` for the
+        /// « Favori »; `juste-arrivee` without the course's heights.
         private var placing: LabTrueEstimator.Options {
+            guard design.realistic else {
+                return LabTrueEstimator.Options(profile: !model.run.lapHeights().isEmpty, replay: replay)
+            }
             guard !model.run.lapHeights().isEmpty else { return LabTrueEstimator.Options(profile: false) }
             return LabTrueEstimator.Options(profile: true, replay: replay, realism: replay ? .appris : .tir)
         }
@@ -55,6 +122,47 @@
             let offer = headToHead ? nil : LabPointOffer(race: race, held: held)
             ScrollViewReader { proxy in
                 screen(offer: offer)
+                    .onScrollGeometryChange(for: LabScrollRoom.self) { geometry in
+                        LabScrollRoom(
+                            top: geometry.contentInsets.top, bottom: geometry.contentInsets.bottom,
+                            height: geometry.containerSize.height)
+                    } action: { _, room in
+                        sight.room = room
+                        // `--lab-measure`: how much of the screen's foot the bars under the list take.
+                        if LabShiftProbe.enabled { print("LABBARS bottom=\(String(format: "%.1f", room.bottom))") }
+                    }
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.safeAreaInsets.bottom
+                    } action: { safe in
+                        sight.safeBottom = safe
+                    }
+                    // An edge each, so that the pin fades from one to the other rather than cross
+                    // the screen.
+                    .overlay(alignment: .top) {
+                        VStack(spacing: 8) {
+                            if design.placement == .toast, let showing {
+                                LabSummaryToast(summary: showing) { self.showing = nil }
+                                    .transition(.opacity)
+                            }
+                            if design.keeper == .pin { pin(at: .above) }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.top, 6)
+                        .animation(.easeInOut(duration: 0.25), value: showing)
+                    }
+                    .overlay(alignment: .bottom) {
+                        if design.keeper == .pin {
+                            pin(at: .below)
+                                .padding(.horizontal, 12)
+                                .padding(.bottom, sight.pinFoot)
+                                .ignoresSafeArea(.container, edges: .bottom)
+                        }
+                    }
+                    .modifier(LabSubtitle(text: subtitle))
+                    .task(id: sight.bringing) {
+                        guard sight.bringing > 0 else { return }
+                        await bring(proxy)
+                    }
                     .task {
                         // `--lab-scroll-end`: the standings' last rows on screen at launch, for a recording;
                         // `--lab-scroll-out`, those out of the race below them.
@@ -67,12 +175,21 @@
                             proxy.scrollTo(out ? LabFinalScreen.asideEnd : LabFinalScreen.standingsEnd, anchor: .bottom)
                         }
                     }
-                    .onScrollGeometryChange(for: CGFloat.self) {
-                        $0.contentInsets.bottom
-                    } action: { _, inset in
-                        // `--lab-measure`: how much of the screen's foot the bars under the list take.
-                        if LabShiftProbe.enabled { print("LABBARS bottom=\(String(format: "%.1f", inset))") }
+                    .task {
+                        // `--lab-bring <seconds>`: a tap on the favourite's pin that long after launch,
+                        // for a recording.
+                        guard let delay = labLaunchArgument(after: "--lab-bring").flatMap(Double.init) else { return }
+                        try? await Task.sleep(for: .seconds(delay))
+                        sight.bringing += 1
                     }
+            }
+            .task(id: sight.summary) {
+                // The placement shows each résumé as it comes, then gives its room back.
+                guard let summary = sight.summary else { return }
+                showing = summary
+                guard let holds = design.holds else { return }
+                try? await Task.sleep(for: .seconds(holds))
+                if !Task.isCancelled, showing == summary { showing = nil }
             }
             .onChange(of: offer?.point.id) { _, id in
                 guard let point = race.points.first(where: { $0.id == id }) else { return }
@@ -84,17 +201,19 @@
             }
             .task {
                 if LabCrossingMeasure.asked { LabFinalMeasure.run(model: model) }
+                if LabFavoriMeasure.asked { LabFavoriMeasure.run() }
             }
         }
 
         @ViewBuilder private func screen(offer: LabPointOffer?) -> some View {
             if replay {
                 // The point held the first line of the player's glass, over its moments: one bar under
-                // the list rather than two floating one over the other.
-                LabChaptersPlayer(scrubs: true, accessoryInside: !headToHead) {
+                // the list rather than two floating one over the other; the capsule, a glass of its own.
+                let inside = !headToHead && design.keeper != .capsule
+                LabChaptersPlayer(scrubs: true, accessoryInside: inside) {
                     sections
                 } accessory: {
-                    bottom(offer: offer, inside: true)
+                    bottom(offer: offer, inside: inside)
                 }
             } else {
                 List {
@@ -113,436 +232,89 @@
             }
             LabFinitionTrackSection(
                 estimation: replay ? .replay : .approach, collapsed: $trackCollapsed, pausable: !replay,
-                placing: placing)
+                placing: placing, standIn: standIn, notice: design.placement == .track ? showing : nil)
             if headToHead {
-                LabFinalOrderSections(rangeOpen: $rangeOpen)
+                LabFinalOrderSections(design: design, sight: sight, rangeOpen: $rangeOpen)
             } else {
-                LabFinalHeldSections(heldPointID: $heldPointID, scrolling: replay ? false : scrolling)
+                LabFinalHeldSections(
+                    design: design, sight: sight, heldPointID: $heldPointID, scrolling: replay ? false : scrolling)
             }
         }
 
-        /// With an interval start, the point held and the later one, in a bar that never leaves: live a
-        /// glass of its own, replayed `inside` the player's.
+        /// With the « piste », the favourite in the track card's line while their row is off screen.
+        private var standIn: LabTrackStandIn? {
+            guard design.keeper == .track, sight.placed, sight.side != .onScreen, let favorite = sight.favorite else {
+                return nil
+            }
+            return LabTrackStandIn(pin: favorite, side: sight.side) { sight.bringing += 1 }
+        }
+
+        /// The navigation bar's subtitle, with that placement: the résumé while it holds, the race's
+        /// state otherwise, so that the bar never changes height.
+        private var subtitle: String? {
+            guard design.placement == .subtitle else { return nil }
+            return showing?.short ?? (replay ? "Replay" : "En direct")
+        }
+
+        /// Under the list: the capsule's bar, then with an interval start the point held and the later
+        /// one, in a bar that never leaves: live a glass of its own, replayed `inside` the player's.
         @ViewBuilder private func bottom(offer: LabPointOffer?, inside: Bool = false) -> some View {
-            if !headToHead {
+            if design.keeper == .capsule {
+                VStack(spacing: 8) {
+                    LabFavoriCapsule(
+                        favorite: sight.favorite, summary: headToHead ? sight.summary : nil,
+                        reachable: sight.side != .onScreen
+                    ) { sight.bringing += 1 }
+                    if !headToHead {
+                        LabPointBar(offer: offer, heldPointID: $heldPointID)
+                    }
+                }
+            } else if !headToHead {
                 LabPointBar(offer: offer, heldPointID: $heldPointID, inside: inside)
             }
         }
-    }
 
-    // MARK: - How the standings change
-
-    /// How the standings take a new snapshot.
-    private enum LabFinalChange {
-        /// In place at once: the first, a seek, another point held, or only the rows' content.
-        case still
-        /// Every row moved slides to its place at once, in one spring; a row out of the race that folds
-        /// or goes below in the same update, after it.
-        case slide
-        /// Under Reduce Motion: in place at once, each row moved dissolving into its new place as the
-        /// one that stood there dissolves out, the board's own dissolve.
-        case dissolve
-
-        /// How long a row keeps the mark of its move, in seconds of the reader's.
-        static let marked: TimeInterval = 3
-        static let spring = Animation.snappy(duration: 0.35)
-
-        /// The reader's clock, for the marks.
-        static var now: TimeInterval { Date.now.timeIntervalSinceReferenceDate }
-
-        /// Whether the race went from `old` to `new` other than a second at a time at its rate: a seek,
-        /// or the race played again.
-        static func jumped(from old: Date, to new: Date, rate: Double) -> Bool {
-            new < old || new.timeIntervalSince(old) > max(3, 3 * rate)
-        }
-
-        /// Sets `apply`'s change as `self` plays it.
-        func play(_ apply: () -> Void) {
-            switch self {
-            case .still:
-                var still = Transaction()
-                still.disablesAnimations = true
-                withTransaction(still, apply)
-            case .slide:
-                withAnimation(Self.spring, apply)
-            case .dissolve:
-                withAnimation(LabBoard<EmptyView>.dissolve, apply)
-            }
-        }
-    }
-
-    /// A row's move a moment ago: the places it gained, positive, or lost.
-    private struct LabFinalMark: Equatable {
-        let places: Int
-        /// When the row moved, in seconds of the reader's clock.
-        let at: TimeInterval
-    }
-
-    // MARK: - Head to head
-
-    /// The race order as the reader sees it at one update: every row's content, its place and rank,
-    /// those out of the race folded or set aside, and the marks of the rows that just moved.
-    private struct LabFinalOrder {
-        var layout = LabOutLayout()
-        var teams: [String: LabRelayTeam] = [:]
-        /// Head to head, the place in the race order among those still ranked.
-        var ranks: [String: Int] = [:]
-        var marks: [String: LabFinalMark] = [:]
-        var fresh: Set<String> = []
-        var shooting: [LabRelayTeam] = []
-        /// The race's date it shows.
-        var date = Date.distantPast
-
-        /// Out of the race but the lapped: a single line, in place then below.
-        func folded(_ bib: String) -> Bool {
-            teams[bib]?.out.map { !LabOutOrder.keepsPlace($0) } ?? false
-        }
-
-        /// What changes the rows' heights besides their order: the rows folded, the teams disclosed.
-        func shape(expanded: Set<String>) -> [String] {
-            layout.rows.filter(folded) + ["|"] + expanded.sorted()
-        }
-
-        /// The rows out of the race that fold or go below from `old` to `self`.
-        func outChanges(from old: LabFinalOrder) -> Set<String> {
-            Set(layout.rows.filter { folded($0) != old.folded($0) })
-                .union(Set(layout.aside).symmetricDifference(old.layout.aside))
-        }
-
-        /// `self` with the rows of `bibs` as `old` showed them: unfolded if they were, in the card
-        /// above at the place they had there if they were. The rest moves on.
-        func keeping(_ bibs: Set<String>, as old: LabFinalOrder) -> LabFinalOrder {
-            var kept = self
-            for bib in bibs {
-                kept.teams[bib] = old.teams[bib] ?? kept.teams[bib]
-                kept.ranks[bib] = old.ranks[bib]
-                if old.fresh.contains(bib) { kept.fresh.insert(bib) } else { kept.fresh.remove(bib) }
-            }
-            for bib in old.layout.main where bibs.contains(bib) && !kept.layout.main.contains(bib) {
-                kept.layout.aside.removeAll { $0 == bib }
-                // After the row it followed, or first.
-                let index = old.layout.main.firstIndex(of: bib) ?? 0
-                let before = old.layout.main[..<index].last { kept.layout.main.contains($0) }
-                let at = before.flatMap { kept.layout.main.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
-                kept.layout.main.insert(bib, at: at)
-                if old.layout.held.contains(bib) { kept.layout.held.insert(bib) }
-            }
-            return kept
-        }
-    }
-
-    /// Everyone in race order, a row per athlete or relay team in one card: the rows an update moves
-    /// slide at once, each marked three seconds; a team out of the race folds in place, then ten
-    /// seconds of the reader's later fades there and shows below, those lapped keeping their place.
-    /// The range's thirty lanes above when the reader asks; a relay team's legs under it on a tap.
-    private struct LabFinalOrderSections: View {
-        @Binding var rangeOpen: Bool
-        @Environment(LabModel.self) private var model
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-        @State private var ledger = LabOutLedger()
-        @State private var shown = LabFinalOrder()
-        /// The rows out of the race whose fold or move below the last update put off until its
-        /// passes were over.
-        @State private var deferred: Set<String> = []
-        @State private var news: LabOutNews?
-        /// Eight or more on the range at once, until fewer than three.
-        @State private var crowded = false
-        /// The relay teams disclosed: none until the reader taps one, but `--lab-open <bib>`'s, for a
-        /// screenshot.
-        @State private var expanded = Set([labLaunchArgument(after: "--lab-open")].compactMap(\.self))
-
-        private struct Trigger: Equatable {
-            let date: Date?
-            let rate: Double
-        }
-
-        var body: some View {
-            let shooting = shown.shooting
-            Group {
-                if rangeOpen {
-                    Section {
-                        LabRangeOverview(teams: shooting, style: .marked)
-                            .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
-                    } header: {
-                        Text(verbatim: "Pas de tir · \(labCount(shooting.count, "au tir", "au tir"))")
-                    }
-                }
-                Section {
-                    if !shown.layout.main.isEmpty {
-                        board(shown.layout.main)
-                            .id(LabFinalScreen.standingsEnd)
-                    }
-                } header: {
-                    header(shooting: shooting)
-                }
-                if !shown.layout.aside.isEmpty {
-                    Section {
-                        board(shown.layout.aside)
-                            .id(LabFinalScreen.asideEnd)
-                    } header: {
-                        Text(verbatim: "Hors course")
-                    } footer: {
-                        Text(verbatim: "Sans rang, comme dans les résultats.")
-                    }
+        /// At `side`'s edge of the list, the favourite's line while their row is off screen that way;
+        /// with the résumé's placement in the pin, the résumé too while it holds, in the pin at the top
+        /// while the favourite is above, else at the foot.
+        private func pin(at side: LabFavoriSight.Side) -> some View {
+            let favorite = sight.placed && sight.side == side ? sight.favorite : nil
+            let joins = design.placement == .pin && (sight.side == .above) == (side == .above)
+            let summary = joins ? showing : nil
+            let shown = favorite != nil || summary != nil
+            return ZStack {
+                if shown {
+                    LabFavoriPinBar(favorite: favorite, side: side, summary: summary) { sight.bringing += 1 }
+                        .transition(.opacity)
                 }
             }
-            .onChange(of: Trigger(date: model.race.updatedAt, rate: model.clock.rate), initial: true) {
-                update()
-            }
-            .task(id: shown.marks.isEmpty) { await clearMarks() }
+            .animation(.easeInOut(duration: 0.2), value: shown)
         }
 
-        private func board(_ ids: [String]) -> some View {
-            let shown = shown
-            return LabBoard(
-                ids: ids, shape: shown.shape(expanded: expanded), dissolves: true, animatesHeight: true,
-                fresh: shown.fresh.contains
-            ) { bib in
-                if let team = shown.teams[bib] {
-                    row(team, in: shown)
-                }
+        /// The favourite's line into view, at the reader's tap: its middle at the middle of what the
+        /// list shows, or as near as the list's ends let it; then VoiceOver's focus on it. The board is
+        /// one row of the list, where a scroll to an id stops at its top, middle or bottom: its scroll
+        /// view, reached from inside, scrolls to the point.
+        private func bring(_ proxy: ScrollViewProxy) async {
+            if sight.bringDelta == nil {
+                // Not laid out, the board's row out of the list's views: its edge nearest the line first.
+                proxy.scrollTo(Self.standingsEnd, anchor: sight.side == .above ? .bottom : .top)
+                try? await Task.sleep(for: .milliseconds(300))
             }
-        }
-
-        // MARK: Rows
-
-        /// A row of the card: a relay team opens its legs under it.
-        @ViewBuilder private func row(_ team: LabRelayTeam, in shown: LabFinalOrder) -> some View {
-            if team.isRelay {
-                let open = expanded.contains(team.bib)
-                VStack(spacing: 0) {
-                    Button {
-                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) {
-                            if open { expanded.remove(team.bib) } else { expanded.insert(team.bib) }
-                        }
-                    } label: {
-                        HStack(spacing: 8) {
-                            line(team, in: shown)
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                                .rotationEffect(.degrees(open ? 90 : 0))
-                                .accessibilityHidden(true)
-                        }
-                        .labBoardCell()
-                    }
-                    .buttonStyle(LabBoardPress())
-                    .accessibilityHint(
-                        Text(
-                            verbatim: open
-                                ? "Relayeurs affichés. Touchez deux fois pour les masquer."
-                                : "Touchez deux fois pour afficher ses relayeurs."))
-                    if open {
-                        ForEach(team.legs.indices, id: \.self) { index in
-                            let leg = team.legs[index]
-                            LabFinitionLegLine(
-                                leg: leg, number: index + 1, highlighted: model.favorites.contains(leg.athlete),
-                                out: legOut(team, number: index + 1)
-                            )
-                            .labBoardCell(indent: 20)
-                            .overlay(alignment: .top) {
-                                Divider().padding(.leading, LabBoardCell.leading + 20)
-                            }
-                        }
-                    }
-                }
-            } else {
-                line(team, in: shown)
-                    .labBoardCell()
+            let scrolled = sight.bringDelta.map { sight.scroller.scroll(by: $0, animated: !reduceMotion) } ?? false
+            if !scrolled, let anchor = sight.bringingAnchor {
+                withAnimation(reduceMotion ? nil : .smooth) { proxy.scrollTo(Self.standingsEnd, anchor: anchor) }
             }
-        }
-
-        /// The team's own line: in the race, its rank in the race order and its mark a moment after it
-        /// moved; lapped, dimmed in place with the reason; out otherwise, folded into one line.
-        @ViewBuilder private func line(_ team: LabRelayTeam, in shown: LabFinalOrder) -> some View {
-            let rank = LabRankSource.order(shown.ranks[team.bib])
-            Group {
-                if shown.folded(team.bib) {
-                    LabOutFoldedRow(team: team)
-                } else if team.out != nil {
-                    LabOutTeamRow(team: team, course: model.course, rankSource: rank)
-                } else {
-                    let mark = shown.marks[team.bib]?.places
-                    LabTeamRow(
-                        team: team, course: model.course, style: .marked, quiet: crowded && rangeOpen,
-                        rankSource: rank, move: mark, steadyHeight: true
-                    )
-                    // In the card's margin, left of the rank: on its line once the columns stack. Still;
-                    // VoiceOver says it after the rank.
-                    .overlay(alignment: dynamicTypeSize.isAccessibilitySize ? .topLeading : .leading) {
-                        ZStack {
-                            if let mark {
-                                LabCrossingMarkView(places: mark)
-                                    .frame(width: 16)
-                                    .offset(x: -19)
-                                    .transition(.opacity)
-                            }
-                        }
-                        .animation(.easeInOut(duration: 0.2), value: mark)
-                        .accessibilityHidden(true)
-                    }
-                }
-            }
-            .labProbed(team.bib)
-        }
-
-        /// A leg of a team out of the race: the one it stopped on says why, those after it never set off.
-        private func legOut(_ team: LabRelayTeam, number: Int) -> LabFinitionLegLine.Out? {
-            guard let irm = team.out, number >= team.leg else { return nil }
-            return number == team.leg ? .stopped(irm: irm) : .neverOff
-        }
-
-        @ViewBuilder private func header(shooting: [LabRelayTeam]) -> some View {
-            HStack {
-                // Short, for the button beside it on one line.
-                Text(verbatim: "Ordre de course")
-                    .labProbed(LabShiftProbe.header)
-                Spacer()
-                Button {
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { rangeOpen.toggle() }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "scope")
-                        Text(
-                            verbatim: dynamicTypeSize.isAccessibilitySize
-                                ? "\(shooting.count)" : "\(shooting.count) au tir"
-                        )
-                        .monospacedDigit()
-                        Image(systemName: rangeOpen ? "chevron.up" : "chevron.down")
-                            .imageScale(.small)
-                    }
-                }
-                .font(.subheadline)
-                .textCase(nil)
-                .accessibilityLabel(Text(verbatim: rangeOpen ? "Masquer le pas de tir" : "Afficher le pas de tir"))
-                .accessibilityValue(Text(verbatim: labCount(shooting.count, "au tir", "au tir")))
-            }
-        }
-
-        // MARK: Updates
-
-        /// Takes the race as it is now, whole, and shows it in one transaction.
-        private func update() {
-            let race = model.race
-            let course = model.course
-            let now = model.raceNow
-            let board = LabRelayBoard(model: model)
-            let order = LabOutOrder(race: race, course: course)
-            let told = ledger.note(order.out, at: now)
-            let layout = LabOutLayout(
-                order: order, told: ledger.told, now: now, grace: LabOutLayout.grace(rate: model.clock.rate),
-                rule: .fold)
-            let first = shown.layout.rows.isEmpty
-            let jumped = first || LabFinalChange.jumped(from: shown.date, to: now, rate: model.clock.rate)
-            let reader = LabFinalChange.now
-
-            var next = LabFinalOrder()
-            next.layout = layout
-            next.teams = board.teams
-            next.ranks = LabFinalRanks.ranks(
-                of: layout.main, last: LabFinalRanks.lastPassings(of: race, course: course), out: order.out,
-                relay: course.isRelay)
-            next.shooting = board.shooting
-            next.date = now
-            next.fresh = Set(
-                board.teams.values.filter { team in
-                    team.fresh || ledger.told[team.bib].map { now.timeIntervalSince($0) < model.freshness } == true
-                }
-                .map(\.bib))
-            // The marks still young; a seek leaves none.
-            next.marks = jumped ? [:] : shown.marks.filter { reader - $0.value.at < LabFinalChange.marked }
-            var moved: [String] = []
-            if !jumped {
-                moved = LabCrossingPlanner.moved(from: shown.layout.main, to: layout.main)
-                    .filter(shown.layout.main.contains)
-                // The places among those in the race: passing a row out of the race gains none.
-                func places(_ rows: [String]) -> [String: Int] {
-                    let racing = rows.filter { order.out[$0] == nil }
-                    return Dictionary(uniqueKeysWithValues: racing.enumerated().map { ($1, $0) })
-                }
-                let before = places(shown.layout.main)
-                let after = places(layout.main)
-                for bib in moved {
-                    guard let from = before[bib], let to = after[bib], from != to else { continue }
-                    next.marks[bib] = LabFinalMark(places: from - to, at: reader)
-                }
-            }
-
-            let count = board.shooting.count
-            let crowds = crowded ? count >= LabPasDeTirDense.closesUnder : count >= LabPasDeTirDense.opensAt
-            let reshaped = next.layout != shown.layout || next.shape(expanded: []) != shown.shape(expanded: [])
-            let change: LabFinalChange =
-                jumped || !reshaped ? .still : reduceMotion ? .dissolve : .slide
-            if LabShiftProbe.enabled, !first,
-                next.shape(expanded: []) != shown.shape(expanded: []) || next.layout.aside != shown.layout.aside
-            {
-                // `--lab-measure`: when a row folds or goes below, and what else the update moves.
-                let folded = next.layout.rows.filter(next.folded)
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 150 : 600))
+            sight.focusing += 1
+            if LabShiftProbe.enabled {
+                // `--lab-measure`: where the line landed, and whether whole where nothing covers it.
+                let frame = sight.lineFrame
                 print(
-                    "LABOUT t=\(Int(now.timeIntervalSince(model.run.start))) folded=\(folded.joined(separator: ","))"
-                        + " aside=\(next.layout.aside.joined(separator: ",")) moved=\(moved.count)"
-                        + " sliding=\(LabCrossingPlanner.sliding(from: shown.layout.main, to: layout.main).count)")
-            }
-            // A row that folds or goes below while others pass each other: the passes first, the
-            // row on its own once their spring is over, so that it never moves among them. Once:
-            // should a later update come first, it plays both.
-            let outs = change == .slide ? next.outChanges(from: shown) : []
-            let passes =
-                !outs.isEmpty
-                && !LabCrossingPlanner.moved(
-                    from: shown.layout.main.filter { !outs.contains($0) },
-                    to: next.layout.main.filter { !outs.contains($0) }
-                ).isEmpty
-            if passes, outs.isDisjoint(with: deferred) {
-                deferred = outs
-                if LabShiftProbe.enabled {
-                    print(
-                        "LABSPLIT t=\(Int(now.timeIntervalSince(model.run.start))) outs=\(outs.sorted().joined(separator: ","))"
-                    )
-                }
-                withAnimation(LabFinalChange.spring) {
-                    shown = next.keeping(outs, as: shown)
-                    crowded = crowds
-                } completion: {
-                    // A later update took over: it shows these rows as they are now.
-                    guard shown.date == next.date else {
-                        if LabShiftProbe.enabled { print("LABSPLIT overtaken") }
-                        return
-                    }
-                    if LabShiftProbe.enabled { print("LABSPLIT then") }
-                    withAnimation(LabFinalChange.spring) { shown = next }
-                }
-            } else {
-                deferred = []
-                change.play {
-                    shown = next
-                    crowded = crowds
-                }
-            }
-            // One announcement for each batch, as the reader learns it, never as the row moves.
-            if told != news {
-                news = told
-                if let told, !first {
-                    let teams = told.bibs.compactMap { board.teams[$0] }
-                    var announcement = AttributedString(LabOutText.announcement(teams, race: race))
-                    announcement.accessibilitySpeechAnnouncementPriority = .default
-                    AccessibilityNotification.Announcement(announcement).post()
-                }
-            }
-        }
-
-        /// Takes the marks off once old, a moment after each.
-        private func clearMarks() async {
-            while !shown.marks.isEmpty {
-                let oldest = shown.marks.values.map(\.at).min() ?? LabFinalChange.now
-                let wait = oldest + LabFinalChange.marked - LabFinalChange.now
-                if wait > 0 {
-                    try? await Task.sleep(for: .seconds(wait))
-                    if Task.isCancelled { return }
-                }
-                let now = LabFinalChange.now
-                shown.marks = shown.marks.filter { now - $0.value.at < LabFinalChange.marked }
+                    "LABBRING t=\(Int(LabShiftProbe.shared.raceSeconds())) scrolled=\(scrolled)"
+                        + " line=\(frame.map { "\(Int($0.minY))-\(Int($0.maxY))" } ?? "none")"
+                        + " visible=\(Int(sight.visible.lowerBound))-\(Int(sight.visible.upperBound))"
+                        + " full=\(frame.map(sight.fullyShown) ?? false) side=\(sight.side)")
             }
         }
     }
@@ -588,105 +360,6 @@
                 previous = (passing.point, passing.rank, shown)
             }
             return ranks
-        }
-    }
-
-    // MARK: - Interval start
-
-    /// The standings at the point held, as the reader sees them at one update.
-    private struct LabFinalHeld {
-        var rows = LabShownRows()
-        var lines: [String: LabStableLine] = [:]
-        var point: LiveRace.Point.ID?
-        var date = Date.distantPast
-
-        func fresh(_ bib: String) -> Bool { lines[bib]?.fresh == true }
-    }
-
-    /// The standings at the point held: those timed there by rank, the others keeping their row until
-    /// they pass it, those out of the race below once their row has stayed a moment in place, all in
-    /// cards whose rows slide at once. Nothing moves under the reader's finger.
-    private struct LabFinalHeldSections: View {
-        @Binding var heldPointID: LiveRace.Point.ID?
-        let scrolling: Bool
-        @Environment(LabModel.self) private var model
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @State private var watch = LabOutWatch()
-        @State private var shown = LabFinalHeld()
-
-        private struct Trigger: Equatable {
-            let date: Date?
-            let point: LiveRace.Point.ID?
-            let scrolling: Bool
-        }
-
-        var body: some View {
-            let race = model.race
-            let held = race.points.first { $0.id == shown.point }
-            Group {
-                Section {
-                    if !shown.rows.main.isEmpty {
-                        board(shown.rows.main)
-                            .id(LabFinalScreen.standingsEnd)
-                    }
-                } header: {
-                    if let held {
-                        // The point held is in the bar: the header names it.
-                        Text(verbatim: "Classement \(LabText.at(held, in: race))")
-                            .labProbed(LabShiftProbe.header)
-                    }
-                }
-                if !shown.rows.aside.isEmpty {
-                    Section {
-                        board(shown.rows.aside)
-                            .id(LabFinalScreen.asideEnd)
-                    } header: {
-                        Text(verbatim: "Hors course")
-                    } footer: {
-                        Text(
-                            verbatim:
-                                "Une ligne reste un moment à sa place, grisée, avec la raison, avant de venir ici. Un athlète doublé garde sa place à son dernier temps."
-                        )
-                    }
-                }
-            }
-            .onChange(of: race.latestPoint?.id, initial: true) { _, latest in
-                if heldPointID == nil { heldPointID = latest ?? race.points.first?.id }
-            }
-            .onChange(of: Trigger(date: race.updatedAt, point: heldPointID, scrolling: scrolling), initial: true) {
-                update()
-            }
-        }
-
-        private func board(_ ids: [String]) -> some View {
-            let shown = shown
-            return LabBoard(ids: ids, dissolves: true, animatesHeight: true, fresh: shown.fresh) { bib in
-                if let line = shown.lines[bib] {
-                    LabStableRow(line: line, highlighted: model.favorites.contains(line.athlete))
-                        .labBoardCell()
-                        .labProbed(bib)
-                }
-            }
-        }
-
-        /// Takes the standings as they are now, whole, and shows them in one transaction; while the
-        /// reader's finger is on the list, the rows keep their places, their content new.
-        private func update() {
-            let race = model.race
-            let now = model.raceNow
-            let held = race.points.first { $0.id == heldPointID } ?? race.latestPoint ?? race.points.first
-            let content = LabStableContent(model: model, point: held, untimedByPrevious: false, watch: watch)
-            var next = LabFinalHeld(rows: content.target, lines: content.lines, point: held?.id, date: now)
-            let first = shown.rows.main.isEmpty && shown.rows.aside.isEmpty
-            let jumped =
-                first || held?.id != shown.point
-                || LabFinalChange.jumped(from: shown.date, to: now, rate: model.clock.rate)
-            if scrolling, !jumped {
-                next.rows = shown.rows
-            }
-            let change: LabFinalChange =
-                jumped || next.rows == shown.rows ? .still : reduceMotion ? .dissolve : .slide
-            change.play { shown = next }
         }
     }
 

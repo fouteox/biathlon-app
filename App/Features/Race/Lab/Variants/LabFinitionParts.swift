@@ -33,6 +33,9 @@
         /// Shown in the line's room while no dot is tapped, rather than the race in a phrase: the
         /// « Favori » mockups' favourite.
         var standIn: LabTrackStandIn?
+        /// Shown in the line's room while no dot is tapped, over the rest: the « Écran final »'s
+        /// résumé of an update told in words.
+        var notice: LabFavoriSummary?
         @Environment(LabModel.self) private var model
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -144,10 +147,14 @@
                         .foregroundStyle(.secondary)
                         .lineLimit(large ? 4 : 2, reservesSpace: true)
                         .minimumScaleFactor(large ? 0.6 : 1)
-                        .labShown(dot == nil && standIn == nil)
+                        .labShown(dot == nil && standIn == nil && notice == nil)
                     LabTrackStandInLine(standIn: dot == nil ? standIn : nil)
-                        .labShown(dot == nil && standIn != nil)
-                        .allowsHitTesting(dot == nil && standIn != nil)
+                        .labShown(dot == nil && standIn != nil && notice == nil)
+                        .allowsHitTesting(dot == nil && standIn != nil && notice == nil)
+                    if let notice {
+                        LabTrackNoticeLine(notice: notice)
+                            .labShown(dot == nil)
+                    }
                     HStack(spacing: 10) {
                         NationMark(code: dot?.athlete.nation)
                         VStack(alignment: .leading, spacing: 1) {
@@ -224,6 +231,8 @@
         var placing: LabTrueEstimator.Options?
         /// What the card's line shows while no dot is tapped, rather than the race in a phrase.
         var standIn: LabTrackStandIn?
+        /// What the card's line shows over the rest while no dot is tapped.
+        var notice: LabFavoriSummary?
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         /// `--lab-paused` pauses the track at launch, for a screenshot.
@@ -234,7 +243,8 @@
                 if let collapsed { collapsed.wrappedValue ? .mini : .full } else { .folded }
             Section {
                 LabFinitionTrackCard(
-                    estimation: estimation, form: form, paused: paused, placing: placing, standIn: standIn
+                    estimation: estimation, form: form, paused: paused, placing: placing, standIn: standIn,
+                    notice: notice
                 )
                 .padding(.vertical, 4)
                 if let lanes {

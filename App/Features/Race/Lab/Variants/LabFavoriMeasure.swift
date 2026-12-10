@@ -4,18 +4,21 @@
 
     /// The « Favori »'s measures, `-LabFavoriMeasure YES` with any of their mockups: whole races head to
     /// head, the list at its top as it opens, the race told every second as the server tells it, then
-    /// every 30 s as after a silent feed. For `combinaison-e` and each mockup: how long the favourite's
-    /// line is off the rows on screen, and with no trace of them anywhere; how many updates each tells
-    /// in words; and how many rows still travel more than the rows on screen in one slide. The report
-    /// goes to the console and to `Documents/favori-measure.txt`.
+    /// every 30 s as after a silent feed. For `combinaison-e` as it was, each mockup and the final
+    /// screen: how long the favourite's line is off the rows on screen, and with no trace of them
+    /// anywhere; how many updates each tells in words, and in how many résumés once those a few seconds
+    /// apart make one; and how many rows still travel more than the rows on screen in one slide. The
+    /// report goes to the console and to `Documents/favori-measure.txt`.
     enum LabFavoriMeasure {
         static var asked: Bool { UserDefaults.standard.bool(forKey: "LabFavoriMeasure") }
 
-        /// A screen measured: `combinaison-e`, `nil`, or a mockup.
+        /// A screen measured: `combinaison-e` as it was, `nil`, a mockup, or the final screen.
         struct Screen {
             let style: LabFavoriStyle?
+            /// The final screen, `combinaison-e` now: the pin, the résumé where it takes no room.
+            var final = false
 
-            var name: String { style?.name ?? "combinaison-e" }
+            var name: String { final ? "ecran-final" : style?.name ?? "e-avant" }
 
             /// The rows at least half on screen under the folded track at the default text size, on an
             /// iPhone 17 Pro, as the probe's `LABROWS` find them: the résumé's line over the board
@@ -29,10 +32,13 @@
             }
 
             /// Whether the screen shows the favourite elsewhere while their line is off screen.
-            var standsIn: Bool { style.map { $0 != .block } ?? false }
+            var standsIn: Bool { final || style.map { $0 != .block } ?? false }
+
+            var trigger: LabSummaryTrigger? { final ? .travel : style?.trigger }
         }
 
-        static let screens = [Screen(style: nil)] + LabFavoriStyle.allCases.map { Screen(style: $0) }
+        static let screens =
+            [Screen(style: nil)] + LabFavoriStyle.allCases.map { Screen(style: $0) } + [Screen(style: nil, final: true)]
 
         /// A second of the race as the board shows it.
         private struct Second {
@@ -130,19 +136,28 @@
             var far = 0
             var farUpdates = 0
             var farthest = 0
-            for (before, after) in zip(updates, updates.dropFirst()) {
+            // The résumés: an update told joins the one before if a few seconds of the race's, at ×1
+            // the reader's, apart.
+            var summaries = 0
+            var lastTold: Int?
+            for (index, (before, after)) in zip(updates, updates.dropFirst()).enumerated() {
                 let (old, new) = blocks ? (before.blocks, after.blocks) : (before.order, after.order)
                 guard old != new else { continue }
                 changes += 1
+                let second = (index + 1) * span
                 // The race order's moves tell how much changed; the board's lines are what slide.
                 let order = LabFavoriMove(from: before.order, to: after.order)
                 let move = LabFavoriMove(from: old, to: new)
                 for trigger in LabSummaryTrigger.allCases where trigger.fires(order) { told[trigger, default: 0] += 1 }
-                // `combinaison-e` slides every update every second, and takes a silent feed's at once
-                // as a seek; a mockup slides those it doesn't tell.
+                if let trigger = screen.trigger, trigger.fires(order) {
+                    if lastTold.map({ Double(second - $0) >= LabSummaryBurst.joins }) ?? true { summaries += 1 }
+                    lastTold = second
+                }
+                // `combinaison-e` as it was slides every update every second, and takes a silent
+                // feed's at once as a seek; the others slide those they don't tell.
                 let slides: Bool
-                if let style = screen.style {
-                    slides = !style.trigger.fires(order)
+                if let trigger = screen.trigger {
+                    slides = !trigger.fires(order)
                 } else {
                     slides = span == 1
                 }
@@ -152,13 +167,13 @@
                 if !travelling.isEmpty { farUpdates += 1 }
                 farthest = max(farthest, move.farthest)
             }
-            let mine = screen.style.map { told[$0.trigger] ?? 0 }
-            let summaries =
-                mine.map { "\($0) told in words" }
+            let mine = screen.trigger.map { told[$0] ?? 0 }
+            let words =
+                mine.map { "\($0) told in words, \(summaries) résumés" }
                 ?? (span == 1 ? "all slid" : "\(changes) taken at once, unmarked")
             return screen.name.padding(toLength: 15, withPad: " ", startingAt: 0)
                 + " off screen \(offScreen) s (shooting \(offShooting) s, sunk \(sunk) s), no trace \(traceless) s"
-                + " | \(changes) updates, \(summaries)"
+                + " | \(changes) updates, \(words)"
                 + " (by count \(told[.count] ?? 0), by travel \(told[.travel] ?? 0))"
                 + " | slid over 5 places: \(far) rows in \(farUpdates) updates, farthest slid \(farthest)"
         }

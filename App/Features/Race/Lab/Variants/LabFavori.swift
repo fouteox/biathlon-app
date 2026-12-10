@@ -5,157 +5,30 @@
     // The « Favori » screens: `combinaison-e`'s live, or `combinaison-f`'s replayed, every format, with a
     // rule that keeps the favourite in view and one that tells in words an update the eye can't follow
     // (`LabFavoriStyle`). The favourite's line tells the screen where it is: on screen, above or below.
+    // They are `LabFinalScreen` with a design each: its sections, its pin and its scroll, shared.
 
     /// A « Favori » mockup, live or replayed.
     struct LabFavori: View {
         let style: LabFavoriStyle
         var replay = false
-        @Environment(LabModel.self) private var model
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @State private var sight = LabFavoriSight()
-        @State private var heldPointID: LiveRace.Point.ID?
-        @State private var scrolling = false
-        @State private var trackCollapsed = true
-        @State private var rangeOpen = false
-
-        /// The standings' card's id in the list.
-        static let standingsEnd = "standings"
-        private var headToHead: Bool { model.course.timesFromFirstStart }
-
-        /// `juste-profil` live, or `juste-arrivee` without the course's heights; `juste-replay` replayed.
-        private var placing: LabTrueEstimator.Options {
-            LabTrueEstimator.Options(profile: !model.run.lapHeights().isEmpty, replay: replay)
-        }
 
         var body: some View {
-            let race = model.race
-            let held = race.points.first { $0.id == heldPointID }
-            let offer = headToHead ? nil : LabPointOffer(race: race, held: held)
-            ScrollViewReader { proxy in
-                screen(offer: offer)
-                    .onGeometryChange(for: LabFavoriSight.Frame.self) { geometry in
-                        LabFavoriSight.Frame(frame: geometry.frame(in: .global), insets: geometry.safeAreaInsets)
-                    } action: { frame in
-                        sight.screen = frame
-                    }
-                    // An edge each, so that the pin fades from one to the other rather than cross
-                    // the screen.
-                    .overlay(alignment: .top) {
-                        if style == .pin { pin(at: .above) }
-                    }
-                    .overlay(alignment: .bottom) {
-                        if style == .pin { pin(at: .below) }
-                    }
-                    .onChange(of: sight.bringing) {
-                        // The favourite's line into view, by the reader's tap: it lies inside the
-                        // board's one row, which a scroll to an id can't reach, so the board's.
-                        guard let anchor = sight.bringingAnchor else { return }
-                        withAnimation(reduceMotion ? nil : .smooth) {
-                            proxy.scrollTo(LabFavori.standingsEnd, anchor: anchor)
-                        }
-                    }
-                    .task {
-                        // `--lab-scroll-end`: the standings' last rows on screen at launch, for a recording.
-                        guard ProcessInfo.processInfo.arguments.contains("--lab-scroll-end") else { return }
-                        for wait in [800, 1200] {
-                            try? await Task.sleep(for: .milliseconds(wait))
-                            proxy.scrollTo(LabFavori.standingsEnd, anchor: .bottom)
-                        }
-                    }
-                    .task {
-                        // `--lab-bring <seconds>`: a tap on the favourite's line that long after launch,
-                        // for a recording.
-                        guard let delay = labLaunchArgument(after: "--lab-bring").flatMap(Double.init) else { return }
-                        try? await Task.sleep(for: .seconds(delay))
-                        sight.bringing += 1
-                    }
-            }
-            .onChange(of: offer?.point.id) { _, id in
-                guard let point = race.points.first(where: { $0.id == id }) else { return }
-                AccessibilityNotification.Announcement("Nouveaux temps \(LabText.at(point, in: race))").post()
-            }
-            .onAppear {
-                let model = model
-                LabShiftProbe.shared.raceSeconds = { model.raceNow.timeIntervalSince(model.run.start) }
-            }
-            .task {
-                if LabFavoriMeasure.asked { LabFavoriMeasure.run() }
-            }
+            LabFinalScreen(replay: replay, design: LabFinalDesign(favori: style))
         }
+    }
 
-        @ViewBuilder private func screen(offer: LabPointOffer?) -> some View {
-            if replay {
-                LabChaptersPlayer(scrubs: true) {
-                    sections
-                } accessory: {
-                    bottom(offer: offer)
-                }
-            } else {
-                List {
-                    sections
-                }
-                .onScrollPhaseChange { _, phase in scrolling = phase != .idle }
-                .safeAreaBar(edge: .bottom) {
-                    bottom(offer: offer)
-                }
+    extension LabFinalDesign {
+        /// A « Favori » mockup's: the résumé in a line of its own over the board, or in the capsule's
+        /// bar; the dots of « Piste juste ».
+        init(favori style: LabFavoriStyle) {
+            switch style {
+            case .pin: self.init(keeper: .pin, placement: .section)
+            case .track: self.init(keeper: .track, placement: .section)
+            case .capsule: self.init(keeper: .capsule, placement: .capsule)
+            case .block: self.init(keeper: .none, placement: .section, blocks: true)
             }
-        }
-
-        @ViewBuilder private var sections: some View {
-            Section {
-                LabRaceHeader(state: replay ? "Replay" : "En direct")
-            }
-            LabFinitionTrackSection(
-                estimation: replay ? .replay : .approach, collapsed: $trackCollapsed, pausable: !replay,
-                placing: placing, standIn: standIn)
-            if headToHead {
-                LabFavoriOrderSections(style: style, sight: sight, rangeOpen: $rangeOpen)
-            } else {
-                LabFavoriHeldSections(sight: sight, heldPointID: $heldPointID, scrolling: replay ? false : scrolling)
-            }
-        }
-
-        /// In the « piste », the favourite in the track card's line while their row is off screen.
-        private var standIn: LabTrackStandIn? {
-            guard style == .track, sight.side != .onScreen, let favorite = sight.favorite else { return nil }
-            return LabTrackStandIn(pin: favorite, side: sight.side) { sight.bringing += 1 }
-        }
-
-        /// Under the list: the capsule's bar, then with an interval start the point held; its top tells
-        /// where the list stops showing.
-        private func bottom(offer: LabPointOffer?) -> some View {
-            VStack(spacing: 8) {
-                if style == .capsule {
-                    LabFavoriCapsule(
-                        favorite: sight.favorite, summary: headToHead ? sight.summary : nil,
-                        reachable: sight.side != .onScreen
-                    ) { sight.bringing += 1 }
-                }
-                if !headToHead {
-                    LabPointBar(offer: offer, heldPointID: $heldPointID)
-                }
-            }
-            .onGeometryChange(for: CGFloat.self) {
-                $0.frame(in: .global).minY
-            } action: { top in
-                sight.barTop = top
-            }
-        }
-
-        /// In the « épingle », the favourite's line at `side`'s edge of the list, while their row is
-        /// off screen that way.
-        private func pin(at side: LabFavoriSight.Side) -> some View {
-            let shown = sight.side == side && sight.favorite != nil
-            return ZStack {
-                if shown, let favorite = sight.favorite {
-                    LabFavoriPinBar(favorite: favorite, side: side) { sight.bringing += 1 }
-                        .transition(.opacity)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, side == .above ? 6 : 0)
-            .padding(.bottom, side == .above ? 0 : sight.barRoom + 6)
-            .animation(.easeInOut(duration: 0.2), value: shown)
+            trigger = style.trigger
+            realistic = false
         }
     }
 
@@ -170,11 +43,19 @@
             case below
         }
 
-        /// The screen's frame and safe area, the bars under the list aside.
-        nonisolated struct Frame: Equatable, Sendable {
-            var frame = CGRect.zero
-            var insets = EdgeInsets()
+        /// What the list shows, in the screen's coordinates: from under the bars over it to over the
+        /// bars under it, and the screen's foot, under which the list still draws.
+        nonisolated struct Viewport: Equatable, Sendable {
+            var top: CGFloat
+            var bottom: CGFloat
+            /// The screen's foot, the home indicator's room in.
+            var foot: CGFloat
+            /// The bars under the list, the home indicator's room aside.
+            var bars: CGFloat
         }
+
+        /// The least of a row that shows it: under this, a sliver no one reads.
+        static let sliver: CGFloat = 8
 
         var favorite: LabFavoriPin?
         /// Below until the line reports: a board too low on screen to be laid out yet never does.
@@ -182,9 +63,18 @@
         var summary: LabFavoriSummary?
         /// Bumped for a tap that asks for the favourite's line.
         var bringing = 0
-        /// The top of the bars under the list, in the screen's coordinates.
-        var barTop: CGFloat?
-        @ObservationIgnored var screen = Frame()
+        /// Bumped once the line is in view, for VoiceOver's focus to go to it.
+        var focusing = 0
+        /// The list's insets and height, as its scroll view reports them: it spans the screen.
+        var room = LabScrollRoom() {
+            didSet { reassess() }
+        }
+        /// The home indicator's room, under the bars.
+        var safeBottom: CGFloat = 0 {
+            didSet { reassess() }
+        }
+        /// The scroll view the board lies in, for a scroll to a point inside its one row.
+        @ObservationIgnored let scroller = LabScroller()
         /// The favourite's line now: the side its frame reports is its own.
         @ObservationIgnored var lineID: String?
         /// The favourite's line's frame in the screen's coordinates, while it is laid out.
@@ -192,18 +82,43 @@
         /// The frame of the board the line lies in.
         @ObservationIgnored var boardFrame: CGRect?
         @ObservationIgnored private var lastOff = Side.below
+        /// For `--lab-measure`: whole, in part, or off and which way, as last printed.
+        @ObservationIgnored private var shownState = ""
 
-        /// The part of the screen the list shows, top to bottom, in the screen's coordinates.
-        var visible: ClosedRange<CGFloat> {
-            // The list's frame stops at the safe area, which it reports all the same.
-            let top = max(screen.frame.minY, screen.insets.top)
-            let bottom = barTop ?? screen.frame.maxY
-            return top...max(top, bottom)
+        /// Whether the list told its room: until then no side is known, and nothing stands in for the
+        /// line.
+        var placed: Bool { room.height > 0 }
+
+        var viewport: Viewport {
+            Viewport(
+                top: room.top, bottom: room.height - room.bottom, foot: room.height,
+                bars: max(0, room.bottom - safeBottom))
         }
 
-        /// How to scroll the board for the favourite's line to show: a list aligns a row's top, middle
-        /// or bottom with its own, and nothing between, whatever the anchor; of the three, the one that
-        /// lands the line nearest the middle of what the list shows.
+        /// How high the pin at the foot stands over the screen's edge: over the bars under the list, or
+        /// without, in the home indicator's room as the system's floating bars, so that it covers as
+        /// little of the rows as it can.
+        var pinFoot: CGFloat {
+            let bars = viewport.bars
+            return bars > 0 ? safeBottom + bars + 6 : max(8, safeBottom - 13)
+        }
+
+        /// The part of the screen the list shows uncovered, top to bottom.
+        var visible: ClosedRange<CGFloat> {
+            viewport.top...max(viewport.top, viewport.bottom)
+        }
+
+        /// How far to scroll for the favourite's line to stand in the middle of what the list shows,
+        /// its neighbours above and below; the list's ends stop it nearer an edge.
+        var bringDelta: CGFloat? {
+            guard let line = lineFrame else { return nil }
+            let visible = visible
+            return line.midY - (visible.lowerBound + visible.upperBound) / 2
+        }
+
+        /// How to scroll the board when the scroll view can't be reached: a list aligns a row's top,
+        /// middle or bottom with its own, nothing between; of the three, the one that lands the line
+        /// nearest the middle.
         var bringingAnchor: UnitPoint? {
             guard let line = lineFrame, let board = boardFrame else { return nil }
             let visible = visible
@@ -217,39 +132,70 @@
             return landings.min { abs($0.y - middle) < abs($1.y - middle) }?.anchor
         }
 
-        /// The room the bars under the list take above the screen's safe area, where its frame stops.
-        var barRoom: CGFloat {
-            guard let barTop else { return 0 }
-            return max(0, screen.frame.maxY - barTop)
+        /// Where a line of `frame` is: on screen while more than a sliver of it shows between the bars,
+        /// the home indicator's room included, where the list still draws, so that the pin never shows
+        /// while its own row does; off it on the side it left otherwise.
+        func side(of frame: CGRect) -> Side {
+            let top = viewport.top
+            let bottom = viewport.foot - viewport.bars
+            let shown = max(0, min(frame.maxY, bottom) - max(frame.minY, top))
+            if frame.height > 0, shown >= Self.sliver { return .onScreen }
+            return frame.midY < (top + bottom) / 2 ? .above : .below
         }
 
-        /// Where a line of `frame` is: on screen once half of it shows, or a row's worth.
-        func side(of frame: CGRect) -> Side {
-            let visible = visible
-            let shown = max(0, min(frame.maxY, visible.upperBound) - max(frame.minY, visible.lowerBound))
-            if frame.height > 0, shown >= min(frame.height / 2, 44) { return .onScreen }
-            return frame.midY < (visible.lowerBound + visible.upperBound) / 2 ? .above : .below
+        /// Whether `frame` shows whole where nothing covers it.
+        func fullyShown(_ frame: CGRect) -> Bool {
+            frame.minY >= viewport.top - 0.5 && frame.maxY <= viewport.bottom + 0.5
+        }
+
+        /// The line's side again once the list's room changed, the line still: a bar came, or the
+        /// list told its insets after the line its frame.
+        private func reassess() {
+            guard let lineFrame, let lineID else { return }
+            report(lineFrame, from: lineID)
         }
 
         func report(_ frame: CGRect, from id: String) {
-            guard id == lineID else { return }
+            // A line not laid out yet has no height, and tells nothing of where it will stand.
+            guard id == lineID, frame.height > 0 else { return }
             lineFrame = frame
+            // Before the list tells its room, the line passes where the first layout puts it.
+            guard placed else { return }
             let side = side(of: frame)
-            if side != .onScreen { lastOff = side }
-            if self.side != side { self.side = side }
+            set(side)
+            if LabShiftProbe.enabled {
+                // `--lab-measure`: whether the favourite's row shows whole, in part, or not.
+                let state = side != .onScreen ? "\(side)" : fullyShown(frame) ? "full" : "partial"
+                if state != shownState {
+                    shownState = state
+                    print("LABFAV t=\(Int(LabShiftProbe.shared.raceSeconds())) state=\(state)")
+                }
+            }
         }
 
         /// The favourite's line left the list's views: off screen, on the side it was last seen.
         func lost(_ id: String) {
             guard id == lineID else { return }
             lineFrame = nil
-            side = lastOff
+            set(lastOff)
+            if LabShiftProbe.enabled, shownState != "\(lastOff)" {
+                shownState = "\(lastOff)"
+                print("LABFAV t=\(Int(LabShiftProbe.shared.raceSeconds())) state=\(lastOff)")
+            }
+        }
+
+        private func set(_ side: Side) {
+            if side != .onScreen { lastOff = side }
+            guard self.side != side else { return }
+            self.side = side
         }
     }
 
     /// The favourite as the pin, the track's line and the bar tell them.
     struct LabFavoriPin: Equatable {
         let name: String
+        /// In a relay, the athlete of the leg under way, after the team's name.
+        var athlete: String?
         let nation: String?
         let rank: Int?
         /// Where they are and how they stand: « Tir 1 · couloir 2 », « km 3,1 · tour 2 · +12.4 ».
@@ -262,7 +208,7 @@
         var place: String? { rank.map { $0 == 1 ? "en tête" : "\($0)e" } }
 
         var spoken: String {
-            [name + ", favori", place, detail.replacingOccurrences(of: " · ", with: ", ")]
+            [name + ", favori", athlete, place, detail.replacingOccurrences(of: " · ", with: ", ")]
                 .compactMap(\.self).joined(separator: ", ")
         }
     }
@@ -273,10 +219,10 @@
             name = team.name
             nation = team.nation
             self.rank = rank
-            // A relay team's leg under way first: its athlete may not be the favourite.
-            var parts =
-                (team.isRelay ? ["\(team.legTitle) · \(team.athlete.shortName ?? team.athlete.name)"] : [])
-                + [team.live.place]
+            // A relay team's leg under way first, its athlete by the team's name: they may not be the
+            // favourite.
+            athlete = team.isRelay ? team.athlete.shortName ?? team.athlete.name : nil
+            var parts = (team.isRelay ? [team.legTitle] : []) + [team.live.place]
             if team.out == nil, team.onRange == nil, let passing = team.passing, passing.behind > .zero {
                 parts.append(passing.behind.raceGap)
             }
@@ -297,10 +243,16 @@
         }
     }
 
-    /// The last update told in words, and when, in seconds of the reader's clock.
+    /// An update told in words, as long and short, and when, in seconds of the reader's clock.
     struct LabFavoriSummary: Equatable {
+        /// « Sortie du tir 1 : 11 athlètes changent de place · MARTEL H. 7e ▼5 ».
         let text: String
+        /// For a line a third as wide: « Tir 1 : 11 changent · MARTEL H. 7e ▼5 ».
+        let short: String
         let at: TimeInterval
+
+        /// What VoiceOver says.
+        var spoken: String { LabFavoriSummaryWords.spoken(text) }
     }
 
     /// The track card's line given to the favourite while their row is off screen: a tap brings it.
@@ -312,8 +264,9 @@
 
     // MARK: - The favourite's line
 
-    /// The favourite on one line: rank, flag, name, where they are, the targets while they shoot.
-    private struct LabFavoriLine: View {
+    /// The favourite on two lines, as their row: rank and flag, then the name, never cut, over where
+    /// they are; the targets while they shoot.
+    struct LabFavoriLine: View {
         let favorite: LabFavoriPin
         @ScaledMetric(relativeTo: .headline) private var rankWidth = 36.0
 
@@ -322,14 +275,23 @@
                 LabRank(rank: favorite.rank)
                     .frame(width: rankWidth, alignment: .leading)
                 NationMark(code: favorite.nation)
-                RowName(name: favorite.name, highlighted: true)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                Text(verbatim: favorite.detail)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        RowName(name: favorite.name, highlighted: true)
+                            .fixedSize(horizontal: true, vertical: false)
+                        if let athlete = favorite.athlete {
+                            Text(verbatim: "· \(athlete)")
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                    // Where they are, then the gap last: what gives way.
+                    Text(verbatim: favorite.detail)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if let targets = favorite.targets {
                     LabTargets(targets: targets, shooting: favorite.shooting, font: .caption)
                         .fixedSize()
@@ -339,38 +301,53 @@
     }
 
     /// The « épingle »: the favourite's line in glass at the edge of the list their row left, an arrow
-    /// toward it; a tap brings the row.
-    private struct LabFavoriPinBar: View {
-        let favorite: LabFavoriPin
+    /// toward it; a tap brings the row. With the résumé's placement in the pin, the last update told
+    /// in words under it, or alone while the row is on screen.
+    struct LabFavoriPinBar: View {
+        let favorite: LabFavoriPin?
         let side: LabFavoriSight.Side
+        var summary: LabFavoriSummary?
         let bring: () -> Void
 
         var body: some View {
-            Button(action: bring) {
-                HStack(spacing: 8) {
-                    LabFavoriLine(favorite: favorite)
-                    Image(systemName: side == .above ? "chevron.up" : "chevron.down")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tint)
+            VStack(alignment: .leading, spacing: 6) {
+                if let favorite {
+                    Button(action: bring) {
+                        HStack(spacing: 8) {
+                            LabFavoriLine(favorite: favorite)
+                            Image(systemName: side == .above ? "chevron.up" : "chevron.down")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tint)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: favorite.spoken))
+                    .accessibilityHint(Text(verbatim: "Touchez deux fois pour afficher sa ligne."))
+                    .accessibilityAddTraits(.isButton)
                 }
-                .padding(.leading, 8)
-                .padding(.trailing, 16)
-                .frame(minHeight: 48)
-                .contentShape(.capsule)
+                if let summary {
+                    if favorite != nil { Divider() }
+                    // One line, short: the favourite's own line above it says the rest.
+                    LabSummaryLine(summary: summary, lines: 1, short: true)
+                        .padding(.vertical, favorite == nil ? 6 : 0)
+                }
             }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .capsule)
+            .padding(.leading, 8)
+            .padding(.trailing, 16)
+            // Alone, the tap's 44 points high and no more: at the foot, it stays clear of the fourth
+            // row head to head.
+            .padding(.vertical, summary == nil ? 0 : 8)
+            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: favorite.spoken))
-            .accessibilityHint(Text(verbatim: "Touchez deux fois pour afficher sa ligne."))
-            .accessibilityAddTraits(.isButton)
         }
     }
 
     /// The « capsule »'s bar under the list, which never leaves: the favourite's line, then head to
     /// head the last update told in words.
-    private struct LabFavoriCapsule: View {
+    struct LabFavoriCapsule: View {
         let favorite: LabFavoriPin?
         let summary: LabFavoriSummary?
         /// Whether the favourite's row is off screen, for a tap to bring.
@@ -414,7 +391,8 @@
 
     // MARK: - The résumé
 
-    /// What the last update that moved too much changed, tinted a moment, in its room.
+    /// What the last update that moved too much changed, tinted a moment, in its room: the « Favori »'s
+    /// line over the board, which keeps it, and says so while there is none yet.
     struct LabFavoriSummaryText: View {
         let summary: LabFavoriSummary?
         var lines = 2
@@ -440,22 +418,30 @@
 
     /// How the résumé says an update: « Sortie du tir 1 : 11 athlètes changent de place · MARTEL H. 7e
     /// ▼5 », « En 30 s : 12 athlètes changent de place · … ». Where most of the rows moved were timed,
-    /// or how long the feed was silent; how many; then the favourite if they moved, else who gained most.
+    /// or how long the feed was silent; how many; then the favourite if their place changed, else who
+    /// gained most.
     enum LabFavoriSummaryWords {
-        static func text(
+        /// From this silence of the feed on, in seconds of the race, the résumé says how long it was
+        /// rather than where.
+        static let silent: TimeInterval = 5
+
+        static func summary(
             move: LabFavoriMove, teams: [String: LabRelayTeam], ranks: [String: Int], race: LiveRace, relay: Bool,
-            silence: TimeInterval
-        ) -> String {
+            silence: TimeInterval, at: TimeInterval
+        ) -> LabFavoriSummary {
             let rows = move.moved.filter { teams[$0] != nil }
             var place = ""
-            if silence >= 5 {
+            var short = ""
+            if silence >= silent {
                 place = "En \(LabReplayTime.spoken(silence))"
+                short = place
             } else {
                 let points = rows.compactMap { teams[$0]?.point }
                 let common = Dictionary(grouping: points, by: \.id).max { $0.value.count < $1.value.count }?.value.first
                 if let common {
+                    short = LabText.point(common, in: race)
                     if common.kind == .shooting, common.leg == nil {
-                        place = "Sortie du \(LabText.point(common, in: race).lowercased())"
+                        place = "Sortie du \(short.lowercased())"
                     } else {
                         let at = LabText.at(common, in: race)
                         place = at.prefix(1).uppercased() + at.dropFirst()
@@ -467,18 +453,43 @@
                     rows.count, relay ? "équipe change" : "athlète change",
                     relay ? "équipes changent" : "athlètes changent")
                 + " de place"
+            let shortCount = labCount(rows.count, "change", "changent")
             var text = (place.isEmpty ? "" : place + " : ") + count
-            let star = rows.compactMap { bib in move.places[bib].map { (bib: bib, places: $0) } }
-                .max { a, b in
-                    let favoriteA = teams[a.bib]?.highlighted == true ? 1 : 0
-                    let favoriteB = teams[b.bib]?.highlighted == true ? 1 : 0
-                    return (favoriteA, a.places) < (favoriteB, b.places)
+            var brief = (short.isEmpty ? "" : short + " : ") + shortCount
+            // The favourite whenever their place changed, passed or passing; else who gained most.
+            let favorite = teams.values.first(where: \.highlighted).flatMap { team in
+                move.shifts[team.bib].map { (bib: team.bib, places: $0) }
+            }
+            let star =
+                favorite
+                ?? rows.compactMap { bib in move.places[bib].map { (bib: bib, places: $0) } }.max {
+                    $0.places < $1.places
                 }
             if let star, let team = teams[star.bib], star.places != 0 {
                 let rank = ranks[star.bib].map { $0 == 1 ? " 1er" : " \($0)e" } ?? ""
-                text += " · \(team.name)\(rank) \(star.places > 0 ? "▲" : "▼")\(abs(star.places))"
+                let who = " · \(team.name)\(rank) \(star.places > 0 ? "▲" : "▼")\(abs(star.places))"
+                text += who
+                brief += who
             }
-            return text
+            return LabFavoriSummary(text: text, short: brief, at: at)
+        }
+
+        /// With an interval start, a silence of the feed: « En 30 s : 6 nouveaux temps au tir 1 · MARTEL
+        /// H. 7e ».
+        static func summary(
+            timed: [LabStableLine], favorite: LabStableLine?, at point: LiveRace.Point, race: LiveRace,
+            silence: TimeInterval, at: TimeInterval
+        ) -> LabFavoriSummary {
+            let silent = "En \(LabReplayTime.spoken(silence))"
+            let count = labCount(timed.count, "nouveau temps", "nouveaux temps")
+            let star = favorite ?? timed.min { ($0.rank ?? .max) < ($1.rank ?? .max) }
+            let who = star.map { line in
+                " · \(line.athlete.shortName ?? line.athlete.name)"
+                    + (line.rank.map { $0 == 1 ? " 1er" : " \($0)e" } ?? "")
+            }
+            return LabFavoriSummary(
+                text: "\(silent) : \(count) \(LabText.at(point, in: race))" + (who ?? ""),
+                short: "\(silent) : \(count)" + (who ?? ""), at: at)
         }
 
         /// What VoiceOver says: the arrows in words, « 7e, 5 places perdues ».
@@ -512,8 +523,11 @@
                         }
                         .font(.subheadline)
                         HStack(spacing: 6) {
-                            Text(verbatim: standIn?.pin.detail ?? " ")
-                                .foregroundStyle(.secondary)
+                            Text(
+                                verbatim: standIn.map { [$0.pin.athlete, $0.pin.detail].compactMap(\.self) }?
+                                    .joined(separator: " · ") ?? " "
+                            )
+                            .foregroundStyle(.secondary)
                             if let targets = standIn?.pin.targets {
                                 LabTargets(targets: targets, shooting: standIn?.pin.shooting ?? 0, compact: true)
                             }
@@ -540,17 +554,20 @@
     // MARK: - Tracking the favourite's line
 
     extension View {
-        /// The favourite's line: it tells `sight` where it stands on screen, and takes the id a tap
-        /// scrolls to. Nothing for another line.
-        /// The board the favourite's line lies in, for a tap that brings it.
+        /// The board the favourite's line lies in, for a tap that brings it, and the scroll view that
+        /// holds it.
         func labFavoriBoard(sight: LabFavoriSight) -> some View {
             onGeometryChange(for: CGRect.self) { geometry in
                 geometry.frame(in: .global)
             } action: { frame in
                 sight.boardFrame = frame
             }
+            .background {
+                LabScrollFinder(scroller: sight.scroller)
+            }
         }
 
+        /// The favourite's line: it tells `sight` where it stands on screen. Nothing for another line.
         @ViewBuilder func labFavoriTracked(_ id: String, favorite: Bool, sight: LabFavoriSight) -> some View {
             if favorite {
                 onGeometryChange(for: CGRect.self) { geometry in

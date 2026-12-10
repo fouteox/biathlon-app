@@ -96,6 +96,16 @@
         case favoriCapsuleReplay = "favori-capsule-replay"
         case favoriBloc = "favori-bloc"
         case favoriBlocReplay = "favori-bloc-replay"
+        // `combinaison-e` and `-f` with the pin, the résumé where it takes none of the list's room: a
+        // glass under the navigation bar, the track's line, the pin's second line, the bar's subtitle.
+        case ecranBandeau = "ecran-bandeau"
+        case ecranBandeauReplay = "ecran-bandeau-replay"
+        case ecranPiste = "ecran-piste"
+        case ecranPisteReplay = "ecran-piste-replay"
+        case ecranEpingle = "ecran-epingle"
+        case ecranEpingleReplay = "ecran-epingle-replay"
+        case ecranTitre = "ecran-titre"
+        case ecranTitreReplay = "ecran-titre-replay"
 
         var id: String { rawValue }
 
@@ -114,6 +124,7 @@
             case finitions = "Finitions"
             case pelotons = "Pelotons"
             case favori = "Favori"
+            case ecranFinal = "Écran final"
         }
 
         var family: Family {
@@ -139,6 +150,9 @@
             case .favoriEpingle, .favoriEpingleReplay, .favoriPiste, .favoriPisteReplay, .favoriCapsule,
                 .favoriCapsuleReplay, .favoriBloc, .favoriBlocReplay:
                 .favori
+            case .ecranBandeau, .ecranBandeauReplay, .ecranPiste, .ecranPisteReplay, .ecranEpingle, .ecranEpingleReplay,
+                .ecranTitre, .ecranTitreReplay:
+                .ecranFinal
             }
         }
 
@@ -214,6 +228,14 @@
             case .favoriCapsuleReplay: LabFavori(style: .capsule, replay: true)
             case .favoriBloc: LabFavori(style: .block)
             case .favoriBlocReplay: LabFavori(style: .block, replay: true)
+            case .ecranBandeau: LabFinalScreen(replay: false, design: .ecran(.toast))
+            case .ecranBandeauReplay: LabFinalScreen(replay: true, design: .ecran(.toast))
+            case .ecranPiste: LabFinalScreen(replay: false, design: .ecran(.track))
+            case .ecranPisteReplay: LabFinalScreen(replay: true, design: .ecran(.track))
+            case .ecranEpingle: LabFinalScreen(replay: false, design: .ecran(.pin))
+            case .ecranEpingleReplay: LabFinalScreen(replay: true, design: .ecran(.pin))
+            case .ecranTitre: LabFinalScreen(replay: false, design: .ecran(.subtitle))
+            case .ecranTitreReplay: LabFinalScreen(replay: true, design: .ecran(.subtitle))
             }
         }
     }

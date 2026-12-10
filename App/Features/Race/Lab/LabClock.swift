@@ -11,6 +11,9 @@
         /// Seconds of the race for each real second.
         private(set) var rate: Double
         private(set) var isPlaying: Bool
+        /// How many times the reader sought, or played the race again from its start: a jump of the
+        /// race that is theirs, rather than a feed silent for a while.
+        private(set) var seeks = 0
         /// The race's date at `anchorReal`, from which it runs at `rate` while playing.
         private var anchorRace: Date
         private var anchorReal: Date
@@ -39,6 +42,7 @@
             guard !isPlaying else { return }
             // Played again once over, from the start, as a video player does.
             let date = raceDate()
+            if date >= bounds.upperBound { seeks += 1 }
             anchorRace = date >= bounds.upperBound ? bounds.lowerBound : date
             anchorReal = .now
             isPlaying = true
@@ -62,6 +66,7 @@
         }
 
         func seek(to date: Date) {
+            seeks += 1
             anchorRace = min(max(date, bounds.lowerBound), bounds.upperBound)
             anchorReal = .now
         }

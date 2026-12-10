@@ -72,16 +72,22 @@
         let sliding: Set<String>
         /// The places each row moved gained, positive, or lost.
         let places: [String: Int]
+        /// The places every row whose place changed gained or lost, those passed included.
+        let shifts: [String: Int]
 
         init(from old: [String], to new: [String]) {
             let before = Dictionary(uniqueKeysWithValues: old.enumerated().map { ($1, $0) })
             moved = LabCrossingPlanner.moved(from: old, to: new).filter { before[$0] != nil }
             sliding = LabCrossingPlanner.sliding(from: old, to: new).filter { before[$0] != nil }
             var places: [String: Int] = [:]
-            for (index, id) in new.enumerated() where moved.contains(id) {
-                if let from = before[id] { places[id] = from - index }
+            var shifts: [String: Int] = [:]
+            for (index, id) in new.enumerated() {
+                guard let from = before[id], from != index else { continue }
+                shifts[id] = from - index
+                if moved.contains(id) { places[id] = from - index }
             }
             self.places = places
+            self.shifts = shifts
         }
 
         /// The farthest a moved row travels, in places.
