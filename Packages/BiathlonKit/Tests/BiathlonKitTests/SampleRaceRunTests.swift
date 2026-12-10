@@ -30,6 +30,14 @@
             #expect(run.rangeOpenings.count == run.course.legs * run.course.positions.count)
         }
 
+        /// A field smaller than a World Cup's, as the lab's `--lab-field` asks for, still races.
+        @Test(arguments: SampleRaceRun.Format.allCases, [1, 2, 8, 12]) func aSmallFieldRaces(
+            format: SampleRaceRun.Format, size: Int
+        ) {
+            let run = SampleRaceRun(start: Self.start, format: format, fieldSize: size)
+            #expect(!run.race(at: run.end).athletes.isEmpty)
+        }
+
         @Test(arguments: SampleRaceRun.Format.allCases) func someLeaveTheRace(format: SampleRaceRun.Format) {
             let run = SampleRaceRun(start: Self.start, format: format)
             let out = Set(run.race(at: run.end).athletes.compactMap(\.irm))

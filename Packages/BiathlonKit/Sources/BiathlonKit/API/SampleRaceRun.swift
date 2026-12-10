@@ -833,7 +833,7 @@
                 // The gaps from one to the next, by stretch of the list: an exponential law's draws,
                 // scaled so that the stretch spans what it does on average.
                 let stretches: [(places: Range<Int>, mean: TimeInterval)] = [
-                    (0..<9, 8), (9..<29, 2.15), (29..<count, 1.9),
+                    (0..<9, 8), (9..<29, 2.15), (29..<max(count, 29), 1.9),
                 ]
                 var steps: [TimeInterval] = []
                 for stretch in stretches where stretch.places.lowerBound < count - 1 {
