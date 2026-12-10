@@ -625,13 +625,20 @@
         @State private var measured = LabBoardMeasure()
         /// How much of the card lies off screen, for where its rows sit while it waits to shrink.
         @State private var exposure = LabBoardExposure()
+        /// Where the rows sit on the card while it is taller than they are: see `LabBoardHold`.
+        @State private var hold = LabBoardHold()
 
         var body: some View {
             if animatesHeight {
+                let _ = hold.note(
+                    LabBoardHold.Rows(ids: ids, shape: shape, folds: folds),
+                    fitted: height == nil || height == measured.height, exposure: exposure)
                 Color.clear
                     .modifier(LabBoardHeightFrame(height: height))
                     .overlay {
-                        LabBoardRowsPlacement(exposure: reduceMotion ? LabBoardExposure() : exposure) {
+                        LabBoardRowsPlacement(
+                            footed: hold.footed, exposure: reduceMotion ? LabBoardExposure() : exposure
+                        ) {
                             rows
                                 .fixedSize(horizontal: false, vertical: true)
                                 .onGeometryChange(for: CGFloat.self) {
@@ -641,10 +648,20 @@
                                     // slide, and in the same spring: the card's edge follows the last row's.
                                     // One board's height at a time, though: see `LabBoardSprings`.
                                     measured.height = new
+                                    hold.sinking = false
                                     let motion = reduceMotion ? nil : motion
                                     let apply = { (springs: Bool) -> Bool in
-                                        guard height != measured.height else { return false }
-                                        LabScrollProbe.board(from: height, to: measured.height, springs: springs)
+                                        guard let old = height, old != measured.height else { return false }
+                                        LabScrollProbe.board(from: old, to: measured.height, springs: springs)
+                                        if springs { hold.springsUntil = .now + LabBoardSprings.settle }
+                                        if hold.footed, measured.height < old {
+                                            // The rows at the card's foot: the list scrolls back as much as
+                                            // it shrinks. See `LabBoardHold`.
+                                            hold.sinking = true
+                                            LabBoardList.makeUp(
+                                                old - measured.height, of: measured.cell,
+                                                over: springs ? LabBoardSprings.settle : 0)
+                                        }
                                         withAnimation(springs ? motion : nil) { height = measured.height }
                                         return true
                                     }
@@ -662,8 +679,9 @@
                         }
                     }
                     // The list sizes its row a frame after the card asks, and centres it meanwhile:
-                    // on top, the rows stay where they are while the card's edge moves.
-                    .frame(maxHeight: .infinity, alignment: .top)
+                    // on top, the rows stay where they are while the card's edge moves. At the foot
+                    // while the card shrinks with its rows there: see `LabBoardHold`.
+                    .frame(maxHeight: .infinity, alignment: hold.sinking ? .bottom : .top)
                     .onGeometryChange(for: CGRect.self) { proxy in
                         proxy.frame(in: .global)
                     } action: { card in
@@ -674,7 +692,7 @@
                         exposure = new
                     }
                     .modifier(LabBoardRowWatch())
-                    .background { LabBoardList.Finder() }
+                    .background { LabBoardList.Finder(measure: measured) }
                     .modifier(LabScrollProbeHook())
                     .listRowInsets(EdgeInsets())
             } else {
@@ -688,8 +706,11 @@
             VStack(spacing: 0) {
                 if reduceMotion && dissolves {
                     // A place on the card per row, whoever stands in it: the one an update brings
-                    // fades in once the one that was there has faded out, nothing sliding.
-                    ForEach(ids.indices, id: \.self) { index in
+                    // fades in once the one that was there has faded out, nothing sliding. Counted
+                    // from the foot's side when the rows sit there: see `LabBoardHold.base`.
+                    let base = hold.base
+                    ForEach(ids.indices.map { $0 + base }, id: \.self) { place in
+                        let index = place - base
                         let id = ids[index]
                         ZStack {
                             row(id)
@@ -743,22 +764,81 @@
     /// A board's rows' height as last measured.
     final class LabBoardMeasure {
         var height: CGFloat = 0
+        /// The list's row the board lies in.
+        weak var cell: UICollectionViewCell?
     }
 
-    /// Where a board's rows sit on its card: at its top, as the list lays a row out; at its foot while
-    /// the card waits to shrink (`LabBoardSprings`), taller than its rows, if its foot shows and its top
-    /// lies far enough above the screen to hide the room it keeps. When the first relay team out of the
-    /// race went below, the list at its foot, the card kept the team's room half a second, a blank row
-    /// at its foot, the rows below the team risen into their places; then the card shrank, the list
-    /// scrolling 43 of its 50 points back, and every row came down 43 points. At the card's foot
-    /// instead, the rows above the team come down into its place and those below stay, the room above
-    /// the screen; once the card shrinks, the rows rise 7 points with its foot. Not under Reduce Motion,
-    /// where the card shrinks at once and the list makes up none of it: the rows would come down, then
-    /// the whole screen of them go up 50 points half a second later. `--lab-board-gap` keeps them at
-    /// the card's top, to measure against.
+    /// Where a board's rows sit on its card while it is taller than they are, waiting to shrink
+    /// (`LabBoardSprings`) or on its way, and how they keep still as it shrinks.
+    ///
+    /// When the first relay team out of the race went below, the list at its foot, the card kept the
+    /// team's room half a second, a blank row at its foot, the rows below the team risen into their
+    /// places; then the card shrank, the list scrolling 43 of its 50 points back, and every row came
+    /// down 43 points. So the rows sit at the card's foot instead when its foot shows or lies less
+    /// than 50 points below the screen and its top lies 600 points or more above it, room enough for
+    /// any row gone: the rows above the team come down into its place, those below stay, the room
+    /// above the screen. Decided as the card stops fitting its rows, for as long: decided at each pass
+    /// from where the card lay, a reader scrolling its foot away during the wait sent every row 50
+    /// points up at once (`--lab-board-undecided`, to measure against, Reduce Motion off).
+    ///
+    /// As the card shrinks, the board scrolls the list back as much, in the pass where the list takes
+    /// each new height of its row (`LabBoardList.makeUp`), the card kept to its row's foot for the
+    /// frame the list takes to follow: nothing on screen moves. On its own, the list made up a spring
+    /// only at its very foot, where its end ran short, and not its first frames: the rows rose 6
+    /// points; 150 points above its foot, none of it, the rows sliding up 50 points. Under Reduce
+    /// Motion, where the card shrinks at once, none of it at all: the rows would rise 50 points in one
+    /// frame, so they stayed at the card's top, a blank row at its foot half a second
+    /// (`--lab-board-gap` keeps them there, under Reduce Motion or not, to measure against). Shrunk
+    /// over 120 to 250 milliseconds instead, eased in or out, the list left 7 to 30 points of it, the
+    /// rows sliding up as much. Under Reduce Motion too, the card's places, which a row dissolves into,
+    /// are counted from its foot while the rows sit there, those below the team keeping theirs:
+    /// `base`.
+    @MainActor final class LabBoardHold {
+        /// What sets the rows' heights: their order, their shapes, those folded.
+        struct Rows: Equatable {
+            let ids: [String]
+            let shape: AnyHashable?
+            let folds: Set<String>
+        }
+
+        /// `--lab-board-gap`, or `--lab-board-undecided`, which leaves the rows' place to
+        /// `LabBoardRowsPlacement`: never at the foot here, nothing made up.
+        private static let gap = ["--lab-board-gap", "--lab-board-undecided"].contains {
+            ProcessInfo.processInfo.arguments.contains($0)
+        }
+
+        private var last: Rows?
+        /// Whether the rows sit at the card's foot while it is taller than they are.
+        private(set) var footed = false
+        /// Under Reduce Motion, what the card's first place counts as: the rows gone from above the
+        /// team while at the foot, the places below it keeping theirs.
+        private(set) var base = 0
+        /// Whether the card shrinks with its rows at its foot, the list a frame behind: the card keeps
+        /// to the foot of its row meanwhile.
+        var sinking = false
+        /// Until when the card's height springs.
+        var springsUntil = Date.distantPast
+
+        /// The rows as an update leaves them, whether the card fitted them, and its place on screen.
+        func note(_ rows: Rows, fitted: Bool, exposure: LabBoardExposure) {
+            if fitted, springsUntil <= .now {
+                footed = !Self.gap && exposure.below == 0 && exposure.above >= LabBoardExposure.most
+            }
+            guard rows != last else { return }
+            if footed, let before = last?.ids.count, rows.ids.count < before {
+                base += before - rows.ids.count
+            }
+            last = rows
+        }
+    }
+
+    /// Places a board's rows on its card as `LabBoardHold` says. Off the main thread, at times.
     private struct LabBoardRowsPlacement: Layout {
+        let footed: Bool
+        /// The card's place on screen as the list moves, none under Reduce Motion: for
+        /// `--lab-board-undecided`, the rows' place as before it was decided as the wait began.
         let exposure: LabBoardExposure
-        private static let gap = ProcessInfo.processInfo.arguments.contains("--lab-board-gap")
+        private static let undecided = ProcessInfo.processInfo.arguments.contains("--lab-board-undecided")
 
         func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
             proposal.replacingUnspecifiedDimensions()
@@ -768,7 +848,10 @@
             for rows in subviews {
                 let size = rows.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
                 let spare = bounds.height - size.height
-                let atFoot = !Self.gap && spare > 0 && spare <= exposure.above && spare > exposure.below
+                let atFoot =
+                    Self.undecided
+                    ? spare > 0 && spare <= exposure.above && spare > exposure.below
+                    : footed && spare > 0.5
                 rows.place(
                     at: CGPoint(x: bounds.minX, y: atFoot ? bounds.maxY - size.height : bounds.minY),
                     anchor: .topLeading,
@@ -786,7 +869,7 @@
         var below: CGFloat = Self.most
 
         private static let step: CGFloat = 50
-        private static let most: CGFloat = 600
+        static let most: CGFloat = 600
 
         init() {}
 
@@ -819,22 +902,35 @@
     /// its foot, in 3 of 4 under Reduce Motion. So a board's height waits for that animation to be
     /// over, its card a moment taller or shorter than its rows: in none of 28 runs since did the list
     /// set itself at its top but within the pass that brings the section in, never drawn.
+    ///
+    /// Under Reduce Motion, a board that grows in an update where another shrinks waits three frames
+    /// more: when the second pursuit athlete out of the race went below, « Hors course » on screen,
+    /// his row leaving the board above for that one, both took their heights in the same pass and the
+    /// list showed its top for a frame in 5 runs of 6; in none of 6 since. With the shrink springing,
+    /// in none of 5 (`--lab-board-same-pass` resizes them in the same pass, to measure against).
     @MainActor enum LabBoardSprings {
         /// About how long `LabBoard`'s spring moves a height.
         static let settle: TimeInterval = 0.6
         /// About how long the list animates a section or a row coming in or going: 27 or 28 frames,
         /// measured.
         static let sectionSettle: TimeInterval = 0.5
+        /// How long a board that grows waits for one that shrinks in the same update: three frames.
+        private static let afterShrink: TimeInterval = 0.05
         /// `--lab-board-together`: every board's height on its way at once, to measure against.
         private static let together = ProcessInfo.processInfo.arguments.contains("--lab-board-together")
         /// `--lab-board-unsettled`: a board's height on its way while the list brings a section in, to
         /// measure against.
         private static let unsettled = ProcessInfo.processInfo.arguments.contains("--lab-board-unsettled")
+        /// `--lab-board-same-pass`: a board that grows takes its height in the pass where another
+        /// shrinks at once, to measure against.
+        private static let samePass = ProcessInfo.processInfo.arguments.contains("--lab-board-same-pass")
         /// Until when a board's height springs.
         private static var busy = Date.distantPast
         /// Until when the list animates a section or a row coming in or going.
         private static var sectioning = Date.distantPast
         private static var shrank = false
+        /// Whether a board of the update shrinks at once, which one that grows waits for.
+        private static var shrankAtOnce = false
         private static var growing: [(springs: Bool, apply: (Bool) -> Bool)] = []
         private static var waiting = false
 
@@ -846,9 +942,11 @@
                 return
             }
             shrank = true
+            if !springs, !samePass { shrankAtOnce = true }
             endOfUpdate()
             let shrink = { @MainActor @Sendable in
                 notesSections()
+                if sectioning > .now { LabBoardList.dragIfAsked() }
                 if springs { springWhenFree(apply) } else { once(after: sectioning) { _ = apply(false) } }
             }
             if unsettled { shrink() } else { DispatchQueue.main.async(execute: shrink) }
@@ -888,13 +986,18 @@
                 once(after: sectioning) {
                     let alone = !shrank && growing.count == 1 && busy <= .now
                     let grown = growing
+                    let waits = shrankAtOnce && !grown.isEmpty
                     shrank = false
+                    shrankAtOnce = false
                     growing = []
                     waiting = false
-                    for board in grown {
-                        let springs = alone && board.springs
-                        if board.apply(springs), springs { busy = .now + settle }
+                    let grow = {
+                        for board in grown {
+                            let springs = alone && board.springs
+                            if board.apply(springs), springs { busy = .now + settle }
+                        }
                     }
+                    if waits { once(after: .now + afterShrink, grow) } else { grow() }
                 }
             }
         }
@@ -931,24 +1034,110 @@
             return !shape.isEmpty && now != shape
         }
 
-        /// An empty view behind a board that hands the list holding it over.
+        /// What a board's card gives up that the list has yet to make up, the board's row, its height
+        /// as the list last laid it out, and until when.
+        private static var owed: CGFloat = 0
+        private static weak var owing: UICollectionViewCell?
+        private static var owingHeight: CGFloat = 0
+        private static var owedUntil = Date.distantPast
+        private static var sizes: NSKeyValueObservation?
+
+        /// A board's card shrinks by `amount`, at once or in a spring `duration` long, the room it gives
+        /// up above the screen: as the list takes each new height of the board's `cell`, a frame after
+        /// the card's, it scrolls back as much, in the same pass, nothing on screen moving. See
+        /// `LabBoardHold`.
+        static func makeUp(_ amount: CGFloat, of cell: UICollectionViewCell?, over duration: TimeInterval) {
+            guard let list, let cell, let height = laidOut(cell), amount > 0 else { return }
+            owed = amount
+            owing = cell
+            owingHeight = height
+            owedUntil = .now + duration + 0.25
+            guard sizes == nil else { return }
+            // Set as the list lays out its rows, before it draws them.
+            sizes = list.observe(\.contentSize, options: [.old, .new]) { _, change in
+                guard change.oldValue != change.newValue else { return }
+                MainActor.assumeIsolated { LabBoardList.sized() }
+            }
+        }
+
+        /// `cell`'s height as the list lays it out.
+        private static func laidOut(_ cell: UICollectionViewCell) -> CGFloat? {
+            guard let list, let path = list.indexPath(for: cell) else { return nil }
+            return list.layoutAttributesForItem(at: path)?.size.height
+        }
+
+        /// The list's content took a new height: what the board's row gave up of what it owes, made up.
+        private static func sized() {
+            guard owed > 0, let list, let cell = owing, let height = laidOut(cell) else { return }
+            guard Date.now < owedUntil else {
+                owed = 0
+                return
+            }
+            let step = min(owed, owingHeight - height)
+            owingHeight = height
+            guard step > 0 else { return }
+            owed -= step
+            let y = list.contentOffset.y
+            if LabScrollProbe.enabled { print("XMAKEUP f=\(LabScrollProbe.frame) y=\(y) by=\(step)") }
+            let target = CGPoint(x: list.contentOffset.x, y: max(-list.adjustedContentInset.top, y - step))
+            if list.isTracking || list.isDecelerating {
+                list.contentOffset = target
+            } else {
+                // Which also stops the scroll back the list starts, at its foot, as its content shrinks
+                // at once: on top of what is made up here, it took the rows down 13 points after a row
+                // folded, under Reduce Motion, 168 at accessibility extra large.
+                list.setContentOffset(target, animated: false)
+            }
+        }
+
+        /// `--lab-board-drag <points>`: the list scrolled that far, a tenth of a second into each wait
+        /// for a section to come in, over a fifth, as a reader's finger would, to measure what the rows
+        /// do then.
+        private static let drag = labLaunchArgument(after: "--lab-board-drag").flatMap(Double.init)
+
+        static func dragIfAsked() {
+            guard let drag, let list else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(100))
+                let start = list.contentOffset.y
+                for step in 1...12 {
+                    list.contentOffset.y = start + drag * Double(step) / 12
+                    try? await Task.sleep(for: .milliseconds(16))
+                }
+            }
+        }
+
+        /// An empty view behind a board that hands the list holding it over, and the board its row.
         struct Finder: UIViewRepresentable {
+            let measure: LabBoardMeasure
+
             func makeUIView(context: Context) -> FinderView {
                 let view = FinderView()
                 view.isUserInteractionEnabled = false
+                view.measure = measure
                 return view
             }
 
-            func updateUIView(_ view: FinderView, context: Context) {}
+            func updateUIView(_ view: FinderView, context: Context) {
+                view.measure = measure
+            }
 
             final class FinderView: UIView {
+                weak var measure: LabBoardMeasure?
+
                 override func didMoveToWindow() {
                     super.didMoveToWindow()
                     var view = superview
-                    while let current = view, !(current is UICollectionView) { view = current.superview }
+                    var cell: UICollectionViewCell?
+                    while let current = view, !(current is UICollectionView) {
+                        cell = cell ?? current as? UICollectionViewCell
+                        view = current.superview
+                    }
+                    if let cell { measure?.cell = cell }
                     guard let found = view as? UICollectionView, found !== LabBoardList.list else { return }
                     LabBoardList.list = found
                     LabBoardList.shape = []
+                    LabBoardList.sizes = nil
                 }
             }
         }
