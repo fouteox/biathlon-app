@@ -64,6 +64,35 @@ extension ModelContext {
             for favorite in existing { delete(favorite) }
         }
     }
+
+    /// Moves the nations saved under a former code, Romania's `ROM` from an athlete of the time, to
+    /// the code they race under today: the one the nation's screen saves, and the standings, the
+    /// results and the server's start lists give. A nation also saved under today's code is kept
+    /// once, at the place of the earlier. Run as the favorites load, it finds nothing left to move
+    /// after the first time.
+    func moveNationsToCurrentCodes() {
+        let raw = Favorite.Kind.nation.rawValue
+        let nations: [Favorite]
+        do {
+            nations = try fetch(FetchDescriptor<Favorite>(predicate: #Predicate { $0.kindRaw == raw }))
+        } catch {
+            Logger.data.error("Looking up the nation favorites failed: \(String(describing: error), privacy: .public)")
+            return
+        }
+        var byCode = Dictionary(nations.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        for favorite in nations {
+            let code = Nation.currentCode(favorite.key)
+            guard code != favorite.key else { continue }
+            if let kept = byCode[code] {
+                kept.addedAt = min(kept.addedAt, favorite.addedAt)
+                delete(favorite)
+            } else {
+                favorite.key = code
+                favorite.nation = code
+                byCode[code] = favorite
+            }
+        }
+    }
 }
 
 extension Favorite {
