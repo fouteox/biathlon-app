@@ -54,6 +54,35 @@ struct NationTests {
         #expect(Nation.localizedName(code, locale: Locale(identifier: locale)) == name)
     }
 
+    /// Where the system names the region, "China mainland", "Taiwan", "United Kingdom", the app
+    /// names the nation as the IOC and the IBU do: in every region of a language, and in the
+    /// language alone, as the press searches ask (`NewsTopic.query`).
+    @Test(arguments: [
+        ("CHN", "fr_FR", "Chine"), ("CHN", "en_US", "China"), ("CHN", "de_DE", "China"), ("chn", "fr_CA", "Chine"),
+        ("CHN", "de", "China"), ("TPE", "fr_FR", "Chinese Taipei"), ("TPE", "en_US", "Chinese Taipei"),
+        ("TPE", "de_AT", "Chinese Taipei"), ("GBR", "fr_FR", "Grande-Bretagne"), ("GBR", "en_GB", "Great Britain"),
+        ("GBR", "de_CH", "Großbritannien"),
+    ])
+    func nationsAreNamedAsTheyRace(code: String, locale: String, name: String) {
+        #expect(Nation.localizedName(code, locale: Locale(identifier: locale)) == name)
+    }
+
+    /// The app's languages (Biathlon.xcodeproj/project.xcproj, `localizations`).
+    static let languages = ["en", "fr", "de"]
+
+    /// Every nation has a name of its own in each of the app's languages, and each name the app
+    /// gives instead of the system's is in all of them.
+    @Test(arguments: languages)
+    func everyNationHasAName(language: String) {
+        let locale = Locale(identifier: language)
+        let names = Nation.iso.keys.map { ($0, Nation.localizedName($0, locale: locale)) }
+        for (code, name) in names {
+            #expect(!name.isEmpty && name != code, "\(code)")
+        }
+        #expect(Set(names.map(\.1)).count == names.count)
+        #expect(Nation.names.values.allSatisfy { $0[language] != nil })
+    }
+
     @Test func unknownCodeNamesItself() {
         #expect(Nation.localizedName("AIN", locale: Locale(identifier: "fr_FR")) == "AIN")
     }
