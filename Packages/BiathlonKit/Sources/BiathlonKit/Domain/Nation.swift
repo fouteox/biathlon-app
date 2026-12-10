@@ -33,10 +33,22 @@ public enum Nation {
         "VAN": "VU", "VEN": "VE", "VIE": "VN", "VIN": "VC", "YEM": "YE", "ZAM": "ZM", "ZIM": "ZW",
     ]
 
-    /// Flag emoji of an IOC code, or `nil` when the code is unknown.
+    /// The codes of the IBU's archives that name a nation racing under another today: `ROM`,
+    /// Romania's in the Nations Cup until 2003-04, and still its athletes' of the time.
+    static let formerCodes = ["ROM": "ROU"]
+
+    /// Flag emoji of an IOC code, or `nil` when the code is unknown. The nations of `names` that no
+    /// country of today stands for have none: no emoji is theirs, and those of their retired ISO
+    /// codes, `SU` or `DD`, show as two letters.
     public static func flag(_ code: String?) -> String? {
-        guard let code, let iso = iso[code.uppercased()] else { return nil }
+        guard let code, let iso = iso[current(code)] else { return nil }
         return flag(region: iso)
+    }
+
+    /// The code the nation races under today.
+    private static func current(_ code: String) -> String {
+        let ioc = code.uppercased()
+        return formerCodes[ioc] ?? ioc
     }
 
     /// Flag emoji of an ISO 3166 code, or `nil` when the code isn't two letters.
@@ -51,19 +63,46 @@ public enum Nation {
     /// "China, Festland" in German, where CLDR 48 has "China", « Chine » and "China". Every other
     /// nation keeps the system's name, which is CLDR's: Taiwan and the United Kingdom, not the
     /// IOC's "Chinese Taipei" and "Great Britain".
+    ///
+    /// Then the nations of the IBU's archives that no country of today stands for: states gone
+    /// since, the teams of the former Soviet republics in 1992, and the IBU's refugee team. Neither
+    /// CLDR 49 nor the system names them, on any platform: they have no region, and the system
+    /// names a retired ISO code after a country that took it over, `SU` "Russia", `DD` "Germany",
+    /// `YU` and `CS` "Serbia". Each has the name the results of its time give it in each language,
+    /// and no flag.
     static let names: [String: [String: String]] = [
-        "CHN": ["en": "China", "fr": "Chine", "de": "China"]
+        "CHN": ["en": "China", "fr": "Chine", "de": "China"],
+        // In the World Cup until 1991-92.
+        "URS": ["en": "Soviet Union", "fr": "Union soviétique", "de": "Sowjetunion"],
+        // Until 1989-90.
+        "GDR": ["en": "East Germany", "fr": "RDA", "de": "DDR"],
+        // Until 1990-91.
+        "FRG": ["en": "West Germany", "fr": "RFA", "de": "BR Deutschland"],
+        // Until December 1992.
+        "TCH": ["en": "Czechoslovakia", "fr": "Tchécoslovaquie", "de": "Tschechoslowakei"],
+        // Until 1991-92.
+        "YUG": ["en": "Yugoslavia", "fr": "Yougoslavie", "de": "Jugoslawien"],
+        // The former Soviet republics in the World Cup and the World Championships of 1991-92.
+        "CIS": ["en": "Commonwealth of Independent States", "fr": "CEI", "de": "GUS"],
+        // The same at the 1992 Olympics in Albertville, the IOC's Unified Team.
+        "EUN": ["en": "Unified Team", "fr": "Équipe unifiée", "de": "Vereintes Team"],
+        // In the Nations Cup from 2003-04 to 2005-06.
+        "SCG": ["en": "Serbia and Montenegro", "fr": "Serbie-et-Monténégro", "de": "Serbien und Montenegro"],
+        // Since 2024-25: athletes a country has granted refugee status, entered by its federation.
+        "BRT": ["en": "Biathlon Refugee Team", "fr": "Équipe des réfugiés", "de": "Flüchtlingsteam"],
     ]
 
     /// The nation's name in the locale's language: the country's when the system names its region
     /// otherwise, else its region's from its ISO code, or the IOC code when it has none (`AIN`,
-    /// Individual Neutral Athletes).
+    /// Individual Neutral Athletes). A nation of `names` without a region keeps its English name
+    /// in the other languages.
     public static func localizedName(_ code: String, locale: Locale = .current) -> String {
-        let ioc = code.uppercased()
-        if let language = locale.language.languageCode?.identifier, let name = names[ioc]?[language] {
+        let ioc = current(code)
+        let table = names[ioc]
+        if let language = locale.language.languageCode?.identifier, let name = table?[language] {
             return name
         }
-        return iso[ioc].flatMap { locale.localizedString(forRegionCode: $0) } ?? code
+        return iso[ioc].flatMap { locale.localizedString(forRegionCode: $0) } ?? table?["en"] ?? code
     }
 
     /// The nation's localized name preceded by its flag.

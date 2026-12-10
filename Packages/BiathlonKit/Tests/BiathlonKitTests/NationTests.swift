@@ -86,20 +86,76 @@ struct NationTests {
         }
     }
 
+    /// The nations of the IBU's archives that no country of today stands for have a name in each of
+    /// the app's languages, in every region of it, and no flag.
+    @Test(arguments: [
+        ("URS", "Soviet Union", "Union soviétique", "Sowjetunion"),
+        ("GDR", "East Germany", "RDA", "DDR"),
+        ("FRG", "West Germany", "RFA", "BR Deutschland"),
+        ("TCH", "Czechoslovakia", "Tchécoslovaquie", "Tschechoslowakei"),
+        ("YUG", "Yugoslavia", "Yougoslavie", "Jugoslawien"),
+        ("CIS", "Commonwealth of Independent States", "CEI", "GUS"),
+        ("EUN", "Unified Team", "Équipe unifiée", "Vereintes Team"),
+        ("SCG", "Serbia and Montenegro", "Serbie-et-Monténégro", "Serbien und Montenegro"),
+        ("BRT", "Biathlon Refugee Team", "Équipe des réfugiés", "Flüchtlingsteam"),
+    ])
+    func formerNationsHaveTheirNames(code: String, english: String, french: String, german: String) {
+        let names = [
+            "en_US": english, "en_GB": english, "fr_FR": french, "fr_CA": french, "de_DE": german, "de_CH": german,
+        ]
+        for (locale, name) in names {
+            #expect(Nation.localizedName(code, locale: Locale(identifier: locale)) == name, "\(locale)")
+        }
+        #expect(Nation.localizedName(code.lowercased(), locale: Locale(identifier: "fr_FR")) == french)
+        // In another language, the English name rather than the code.
+        #expect(Nation.localizedName(code, locale: Locale(identifier: "es_ES")) == english)
+        #expect(Nation.flag(code) == nil)
+        #expect(Nation.namedTitle(code, locale: Locale(identifier: "fr_FR")) == french)
+    }
+
+    /// `ROM`, Romania's code in the IBU's archives until 2003-04, is Romania's: its name and its flag.
+    @Test func romaniaKeepsItsFormerCode() {
+        #expect(Nation.flag("ROM") == "🇷🇴")
+        #expect(Nation.flag("rom") == "🇷🇴")
+        #expect(Nation.localizedName("ROM", locale: Locale(identifier: "en_US")) == "Romania")
+        #expect(Nation.localizedName("ROM", locale: Locale(identifier: "fr_FR")) == "Roumanie")
+        #expect(Nation.localizedName("ROM", locale: Locale(identifier: "de_DE")) == "Rumänien")
+        #expect(Nation.namedTitle("ROM", locale: Locale(identifier: "fr_FR")) == "🇷🇴 Roumanie")
+    }
+
     /// The app's languages (Biathlon.xcodeproj/project.xcproj, `localizations`).
     static let languages = ["en", "fr", "de"]
 
-    /// Every nation has a name of its own in each of the app's languages, and each name the app
-    /// gives instead of the system's is in all of them.
+    /// Every nation has a name of its own in each of the app's languages: the one of `Nation.names`
+    /// when it has one, which has all of them. A former code has the name of the code that
+    /// replaced it.
     @Test(arguments: languages)
     func everyNationHasAName(language: String) {
         let locale = Locale(identifier: language)
-        let names = Nation.iso.keys.map { ($0, Nation.localizedName($0, locale: locale)) }
+        let codes = Set(Nation.iso.keys).union(Nation.names.keys)
+        let names = codes.map { ($0, Nation.localizedName($0, locale: locale)) }
         for (code, name) in names {
             #expect(!name.isEmpty && name != code, "\(code)")
         }
         #expect(Set(names.map(\.1)).count == names.count)
-        #expect(Nation.names.values.allSatisfy { $0[language] != nil })
+        for (code, table) in Nation.names {
+            #expect(table[language] != nil, "\(code)")
+            #expect(Nation.localizedName(code, locale: locale) == table[language], "\(code)")
+        }
+        for (former, current) in Nation.formerCodes {
+            #expect(Nation.iso[former] == nil && Nation.names[former] == nil, "\(former)")
+            #expect(Nation.localizedName(former, locale: locale) == Nation.localizedName(current, locale: locale))
+        }
+    }
+
+    /// The system has no name for the retired ISO codes of the nations gone: it names each after a
+    /// country that took it over. Should it name them one day, their names could come from it.
+    @Test func theSystemNamesRetiredCodesAfterASuccessor() {
+        let french = Locale(identifier: "fr_FR")
+        #expect(french.localizedString(forRegionCode: "SU") == "Russie")
+        #expect(french.localizedString(forRegionCode: "DD") == "Allemagne")
+        #expect(french.localizedString(forRegionCode: "YU") == "Serbie")
+        #expect(french.localizedString(forRegionCode: "CS") == "Serbie")
     }
 
     @Test func unknownCodeNamesItself() {
