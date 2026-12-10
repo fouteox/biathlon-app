@@ -110,7 +110,8 @@ const MASS_START_60 = "M6";
  *   loops of 2.5 km for men, 12 km in loops of 2 km for women, as its C82s give them. A mass
  *   start's 15 km are 5 loops of 3 km.
  * - Without its `RaceId`, a race of 4 shootings may be either: it gets no loop rather than a wrong
- *   one, and the app keeps a flat course.
+ *   one, and the app keeps a flat course. So does a race without its shootings, whose loops can't
+ *   be counted.
  */
 export function loopKm(race: RaceDistance): number | undefined {
   const stated = [...(race.course ?? "").matchAll(/(\d+)\s*x\s*(\d+(?:\.\d+)?)\s*km/gi)];
@@ -120,9 +121,11 @@ export function loopKm(race: RaceDistance): number | undefined {
   const leg = Number.parseFloat((race.km ?? "").split(/x/i).at(-1) ?? "");
   if (!Number.isFinite(leg) || leg <= 0) return undefined;
   const discipline = race.RaceId && race.RaceId.length >= 18 ? race.RaceId.slice(16, 18) : undefined;
-  if (discipline === undefined && race.NrShootings === 4) return undefined;
-  const loops = discipline === MASS_START_60 ? 6 : (race.NrShootings ?? 0) + 1;
-  return Math.round((leg / loops) * 10) / 10;
+  if (discipline === MASS_START_60) return Math.round((leg / 6) * 10) / 10;
+  const shootings = race.NrShootings;
+  if (shootings === undefined || shootings === null) return undefined;
+  if (discipline === undefined && shootings === 4) return undefined;
+  return Math.round((leg / (shootings + 1)) * 10) / 10;
 }
 
 /** The venue's loop closest to `km`, within 250 m: none when the venue's data lacks it. */

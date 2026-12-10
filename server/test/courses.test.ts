@@ -137,6 +137,11 @@ describe("loopKm", () => {
     expect(loopKm({ km: "15", NrShootings: 4 })).toBeUndefined();
     expect(loopKm({ RaceId: "BT2526SWRL", km: "15", NrShootings: 4 })).toBeUndefined();
     expect(loopKm({ course: "2 x 3.0km yellow, 3 x 2.5km green", km: "13.5", NrShootings: 4 })).toBeUndefined();
+    // A sprint without its shootings: its loops can't be counted.
+    expect(loopKm({ RaceId: "BT2627SWRLCP01SWSP", km: "7.5" })).toBeUndefined();
+    expect(loopKm({ RaceId: "BT2627SWRLCP01SWSP", km: "7.5", NrShootings: null })).toBeUndefined();
+    // A mass start 60's loops don't depend on them.
+    expect(loopKm({ RaceId: "BT2526SIBUCP03SMM6", km: "15" })).toBe(2.5);
   });
 
   it("knows no loop without a distance", () => {
