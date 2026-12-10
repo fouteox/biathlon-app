@@ -123,6 +123,13 @@ struct NationTests {
         #expect(Nation.namedTitle("ROM", locale: Locale(identifier: "fr_FR")) == "🇷🇴 Roumanie")
     }
 
+    /// A former code leads to the nation of today, whose code the standings give its athletes; any
+    /// other code is its own, a nation gone included.
+    @Test(arguments: [("ROM", "ROU"), ("rom", "ROU"), ("ROU", "ROU"), ("FRA", "FRA"), ("nor", "NOR"), ("URS", "URS")])
+    func formerCodesLeadToTheNationOfToday(code: String, current: String) {
+        #expect(Nation.currentCode(code) == current)
+    }
+
     /// The app's languages (Biathlon.xcodeproj/project.xcproj, `localizations`).
     static let languages = ["en", "fr", "de"]
 

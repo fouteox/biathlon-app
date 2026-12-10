@@ -17,8 +17,10 @@ struct NationView: View {
     @State private var pane = ScreenPane.main
     @AppStorage(PressLanguage.storageKey) private var pressLanguage = PressLanguage.automatic
 
+    /// A former code, Romania's `ROM` on its athletes of the time, opens on the nation of today,
+    /// under whose code the standings list its athletes.
     init(nation: String, category: RaceCategory, circuit: Circuit) {
-        self.nation = nation
+        self.nation = Nation.currentCode(nation)
         self.circuit = circuit
         _category = State(initialValue: category)
     }

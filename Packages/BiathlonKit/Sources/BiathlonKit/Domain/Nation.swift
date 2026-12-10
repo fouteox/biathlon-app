@@ -41,12 +41,13 @@ public enum Nation {
     /// country of today stands for have none: no emoji is theirs, and those of their retired ISO
     /// codes, `SU` or `DD`, show as two letters.
     public static func flag(_ code: String?) -> String? {
-        guard let code, let iso = iso[current(code)] else { return nil }
+        guard let code, let iso = iso[currentCode(code)] else { return nil }
         return flag(region: iso)
     }
 
-    /// The code the nation races under today.
-    private static func current(_ code: String) -> String {
+    /// The code, in capitals, the nation races under today: `ROU` for `ROM`, which the standings of
+    /// today never give.
+    public static func currentCode(_ code: String) -> String {
         let ioc = code.uppercased()
         return formerCodes[ioc] ?? ioc
     }
@@ -97,7 +98,7 @@ public enum Nation {
     /// Individual Neutral Athletes). A nation of `names` without a region keeps its English name
     /// in the other languages.
     public static func localizedName(_ code: String, locale: Locale = .current) -> String {
-        let ioc = current(code)
+        let ioc = currentCode(code)
         let table = names[ioc]
         if let language = locale.language.languageCode?.identifier, let name = table?[language] {
             return name
