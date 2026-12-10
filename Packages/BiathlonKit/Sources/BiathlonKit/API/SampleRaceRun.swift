@@ -422,11 +422,7 @@
                     order = athletes.indices.sorted {
                         strengths[$0] + 0.2 * Self.unit($0, 2) < strengths[$1] + 0.2 * Self.unit($1, 2)
                     }
-                    var gap = 0.0
-                    starts = order.indices.map { place in
-                        defer { gap += Self.startGap(place: place, of: order.count) }
-                        return start + gap
-                    }
+                    starts = Self.startGaps(count: order.count).map { start + $0 }
                 default:
                     // Thirty seconds apart, the strong ones spread through the field.
                     order = athletes.indices.sorted { Self.unit($0, 4) < Self.unit($1, 4) }
@@ -542,15 +538,21 @@
             /// A runner's form; `accuracy` for every round when they shoot worse than any.
             private func form(index: Int, leg: Int, strength: Double, shooting accuracy: Double?) -> Form {
                 let men = category != .women
-                // Metres a second on rolling terrain: about 7.45 for the best man, 6.65 for the best
-                // woman; over a whole lap, climbs and descents, some 7 % less.
+                // Metres a second on rolling terrain: about 7.45 for the best man, 6.4 for the best
+                // woman, so that over the course she skis some 12 % slower than he does, as the
+                // World Cup's best women do (Luchsinger et al. 2018; Björklund and Laaksonen 2022);
+                // over a whole lap, climbs and descents, some 7 % less.
                 let speed =
-                    (men ? 7.45 : 6.65) * (1 - Self.spread(of: format) * strength)
+                    (men ? 7.45 : 6.4) * (1 - Self.spread(of: format, category: category) * strength)
                     * (1 + 0.01 * (Self.unit(index, 6) - 0.5))
+                // Some 85 % of rounds hit prone and 77 % standing, as in the World Cup's pursuits
+                // and the Games' mass starts and pursuits of 2022 and 2026: about 3.7 misses a race,
+                // half the field clean at the first shooting; a mass start's thirty, side by side on
+                // the range, miss more standing (Heinrich et al. 2022), some 1.5 times a shooting.
                 return Form(
                     index: index, leg: leg, strength: strength, speed: speed,
-                    prone: accuracy ?? (0.95 - 0.08 * Self.unit(index, 7)),
-                    standing: accuracy ?? (0.88 - 0.12 * Self.unit(index, 8)))
+                    prone: accuracy ?? (0.9 - 0.1 * Self.unit(index, 7)),
+                    standing: accuracy ?? (0.84 - 0.14 * Self.unit(index, 8) - (format == .massStart ? 0.06 : 0)))
             }
 
             /// The runner's leg alone, from their set-off: each lap over the terrain at their own pace,
@@ -707,7 +709,10 @@
                     Self.unit(skiers[skier].form.index, leg, lap, number, salt)
                 }
                 func spacing(_ skier: Int) -> TimeInterval {
-                    tight ? 0.15 + 0.3 * draw(skier, 21) : 0.3 + 0.4 * draw(skier, 21)
+                    // Into the range in single file.
+                    !tight
+                        ? 0.3 + 0.4 * draw(skier, 21)
+                        : endsLap ? 0.2 + 0.3 * draw(skier, 21) : 0.15 + 0.3 * draw(skier, 21)
                 }
                 let order = skiers.indices.sorted {
                     (skiers[$0].start, skiers[$0].place) < (skiers[$1].start, skiers[$1].place)
@@ -777,33 +782,40 @@
             static let catchGap: TimeInterval = 3
 
             /// How much slower than the strongest can a pack skis while laps remain, by format: a
-            /// mass start's waits for the range, a pursuit's chases. On a `commonStart`'s first climbs,
-            /// as slow as most of the field can climb: nobody attacks so early, and a climb sets the
-            /// climbers further apart than any flat.
+            /// mass start's waits for the range, until the race is on past the second shooting; a
+            /// relay's first leg strings out as the Games' do, its 20th team some 90 s behind at the
+            /// exchange; a pursuit's chases. On a `commonStart`'s first climbs, as slow as most of
+            /// the field can climb: nobody attacks so early, and a climb sets the climbers further
+            /// apart than any flat.
             static func slack(of format: Format, lap: Int, climb: Bool, commonStart: Bool) -> Double {
-                if commonStart, climb { return format == .massStart ? 0.12 : 0.08 }
+                if commonStart, climb { return format == .massStart ? 0.12 : 0.05 }
                 return switch format {
-                case .massStart: lap == 1 ? 0.035 : 0.025
-                case .relay: lap == 1 ? 0.03 : 0.02
+                case .massStart: lap == 1 ? 0.035 : lap == 2 ? 0.025 : 0.01
+                case .relay: lap == 1 ? 0.02 : 0.01
                 default: 0.025
                 }
             }
 
             /// How much slower on rolling terrain than the best the weakest of the field skis, which a
-            /// climb nearly doubles: a mass start's thirty are the best, the closest, and a relay's
-            /// nations closer than a sprint's whole field.
-            static func spread(of format: Format) -> Double {
-                switch format {
-                case .massStart: 0.03
-                case .relay: 0.045
+            /// climb nearly doubles: a mass start's thirty are the best, the closest, a pursuit's
+            /// sixty the sprint's best, a relay's nations closer than a sprint's whole field. The best
+            /// men ski closer than the best women: in the World Cup's pursuits, the 10th and the 20th
+            /// fastest of the first thirty on the course lose some 1.7 and 2.7 % to the fastest man,
+            /// 3.3 and 5.2 % to the fastest woman (the data of Luchsinger et al. 2020).
+            static func spread(of format: Format, category: RaceCategory) -> Double {
+                let women = category == .women
+                return switch format {
+                case .massStart: women ? 0.045 : 0.03
+                case .relay: women ? 0.065 : 0.055
+                case .pursuit: women ? 0.07 : 0.045
                 default: 0.07
                 }
             }
 
             /// When the athlete leaves the range after their last round: up, the rifle on the back, and
-            /// off the range.
+            /// skiing out to the range's exit.
             private func leave(index: Int, number: Int, after last: Date) -> Date {
-                last + 6 + 2.5 * Self.unit(index, number, 11)
+                last + (category == .women ? 9 : 8.5) + 2 * (Self.unit(index, number, 11) - 0.5)
             }
 
             /// Each lap's pace against the first's: a little slower each lap; head to head the first
@@ -812,21 +824,49 @@
                 (1 - 0.008 * Double(lap - 1)) * (headToHead && lap == 1 ? 1.015 : 1)
             }
 
-            /// A pursuit's start: behind the one before by their gap in the sprint, wider among the
-            /// first ten, the last few far behind.
-            static func startGap(place: Int, of count: Int) -> TimeInterval {
-                (place < 10 ? 1.5 + 6 * unit(place, 3) : 1 + 3.5 * unit(place, 3)) + (place > count - 4 ? 25 : 0)
+            /// A pursuit's start list: each behind the first by their gap in the sprint, to the
+            /// nearest second, as the start list rounds it, so that a few start together. As in the
+            /// sprints of the 2022 and 2026 Games, the first ten finish some 8 s apart on average,
+            /// a few nearly together and one or two some 20 s apart; then some 2 s apart: the 10th
+            /// some 70 s behind, the 30th some 115, the 60th some 170.
+            static func startGaps(count: Int) -> [TimeInterval] {
+                // The gaps from one to the next, by stretch of the list: an exponential law's draws,
+                // scaled so that the stretch spans what it does on average.
+                let stretches: [(places: Range<Int>, mean: TimeInterval)] = [
+                    (0..<9, 8), (9..<29, 2.15), (29..<count, 1.9),
+                ]
+                var steps: [TimeInterval] = []
+                for stretch in stretches where stretch.places.lowerBound < count - 1 {
+                    let places = stretch.places.clamped(to: 0..<(count - 1))
+                    let draws = places.map { -log(max(unit($0, 3), 1e-9)) }
+                    let scale = stretch.mean * Double(draws.count) / max(draws.reduce(0, +), 1e-9)
+                    steps += draws.map { $0 * scale }
+                }
+                var gap = 0.0
+                return (0..<count).map { place in
+                    defer { if place < steps.count { gap += steps[place] } }
+                    return gap.rounded()
+                }
             }
 
-            /// The rounds of a shooting from the arrival on the range: the first after the athlete
-            /// settles, then one every few seconds; in a relay, each spare round loaded by hand while
-            /// a target stands.
+            /// The rounds of a shooting from the arrival on the range: the first once the athlete has
+            /// settled on the mat, then one every few seconds; in a relay, each spare round loaded by
+            /// hand while a target stands. Clean, some 28 s on the mat for a man and 32 for a woman
+            /// (realbiathlon.com), some 39 and 44 s from the arrival to the way out: the IBU's range
+            /// time, some 48 and 53 s in the World Cup's pursuits, less the metres into the range
+            /// that the lap already skis. Each athlete their own rhythm, each shooting a few seconds
+            /// either way, so that over four shootings the 10th of the first thirty spends some 17 s
+            /// more on the range than the quickest, the 20th some 25, as there (the data of
+            /// Luchsinger et al. 2020).
             private func fire(
                 index: Int, number: Int, from arrival: Date, accuracy: Double, position: Course.Position
             ) -> [ShootingRun.Shot] {
-                // Each athlete's rhythm, from quick to slow: 31 to 55 s on the range when clean.
-                let rhythm = Self.unit(index, 16)
-                var at = arrival + (position == .prone ? 12 : 10) + 8 * rhythm + 4 * Self.unit(index, number, 12)
+                let women = category == .women
+                // The athlete's rhythm, and this shooting's: a standard normal law's draws.
+                let rhythm = Self.gaussian(Self.unit(index, 16), Self.unit(index, 28))
+                let moment = Self.gaussian(Self.unit(index, number, 12), Self.unit(index, number, 29))
+                let settle = (position == .prone ? 14 : 12) + (women ? 1.5 : 0) + rhythm + 2.8 * moment
+                var at = arrival + max(settle, 6)
                 var shots: [ShootingRun.Shot] = []
                 var standing = 5
                 for shot in 0..<(5 + course.spareRounds) {
@@ -836,7 +876,8 @@
                     let hit = Self.unit(index, number, shot, 14) < accuracy
                     if hit { standing -= 1 }
                     shots.append(ShootingRun.Shot(at: at, hit: hit))
-                    at += (position == .prone ? 2.4 : 2.7) + 2 * rhythm + Self.unit(index, number, shot, 15)
+                    at += max(
+                        (women ? 4.8 : 4.1) + 0.3 * rhythm + 0.4 * (Self.unit(index, number, shot, 15) - 0.5), 2.2)
                 }
                 return shots
             }
@@ -930,6 +971,11 @@
                     : ["Erik", "Louis", "Jonas", "Nils", "Marco", "Sindre", "Paul", "Felix", "Oskar", "Luca"]
             }
 
+            /// A standard normal law's draw from two draws from 0 to 1.
+            static func gaussian(_ first: Double, _ second: Double) -> Double {
+                (-2 * log(max(first, 1e-12))).squareRoot() * cos(2 * .pi * second)
+            }
+
             /// A draw from 0 to 1, the same for the same numbers on every run.
             static func unit(_ numbers: Int...) -> Double {
                 var state: UInt64 = 0x9E37_79B9_7F4A_7C15
@@ -987,7 +1033,7 @@
             let men = category != .women
             return SampleSkier(
                 mass: (men ? 75 : 61) + (men ? 10 : 8) * (Self.unit(index, 24) - 0.5) + 3.5,
-                climbing: 0.2 + 0.2 * Self.unit(index, 25), tuck: 0.22 + 0.1 * Self.unit(index, 26),
+                climbing: 0.25 + 0.1 * Self.unit(index, 25), tuck: 0.22 + 0.1 * Self.unit(index, 26),
                 cornering: 11.5 + 2.5 * Self.unit(index, 27))
         }
     }
