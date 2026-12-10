@@ -151,7 +151,9 @@ extension CupRow {
     }
 }
 
-/// A nation's flag, or its IOC code when no flag is known.
+/// A nation's flag, or its IOC code when no flag is known: a nation of the archives, the Soviet
+/// Union's `URS`, or the neutral athletes' `AIN`. VoiceOver reads either by the nation's name, which
+/// tells an athlete's nation: beside the nation's own name, hide it.
 struct NationMark: View {
     let code: String?
 
@@ -159,7 +161,15 @@ struct NationMark: View {
         if let flag = Nation.flag(code) {
             Text(flag)
         } else if let code {
-            Text(code).font(.caption).foregroundStyle(.secondary)
+            // In a flag's width, so the names after it line up with those after a flag, and read
+            // as a flag is, by the nation's name.
+            Text(verbatim: "🇺🇳")
+                .hidden()
+                .overlay {
+                    Text(code).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.5)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Nation.localizedName(code))
         }
     }
 }

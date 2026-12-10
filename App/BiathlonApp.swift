@@ -29,7 +29,10 @@ struct BiathlonApp: App {
                     await appDelegate.liveActivities.reconcileWhileActive()
                 }
         }
-        .modelContainer(for: Favorite.self, inMemory: appDelegate.runsOnSampleData)
+        // Before the screens and the sync of the Live Activity starts read the favorites.
+        .modelContainer(for: Favorite.self, inMemory: appDelegate.runsOnSampleData) { result in
+            if case .success(let container) = result { container.mainContext.moveNationsToCurrentCodes() }
+        }
     }
 }
 

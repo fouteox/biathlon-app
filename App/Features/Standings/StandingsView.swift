@@ -159,6 +159,8 @@ struct StandingRow: View {
                 HStack(spacing: 12) {
                     RankText(rank: row.rank).frame(width: rankWidth, alignment: .leading)
                     NationMark(code: row.isNation ? row.nation ?? row.name : row.nation)
+                        // A nation's name follows: read by it, the flag or the code would say it twice.
+                        .accessibilityHidden(row.isNation)
                 }
                 HStack(spacing: 12) {
                     RowName(
