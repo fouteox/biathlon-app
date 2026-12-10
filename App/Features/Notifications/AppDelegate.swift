@@ -27,7 +27,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// A Debug build launched with `--sample-data`, as the UI tests launch it, runs on the fictional data of
     /// `IBUClient.sample`, without a server, and keeps its favorites in memory: nothing it shows depends
     /// on the network or on an earlier launch. With `--sample-live` as well, one of its races is being run,
-    /// to see the live screens on any day.
+    /// to see the live screens on any day, and `--sample-speed 10` runs it ten times faster.
     let runsOnSampleData: Bool
 
     private var preferenceChanges: Task<Void, Never>?
@@ -43,7 +43,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let (client, server) = Self.clients(sampleData: runsOnSampleData, liveRace: liveRace)
         self.client = client
         self.server = server
-        liveRaces = Self.liveRaces(sampleData: runsOnSampleData, liveRace: liveRace, server: server)
+        liveRaces = Self.liveRaces(
+            sampleData: runsOnSampleData, liveRace: liveRace,
+            speed: Self.liveRaceSpeed(arguments: ProcessInfo.processInfo.arguments), server: server)
         athletes = Self.athletes(sampleData: runsOnSampleData, server: server)
         homeFeed = HomeFeedStore(client: client)
         // Siri's intents read the same data as the screens.
@@ -74,6 +76,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         #endif
     }
 
+    /// How many times faster than real time the sample's race is run: the number after
+    /// `--sample-speed`, from a hundredth to a thousand, once without it or with any other.
+    static func liveRaceSpeed(arguments: [String]) -> Double {
+        #if DEBUG
+            if let flag = arguments.firstIndex(of: "--sample-speed"), flag + 1 < arguments.count,
+                let speed = Double(arguments[flag + 1]), (0.01...1_000).contains(speed)
+            {
+                return speed
+            }
+        #endif
+        return 1
+    }
+
     /// The sample client, with a race being run when `liveRace` asks for one.
     static func clients(sampleData: Bool, liveRace: Bool = false) -> (ibu: IBUClient, server: ServerClient?) {
         #if DEBUG
@@ -83,11 +98,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return (IBUClient(archiveOf: server), server)
     }
 
-    /// The server, or the sample's race being run when `liveRace` asks for one: the sample has no
-    /// other race to follow.
-    static func liveRaces(sampleData: Bool, liveRace: Bool, server: ServerClient?) -> LiveRaceSource? {
+    /// The server, or the sample's race being run when `liveRace` asks for one, `speed` times faster
+    /// than real time: the sample has no other race to follow.
+    static func liveRaces(sampleData: Bool, liveRace: Bool, speed: Double = 1, server: ServerClient?)
+        -> LiveRaceSource?
+    {
         #if DEBUG
-            if sampleData { return liveRace ? .sample(now: .now) : nil }
+            if sampleData { return liveRace ? .sample(now: .now, speed: speed) : nil }
         #endif
         return server?.liveRaces
     }

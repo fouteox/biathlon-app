@@ -54,6 +54,22 @@ struct AppDelegateTests {
         #expect(try await calm.homeFeed(of: .worldCup, now: .now).live == nil)
     }
 
+    /// `--sample-speed` runs the sample's live race faster, in real time without it or with a speed it can't
+    /// read or keep to.
+    @Test func sampleLiveRaceCanRunFaster() {
+        #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-live", "--sample-speed", "10"]) == 10)
+        #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-live"]) == 1)
+        #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed"]) == 1)
+        #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed", "fast"]) == 1)
+        #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed", "0"]) == 1)
+        #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed", "inf"]) == 1)
+        #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed", "1e309"]) == 1)
+        #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed", "nan"]) == 1)
+        #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed", "1e-30"]) == 1)
+        #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed", "5000"]) == 1)
+        #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed", "0.5"]) == 0.5)
+    }
+
     /// The race screen follows the sample's live race shot by shot, and any other on the server.
     @Test func followsLiveRacesOnTheServerOrInTheSample() async throws {
         let (ibu, _) = AppDelegate.clients(sampleData: true, liveRace: true)

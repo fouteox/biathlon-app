@@ -2,12 +2,17 @@
     import Foundation
 
     extension LiveRaceSource {
-        /// The race `IBUClient.sample(now:liveRace: true)` has live, run in real time from its start,
-        /// 20 minutes before `now`, so that the live screens show shot by shot on any day: a connection
-        /// gets the race as it is, then each second's changes. Any other race has nothing to tell, as
-        /// on the server.
-        public static func sample(now: Date) -> LiveRaceSource {
+        /// The race `IBUClient.sample(now:liveRace: true)` has live, run from its start, 20 minutes
+        /// before `now`, so that the live screens show shot by shot on any day: a connection gets the
+        /// race as it is, then each second's changes. The race runs `speed` times faster than real
+        /// time from `now` on, its clock and `updatedAt` as well, to see it to the finish in a few
+        /// minutes. Any other race has nothing to tell, as on the server. `speed` must be positive.
+        public static func sample(now: Date, speed: Double = 1) -> LiveRaceSource {
             let live = SampleCircuits(now: now, liveRace: true).liveRace.map(SampleLiveRace.init)
+            let clock: @Sendable () -> Date = { now + Date.now.timeIntervalSince(now) * speed }
+            // A second of the race at each change, whatever its speed, from a millisecond to 100 s
+            // apart, which a `Duration` holds.
+            let tick = Duration.seconds(min(max(1 / speed, 0.001), 100))
             return LiveRaceSource { raceID in
                 AsyncThrowingStream { continuation in
                     guard let live, live.id == raceID else {
@@ -15,10 +20,10 @@
                         return
                     }
                     let task = Task {
-                        var race = live.race(at: .now)
+                        var race = live.race(at: clock())
                         continuation.yield(.race(race))
-                        while (try? await Task.sleep(for: .seconds(1))) != nil {
-                            let next = live.race(at: .now)
+                        while (try? await Task.sleep(for: tick)) != nil {
+                            let next = live.race(at: clock())
                             let changed = zip(next.athletes, race.athletes).filter { $0 != $1 }.map(\.0)
                             if !changed.isEmpty, let updatedAt = next.updatedAt {
                                 continuation.yield(.athletes(changed, updatedAt: updatedAt))
