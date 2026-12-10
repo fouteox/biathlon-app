@@ -18,6 +18,7 @@ import {
   type StartRegistration,
 } from "./liveStarts";
 import { isPurpose, issueChallenge } from "./challenges";
+import { courseRoute } from "./courses";
 import { authorize, pruneKeys, registerKey } from "./keys";
 import { channelFor, pruneChannels } from "./live";
 import { TV_COVERAGE } from "./tvCoverage";
@@ -69,6 +70,9 @@ export default {
       // Changes only with a deploy: an hour of staleness is harmless.
       return json({ coverage: TV_COVERAGE }, 200, { "cache-control": "public, max-age=3600" });
     }
+
+    const course = courseRoute(request, url);
+    if (course) return course;
 
     if (url.pathname === "/v1/athletes" && request.method === "GET") {
       return athleteIndex(url, env, ctx);

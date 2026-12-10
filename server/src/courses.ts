@@ -7,7 +7,8 @@ import COURSE_DATA from "./courses.json";
  * course map and placed on the ground against OpenStreetMap, then laid on the country's best public
  * terrain model, the Copernicus DEM elsewhere. A fix is a new build of the file and a deploy.
  *
- * Nothing serves it yet: `courseRoute` answers `/v1/courses` once the Worker's `fetch` calls it.
+ * `courseRoute` serves it at `/v1/courses`, every venue, and `/v1/courses/<venue>`, one venue by our
+ * key or its events' `Organizer`.
  */
 export interface Course {
   /** Our key for the venue: "hochfilzen". */

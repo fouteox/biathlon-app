@@ -1,3 +1,5 @@
+import { createExecutionContext } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import {
   COURSES,
@@ -10,6 +12,7 @@ import {
   reliefBetween,
   type CourseLoop,
 } from "../src/courses";
+import worker from "../src/index";
 
 // Event and Competition Rules, 1.4.10: a loop's total climb by its length, and for every loop a
 // height difference of at most 80 m and no single climb above 50 m.
@@ -271,5 +274,19 @@ describe("courseRoute", () => {
     expect(courseRoute(new Request(url, { method: "POST" }), url)).toBeUndefined();
     expect(get("/v1/courses/hochfilzen/2.5")).toBeUndefined();
     expect(get("/v1/tv-coverage")).toBeUndefined();
+  });
+});
+
+describe("GET /v1/courses", () => {
+  it("is answered by the Worker, a venue without data included", async () => {
+    const fetch = (path: string) =>
+      worker.fetch(new Request(`https://server.test${path}`), env, createExecutionContext());
+    const one = await fetch("/v1/courses/hochfilzen");
+    expect(one.status).toBe(200);
+    expect(await one.json()).toEqual(courseOf("hochfilzen"));
+    expect((await fetch("/v1/courses")).status).toBe(200);
+    const none = await fetch("/v1/courses/Le%20Grand%20Bornand");
+    expect(none.status).toBe(404);
+    expect(await none.json()).toEqual({ error: "no course for this venue" });
   });
 });
