@@ -1,0 +1,66 @@
+{
+  "venue": "hochfilzen",
+  "name": "Hochfilzen",
+  "organizers": ["Hochfilzen"],
+  "nation": "AUT",
+  "season": "2627",
+  "trace": "The organiser's 2026-27 course maps, through their distance markers every 200 m, placed against OpenStreetMap's trails",
+  "elevation": "Land Tirol's terrain model from airborne laser scanning, 1 m",
+  "attribution": [
+    "Elevation: Land Tirol, data.tirol.gv.at, CC BY 4.0",
+    "Placement: © OpenStreetMap contributors, ODbL"
+  ],
+  "documents": {
+    "sprint-women": {
+      "url": "https://www.biathlon-hochfilzen.at/files/content/Pl%C3%A4ne%20Strecke/Course%20Map%20-%207,5%20km%20WOMEN%20Sprint.pdf",
+      "file": "hochfilzen-2627-sprint-women.pdf",
+      "sha256": "59406f3f96a163885ade7a5e6e8aa9caf95fc00601761c254de4ce25b6b278d4"
+    }
+  },
+  "dem": {
+    "name": "Tirol DGM 1 m",
+    "kind": "url",
+    "file": "tirol-dgm-hochfilzen-1m.tif",
+    "url": "https://gis.tirol.gv.at/arcgis/services/Service_Public/terrain/MapServer/WCSServer?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE=9&CRS=EPSG:31255&RESPONSE_CRS=EPSG:31255&BBOX=-54766,257463,-51166,261063&RESX=1&RESY=1&FORMAT=GeoTIFF&INTERPOLATION=bilinear",
+    "zeroIsNodata": true
+  },
+  "osm": { "centre": [47.4748, 12.6378], "radius": 4000 },
+  "loops": [
+    {
+      "km": 2.5,
+      "verified": true,
+      "trace": {
+        "document": "sprint-women",
+        "method": "markers",
+        "page": 0,
+        "clip": [100, 200, 445, 505],
+        "via": [[181.3, 421.8, 1560]]
+      },
+      "placement": {
+        "anchor": [377.1, 343.5],
+        "at": [47.4751, 12.638],
+        "metresPerUnit": 1.765,
+        "rotationDeg": 45.356,
+        "shiftM": [0.0, 42.156]
+      },
+      "chart": {
+        "document": "sprint-women",
+        "page": 0,
+        "image": 1,
+        "x": [
+          [342, 0],
+          [3736, 7600]
+        ],
+        "y": [
+          [24, 1055],
+          [937, 990]
+        ],
+        "fill": "blue",
+        "columns": [345, 3733],
+        "fromM": 12,
+        "length": 2436
+      },
+      "published": { "c82": "2627 CP02 SWSP, 3 x 2.5 km", "hd": 31.5, "mc": 28, "tcPerLap": 80.7 }
+    }
+  ]
+}
