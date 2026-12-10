@@ -109,8 +109,8 @@
 
             var json: [String: Any] {
                 [
-                    "EventId": id, "ShortDescription": place, "Nat": nation, "Level": Int(circuit.level)!,
-                    "StartDate": start.formatted(.iso8601),
+                    "EventId": id, "ShortDescription": place, "Organizer": place, "Nat": nation,
+                    "Level": Int(circuit.level)!, "StartDate": start.formatted(.iso8601),
                     "EndDate": start.addingTimeInterval(6 * 86_400).formatted(.iso8601),
                 ]
             }
@@ -127,7 +127,20 @@
             /// Results, final or provisional.
             var hasResults: Bool { isOver || isLive }
             /// Two in a sprint, four in a pursuit or a mass start.
-            var shootings: Int { kind == .menSprint || kind == .womenSprint ? 2 : 4 }
+            var shootings: Int { format.positions.count }
+            /// Its distance, start mode and shooting positions, as the IBU's calendar gives them for the
+            /// program's sprints, pursuits and mass starts 60.
+            private var format: (km: String, start: String, positions: String) {
+                switch kind {
+                case .menSprint: ("10", "I", "PS")
+                case .womenSprint: ("7.5", "I", "PS")
+                case .menPursuit: ("12.5", "P", "PPSS")
+                case .womenPursuit: ("10", "P", "PPSS")
+                case .menMassStart60: ("15", "M", "PPSS")
+                // The women's mass start 60.
+                default: ("12", "M", "PPSS")
+                }
+            }
             /// A kind starts with its category's `catId`.
             var category: RaceCategory { RaceCategory(rawValue: String(kind.rawValue.prefix(2)))! }
 
@@ -136,7 +149,8 @@
                     "RaceId": id, "catId": category.rawValue, "ShortDescription": "\(kind)",
                     "StartTime": start.formatted(.iso8601), "IsLive": isLive,
                     "StatusId": isOver ? 11 : 1, "ScheduleStatus": isOver ? "FINISHED" : "SCHEDULED",
-                    "NrShootings": shootings, "HasAnalysis": isOver,
+                    "NrShootings": shootings, "HasAnalysis": isOver, "km": format.km, "StartMode": format.start,
+                    "ShootingPositions": format.positions, "NrSpareRounds": 0, "PenaltySeconds": 0, "NrLegs": 0,
                 ]
             }
         }

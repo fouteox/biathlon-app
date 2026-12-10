@@ -73,6 +73,21 @@
             }
         }
 
+        /// Every race of the sample tells its whole format, a lap's length included, and every event
+        /// its venue.
+        @Test(arguments: Circuit.allCases) func racesTellTheirFormat(circuit: Circuit) async throws {
+            let now = date("2027-01-20T12:00:00Z")
+            let client = IBUClient.sample(now: now)
+            for event in try await client.events(season: .containing(now), circuit: circuit) {
+                #expect(event.organizer == event.shortDescription)
+                for race in try await client.competitions(eventID: event.id) {
+                    let format = try #require(RaceFormat(race))
+                    #expect(format.lapKm != nil)
+                    #expect(format.positions.count == race.shootingCount)
+                }
+            }
+        }
+
         /// An athlete of the standings opens on a profile, with results in races that are over, on both
         /// circuits.
         @Test(arguments: dates) func athletesHaveAProfileAndResults(now: Date) async throws {

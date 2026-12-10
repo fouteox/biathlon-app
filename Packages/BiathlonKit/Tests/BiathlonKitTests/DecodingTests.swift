@@ -16,6 +16,7 @@ struct DecodingTests {
         #expect(first.id == "BT2627SWRLCP01")
         #expect(first.nation == "FIN")
         #expect(first.circuit == .worldCup)
+        #expect(first.organizer == "Kontiolahti")
         #expect(!first.isWorldChampionships)
     }
 
@@ -37,6 +38,19 @@ struct DecodingTests {
         #expect(!races[0].isRelay)
         #expect(races[1].state == .finished)
         #expect(races[1].isRelay)
+    }
+
+    /// The fields that tell a race's format, absent from the relay's row.
+    @Test func competitionFormats() throws {
+        let races: [Competition] = try fixture("competitions")
+        #expect(races[0].km == "20")
+        #expect(races[0].startMode == "I")
+        #expect(races[0].shootingPositions == "PSPS")
+        #expect(races[0].spareRounds == 0)
+        #expect(races[0].penaltySeconds == 60)
+        #expect(races[1].km == "4x7.5")
+        #expect(races[1].startMode == nil)
+        #expect(races[1].penaltySeconds == nil)
     }
 
     @Test func relayResults() throws {
