@@ -46,18 +46,17 @@ public enum Nation {
         return String(String.UnicodeScalarView(letters.compactMap { Unicode.Scalar(127_397 + $0.value) }))
     }
 
-    /// The nations whose region isn't named as they race, in the app's languages, as the IOC and
-    /// the IBU name them: on iOS, macOS and Linux alike, the system names `CN` "China mainland",
-    /// « Chine continentale » in French, `TW` "Taiwan" and `GB` "United Kingdom". The IOC writes
-    /// "Chinese Taipei" in French too.
+    /// The nations whose region the system names otherwise than the country, in the app's
+    /// languages: on iOS, macOS and Linux alike, `CN` is "China mainland", « Chine continentale »
+    /// in French and "China, Festland" in German. Every other nation keeps the system's name, its
+    /// common international one: Taiwan and the United Kingdom, not the IOC's "Chinese Taipei" and
+    /// "Great Britain".
     static let names: [String: [String: String]] = [
-        "CHN": ["en": "China", "fr": "Chine", "de": "China"],
-        "GBR": ["en": "Great Britain", "fr": "Grande-Bretagne", "de": "Großbritannien"],
-        "TPE": ["en": "Chinese Taipei", "fr": "Chinese Taipei", "de": "Chinese Taipei"],
+        "CHN": ["en": "China", "fr": "Chine", "de": "China"]
     ]
 
-    /// The nation's name in the locale's language: the IOC's and the IBU's when the system names
-    /// it otherwise, else its region's from its ISO code, or the IOC code when it has none (`AIN`,
+    /// The nation's name in the locale's language: the country's when the system names its region
+    /// otherwise, else its region's from its ISO code, or the IOC code when it has none (`AIN`,
     /// Individual Neutral Athletes).
     public static func localizedName(_ code: String, locale: Locale = .current) -> String {
         let ioc = code.uppercased()

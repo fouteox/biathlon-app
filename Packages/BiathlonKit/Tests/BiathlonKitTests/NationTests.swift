@@ -54,16 +54,16 @@ struct NationTests {
         #expect(Nation.localizedName(code, locale: Locale(identifier: locale)) == name)
     }
 
-    /// Where the system names the region, "China mainland", "Taiwan", "United Kingdom", the app
-    /// names the nation as the IOC and the IBU do: in every region of a language, and in the
-    /// language alone, as the press searches ask (`NewsTopic.query`).
+    /// Where the system names the region, "China mainland", the app names the country: in every
+    /// region of a language, and in the language alone, as the press searches ask
+    /// (`NewsTopic.query`). Taiwan and the United Kingdom keep their international names, not
+    /// the IOC's.
     @Test(arguments: [
         ("CHN", "fr_FR", "Chine"), ("CHN", "en_US", "China"), ("CHN", "de_DE", "China"), ("chn", "fr_CA", "Chine"),
-        ("CHN", "de", "China"), ("TPE", "fr_FR", "Chinese Taipei"), ("TPE", "en_US", "Chinese Taipei"),
-        ("TPE", "de_AT", "Chinese Taipei"), ("GBR", "fr_FR", "Grande-Bretagne"), ("GBR", "en_GB", "Great Britain"),
-        ("GBR", "de_CH", "Großbritannien"),
+        ("CHN", "de", "China"), ("TPE", "fr_FR", "Taïwan"), ("TPE", "en_US", "Taiwan"), ("TPE", "de_AT", "Taiwan"),
+        ("GBR", "fr_FR", "Royaume-Uni"), ("GBR", "en_GB", "United Kingdom"), ("GBR", "de_CH", "Vereinigtes Königreich"),
     ])
-    func nationsAreNamedAsTheyRace(code: String, locale: String, name: String) {
+    func nationsHaveTheirInternationalNames(code: String, locale: String, name: String) {
         #expect(Nation.localizedName(code, locale: Locale(identifier: locale)) == name)
     }
 
