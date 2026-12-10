@@ -1,0 +1,5 @@
+# Downloads, organisers' maps included, and intermediate traces: rebuilt by the tools, never committed.
+cache/
+work/
+.venv/
+__pycache__/

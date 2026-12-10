@@ -1,0 +1,59 @@
+{
+  "venue": "oestersund",
+  "name": "Östersund",
+  "organizers": ["Oestersund", "Östersund"],
+  "nation": "SWE",
+  "season": "2526",
+  "trace": "The organiser's 2025 loop maps, placed against OpenStreetMap's trails, started and turned as their profile charts",
+  "elevation": "Copernicus GLO-30, a surface model: in forest it reads the canopy's height in part",
+  "attribution": [
+    "Elevation: Copernicus DEM, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+    "Placement: © OpenStreetMap contributors, ODbL"
+  ],
+  "documents": {
+    "loop-2.5": {
+      "url": "https://penaltyloop.com/wp-content/uploads/2025/11/2500m-LOOP.png",
+      "file": "oestersund-2526-loop-2500.png",
+      "sha256": "b3e8098f3c73aa05645dc4d66dd290c9751b6e10304bbf7d8c74b036465ff44d"
+    }
+  },
+  "dem": { "name": "Copernicus GLO-30", "kind": "cop30" },
+  "osm": { "centre": [63.175, 14.62], "radius": 6000 },
+  "loops": [
+    {
+      "km": 2.5,
+      "verified": false,
+      "trace": {
+        "document": "loop-2.5",
+        "method": "line",
+        "colour": "green",
+        "crop": [300, 520, 1060, 1000],
+        "start": [330, 960]
+      },
+      "placement": {
+        "anchor": [330, 960],
+        "at": [63.1905, 14.6566],
+        "metresPerUnit": 0.7824,
+        "rotationDeg": -6.676,
+        "shiftM": [22.217, -56.704],
+        "search": { "shiftM": 400, "rotationDeg": [-45, 45] }
+      },
+      "lap": { "closed": true, "startM": 815.0, "reversed": true },
+      "chart": {
+        "document": "loop-2.5",
+        "x": [
+          [75.5, 0],
+          [1644, 2500]
+        ],
+        "y": [
+          [1254, 400],
+          [1380, 360]
+        ],
+        "fill": "green",
+        "columns": [77, 1695],
+        "length": 2581
+      },
+      "published": { "c82": "2526 CP01 SWSP, 3 x 2.5 km", "hd": 29, "mc": 18, "tcPerLap": 91 }
+    }
+  ]
+}
