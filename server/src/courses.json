@@ -1,0 +1,86 @@
+{
+  "courses": [
+    {
+      "venue": "hochfilzen",
+      "name": "Hochfilzen",
+      "organizers": ["Hochfilzen"],
+      "nation": "AUT",
+      "season": "2627",
+      "trace": "The organiser's 2026-27 course maps, through their distance markers every 200 m, placed against OpenStreetMap's trails",
+      "elevation": "Land Tirol's terrain model from airborne laser scanning, 1 m",
+      "attribution": [
+        "Elevation: Land Tirol, data.tirol.gv.at, CC BY 4.0",
+        "Placement: © OpenStreetMap contributors, ODbL"
+      ],
+      "loops": [
+        {
+          "km": 2.5,
+          "length": 2437,
+          "step": 50,
+          "heights": [
+            1010.5, 1010.9, 1013.3, 1011.2, 1008.8, 1008.2, 1006.8, 999.4, 998.3, 997.1, 999.6, 1003.0, 997.7, 997.8,
+            999.3, 1000.6, 1002.3, 1003.2, 1009.0, 1011.8, 1005.0, 1002.6, 1001.5, 1003.3, 1009.0, 1012.8, 1006.7,
+            1006.2, 1002.4, 1004.1, 1005.4, 1008.1, 1008.2, 1007.3, 1009.1, 1015.7, 1021.7, 1027.6, 1026.8, 1025.9,
+            1019.5, 1011.1, 1008.7, 1007.1, 1002.9, 1005.4, 1006.5, 1009.7, 1010.0, 1010.4
+          ],
+          "climbs": [
+            0.7, 2.4, 0.0, 0.0, 1.4, 0.5, 0.0, 0.0, 0.0, 2.7, 3.4, 0.0, 1.1, 1.5, 1.3, 1.6, 0.9, 5.8, 3.0, 0.0, 0.0,
+            0.0, 1.8, 5.7, 4.0, 0.0, 3.1, 0.0, 2.0, 1.8, 2.9, 1.2, 1.2, 2.2, 6.7, 6.0, 5.9, 0.6, 0.1, 0.0, 0.0, 0.0,
+            0.0, 0.1, 3.4, 3.8, 3.3, 2.6, 0.5
+          ],
+          "descents": [
+            0.3, 0.0, 2.1, 2.4, 2.0, 1.8, 7.4, 1.1, 1.3, 0.2, 0.0, 5.3, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 6.8, 2.4,
+            1.1, 0.0, 0.0, 0.2, 6.1, 3.6, 3.9, 0.3, 0.4, 0.2, 1.1, 2.1, 0.5, 0.0, 0.0, 0.0, 1.4, 1.0, 6.5, 8.4, 2.3,
+            1.6, 4.3, 0.8, 2.7, 0.0, 2.3, 0.2
+          ],
+          "climb": 85,
+          "heightDifference": 32,
+          "maxClimb": 26,
+          "maxGrade": 16,
+          "verified": true
+        }
+      ]
+    },
+    {
+      "venue": "oestersund",
+      "name": "Östersund",
+      "organizers": ["Oestersund", "Östersund"],
+      "nation": "SWE",
+      "season": "2526",
+      "trace": "The organiser's 2025 loop maps, placed against OpenStreetMap's trails, started and turned as their profile charts",
+      "elevation": "Copernicus GLO-30, a surface model: in forest it reads the canopy's height in part",
+      "attribution": [
+        "Elevation: Copernicus DEM, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+        "Placement: © OpenStreetMap contributors, ODbL"
+      ],
+      "loops": [
+        {
+          "km": 2.5,
+          "length": 2576,
+          "step": 50,
+          "heights": [
+            362.7, 363.1, 364.5, 365.0, 365.7, 373.1, 375.8, 372.8, 372.7, 374.8, 380.3, 386.0, 383.1, 378.0, 384.5,
+            392.0, 391.6, 388.3, 378.3, 378.1, 384.5, 388.4, 398.0, 401.1, 398.1, 385.1, 385.2, 391.7, 393.7, 395.7,
+            396.8, 395.0, 387.3, 379.9, 380.8, 379.7, 372.3, 374.2, 378.8, 382.3, 377.6, 372.7, 369.9, 376.6, 376.7,
+            367.7, 366.7, 366.2, 367.2, 366.8, 365.2, 363.0, 362.7
+          ],
+          "climbs": [
+            0.4, 1.4, 0.5, 0.9, 7.3, 4.7, 0.0, 0.9, 2.1, 5.5, 5.8, 0.4, 0.0, 6.6, 7.5, 1.8, 0.0, 0.0, 1.3, 6.4, 3.9,
+            9.6, 3.5, 0.0, 0.0, 0.7, 6.5, 2.1, 2.3, 1.7, 0.1, 0.0, 0.0, 1.6, 1.0, 0.0, 2.6, 4.6, 3.5, 0.0, 0.0, 0.3,
+            6.7, 4.0, 0.0, 0.0, 0.0, 1.0, 0.4, 0.0, 0.0, 0.0
+          ],
+          "descents": [
+            0.0, 0.0, 0.0, 0.2, 0.0, 2.0, 2.9, 1.0, 0.0, 0.0, 0.0, 3.3, 5.1, 0.1, 0.0, 2.2, 3.3, 10.0, 1.6, 0.0, 0.0,
+            0.0, 0.3, 2.9, 13.1, 0.5, 0.0, 0.1, 0.3, 0.5, 1.9, 7.7, 7.5, 0.7, 2.2, 7.3, 0.7, 0.0, 0.0, 4.7, 4.9, 3.1,
+            0.0, 3.9, 9.1, 0.9, 0.6, 0.0, 0.8, 1.6, 2.2, 0.3
+          ],
+          "climb": 110,
+          "heightDifference": 39,
+          "maxClimb": 31,
+          "maxGrade": 24,
+          "verified": false
+        }
+      ]
+    }
+  ]
+}
