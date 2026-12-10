@@ -9,7 +9,8 @@ import Foundation
 /// (`OutOfRaceLedger`). Where `standings(at:)` ranks everyone at one point, this ranks each row at
 /// its own furthest one, the order on the course. An interval start has no such order.
 public struct LiveRaceOrder: Hashable, Sendable {
-    /// Whether the race is a relay, as its bibs tell with their legs ("3-2").
+    /// Whether the race is a relay: as the caller knows it from the race's format, or else as the race
+    /// tells it (`isRelay(_:)`).
     public let isRelay: Bool
     /// Everyone, in race order.
     public let rows: [Row]
@@ -35,7 +36,8 @@ public struct LiveRaceOrder: Hashable, Sendable {
         public var isFolded: Bool { irm.map { !LiveRaceOrder.keepsPlace($0) } ?? false }
     }
 
-    public init(_ race: LiveRace) {
+    /// `relay` is whether the race is a relay, as its format tells; `nil` reads it from the race itself.
+    public init(_ race: LiveRace, relay: Bool? = nil) {
         let indices = Dictionary(race.points.enumerated().map { ($1.id, $0) }) { first, _ in first }
         var furthest: [String: (index: Int, passing: LiveRace.Passing)] = [:]
         var out: [String: (leg: Int, irm: String)] = [:]
@@ -50,7 +52,7 @@ public struct LiveRaceOrder: Hashable, Sendable {
                 out[bib.team] = (leg, irm)
             }
         }
-        let relay = race.athletes.contains { LiveRace.Bib($0.bib).leg != nil }
+        let relay = relay ?? Self.isRelay(race)
         func key(_ team: String) -> (Int, Int, Int, String) {
             (-(furthest[team]?.index ?? -1), furthest[team]?.passing.rank ?? .max, Int(team) ?? .max, team)
         }
@@ -72,6 +74,14 @@ public struct LiveRaceOrder: Hashable, Sendable {
                 id: team, point: last.map { race.points[$0.index] }, passing: last?.passing, irm: irm, rank: rank)
         }
         isRelay = relay
+    }
+
+    /// Whether `race` is a relay, as it tells it: a leg in a bib ("3-2"), or a team's row as the results
+    /// give it, whose shootings count the spare rounds, which only a relay loads by hand.
+    public static func isRelay(_ race: LiveRace) -> Bool {
+        race.athletes.contains { athlete in
+            LiveRace.Bib(athlete.bib).leg != nil || athlete.shootings.contains { $0.spares != nil }
+        }
     }
 
     /// Whether a row out of the race for `irm` keeps its place in the race order: the lapped, whose

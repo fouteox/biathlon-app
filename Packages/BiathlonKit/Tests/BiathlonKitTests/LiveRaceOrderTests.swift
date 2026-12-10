@@ -111,6 +111,32 @@ struct LiveRaceOrderTests {
         #expect(Self.runsWithoutGaps(order))
     }
 
+    /// A relay's teams as one row each, with a team's bib ("3"), are a relay too: by their spare
+    /// rounds, as the results give them, or as the caller knows it from the race's format.
+    @Test func aRelayOfTeamRowsIsARelay() {
+        func team(_ bib: String, _ passings: (point: Int, rank: Int)..., irm: String? = nil) -> LiveRace.Athlete {
+            LiveRace.Athlete(
+                bib: bib, athleteID: nil, name: "TEAM \(bib)", shortName: nil, nation: nil, start: nil, irm: irm,
+                passings: passings.map { point, rank in
+                    LiveRace.Passing(
+                        point: "P\(point)", time: .seconds(point * 600 + rank), rank: rank, behind: .seconds(rank - 1))
+                },
+                shootings: [LiveRace.Shooting(penalties: 0, spares: 1, done: true)])
+        }
+        let teams = liveRace(4, team("1", (4, 1)), team("3", (3, 2), irm: "LAP"), team("5", irm: "DNF"))
+        let order = LiveRaceOrder(teams)
+        #expect(order.isRelay)
+        #expect(order.rows.map(\.rank) == [1, 2, nil])
+
+        let told = LiveRaceOrder(
+            liveRace(4, liveAthlete("1", (4, 1)), liveAthlete("3", (3, 2), irm: "LAP")), relay: true)
+        #expect(told.isRelay)
+        #expect(told.rows.map(\.rank) == [1, 2])
+        let notTold = LiveRaceOrder(liveRace(4, liveAthlete("1", (4, 1)), liveAthlete("3", (3, 2), irm: "LAP")))
+        #expect(!notTold.isRelay)
+        #expect(notTold.rows.map(\.rank) == [1, nil])
+    }
+
     @Test func onlyTheLappedKeepTheirPlaceAndOnlyARelayTeamItsRank() {
         #expect(LiveRaceOrder.keepsPlace("LAP"))
         #expect(LiveRaceOrder.keepsRank("LAP", relay: true))
