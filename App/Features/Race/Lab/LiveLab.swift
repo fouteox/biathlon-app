@@ -18,6 +18,12 @@
         case fluidePeloton = "fluide-peloton"
         case fluideApproche = "fluide-approche"
         case fluideReplay = "fluide-replay"
+        // The same lines again, each dot nearer the athlete: the range's arrival timed, the course's
+        // heights read, the uncertainty drawn.
+        case justeArrivee = "juste-arrivee"
+        case justeProfil = "juste-profil"
+        case justeBande = "juste-bande"
+        case justeReplay = "juste-replay"
         // The replay's controls.
         case lecteurBarre = "lecteur-barre"
         case lecteurCompact = "lecteur-compact"
@@ -58,6 +64,7 @@
             case liste = "Classement"
             case piste = "Piste"
             case pisteFluide = "Piste fluide"
+            case pisteJuste = "Piste juste"
             case lecteur = "Replay"
             case combinaison = "Combinaisons"
             case tirs = "Tirs et relais"
@@ -71,6 +78,7 @@
             case .listeUnique, .ordreDeCourse, .pasDeTirFixe: .liste
             case .pisteLineaire, .boucle, .tours: .piste
             case .fluideAllure, .fluidePeloton, .fluideApproche, .fluideReplay: .pisteFluide
+            case .justeArrivee, .justeProfil, .justeBande, .justeReplay: .pisteJuste
             case .lecteurBarre, .lecteurCompact, .lecteurChapitres: .lecteur
             case .combinaisonA, .combinaisonB, .combinaisonC, .combinaisonD: .combinaison
             case .piocheEmplacements, .piocheMarquees, .piocheSequence, .relaisEquipes, .relaisRelayeurs, .relaisBande,
@@ -95,6 +103,10 @@
             case .fluidePeloton: LabFluidePeloton()
             case .fluideApproche: LabFluideApproche()
             case .fluideReplay: LabFluideReplay()
+            case .justeArrivee: LabJusteScreen(options: .init(profile: false))
+            case .justeProfil: LabJusteScreen(options: .init(profile: true))
+            case .justeBande: LabJusteScreen(options: .init(profile: true), band: true)
+            case .justeReplay: LabJusteScreen(options: .init(profile: true, replay: true))
             case .lecteurBarre: LabLecteurBarre()
             case .lecteurCompact: LabLecteurCompact()
             case .lecteurChapitres: LabLecteurChapitres()
@@ -136,6 +148,15 @@
         }
 
         var body: some View {
+            // `--lab-measure` measures the estimators rather than showing a mockup (`LabMeasure`).
+            if LabMeasure.requested {
+                LabMeasureView()
+            } else {
+                mockups
+            }
+        }
+
+        private var mockups: some View {
             NavigationStack {
                 if let variant = launch.variant {
                     variant.content

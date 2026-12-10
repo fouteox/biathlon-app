@@ -172,6 +172,22 @@
             return runners[index].shootings.first { $0.number == number }.map { $0.arrival...$0.leave }
         }
 
+        /// The height of the course every `step` metres of a lap, from its start to its end, in
+        /// metres above the start: what the course's homologation sheet or a GPS track of it gives, which the server
+        /// could serve with the race. Rounded to the metre, with a survey's small errors, and coarser
+        /// than the terrain the athletes ski, so that the lab reads it as the app would: never the
+        /// pace the sample gives each part of the lap.
+        public func lapHeights(step: Double = 100) -> [Double] {
+            let metres = course.lapKm * 1_000
+            let count = Int((metres / step).rounded())
+            return (0...count).map { index in
+                let exact = Maker.height(at: min(Double(index) * step / metres, 1), lapKm: course.lapKm)
+                // Each point's error, the same at both ends of the loop.
+                let error = 2 * (Maker.unit(index % count, 16) - 0.5)
+                return (exact + error).rounded()
+            }
+        }
+
         /// A race time as the feed gives it: from the first start or the athlete's own, the minutes
         /// of an individual's misses included.
         private func milliseconds(of passing: Runner.Passing, by runner: Runner) -> Int64 {
@@ -382,6 +398,31 @@
                 (0, 0.1, 1.05), (0.1, 0.25, 0.78), (0.25, 0.33, 1.3), (0.33, 0.48, 0.82), (0.48, 0.6, 1.25),
                 (0.6, 0.72, 0.95), (0.72, 0.85, 0.8), (0.85, 1, 1.22),
             ]
+
+            /// The terrain under `profile`, in metres above the start, at `fraction` of the lap: a
+            /// climb's grade from how much it slows the athletes, a descent's from how much it
+            /// speeds them up, steeper so that the lap ends where it began.
+            static func height(at fraction: Double, lapKm: Double) -> Double {
+                // Each part's grade for a pace's factor, up to a scale for the climbs and one for the
+                // descents: a metre of rise costs 4 m of flat, a metre of drop saves about 2.6.
+                func steepness(_ factor: Double) -> Double { 1 / factor - 1 }
+                func metres(of part: (from: Double, to: Double, factor: Double), upTo end: Double) -> Double {
+                    max(0, min(part.to, end) - part.from) * lapKm * 1_000
+                }
+                func sum(where included: (Double) -> Bool) -> Double {
+                    profile.filter { included($0.factor) }.reduce(0) {
+                        $0 + steepness($1.factor) * metres(of: $1, upTo: 1)
+                    }
+                }
+                let climbScale = 0.25
+                let rise = sum { $0 < 1 }
+                let drop = sum { $0 > 1 }
+                let descentScale = drop < 0 ? -climbScale * rise / drop : 0
+                return profile.reduce(0) { height, part in
+                    height + steepness(part.factor) * (part.factor < 1 ? climbScale : descentScale)
+                        * metres(of: part, upTo: fraction)
+                }
+            }
 
             mutating func runners(fieldSize: Int) -> [Runner] {
                 var runners =

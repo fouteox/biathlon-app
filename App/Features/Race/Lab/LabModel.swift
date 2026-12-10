@@ -6,7 +6,8 @@
     /// How the lab was launched: `--live-lab [variant]`, with `--sample-speed <rate>`, `--lab-at
     /// <seconds into the race>`, `--lab-format <sprint|poursuite|mass-start|individuel|relais>` and
     /// `--lab-field <athletes, or relay teams>`, and `--lab-more-outs` for a few more out of the race.
-    /// Without a variant, the gallery.
+    /// Without a variant, the gallery. With `--lab-measure`, no mockup: the table of how far each
+    /// estimator places the dots from the athletes (`LabMeasure`).
     struct LiveLabLaunch {
         let variant: LabVariant?
         let speed: Double
