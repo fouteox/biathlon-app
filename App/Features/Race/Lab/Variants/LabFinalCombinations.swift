@@ -8,10 +8,12 @@
     // The crossings' motion: every row an update moves slides at once, each marked a moment with the
     // places it gained or lost. Those who leave the race fold in place, then go below without
     // crossing a row. The track's dots where « Piste réaliste » places them. The « Favori »'s pin,
-    // which keeps the favourite's line at the edge their row left, and its rule that an update moving
-    // more rows than the eye follows dissolves under words; those words in the navigation bar's
-    // subtitle, the place the « Écran final » found for them: in sight whatever the scroll, over no
-    // row, in a bar whose height never changes.
+    // which keeps the favourite's line at the edge their row left, with an interval start at the foot
+    // the first line of the point's bar rather than a glass over it; and its rule that an update
+    // moving more rows than the eye follows dissolves under words; those words in the navigation
+    // bar's subtitle, the place the « Écran final » found for them: in sight whatever the scroll, over
+    // no row, in a bar whose height never changes. They say what the update did, never a rank the
+    // next may change, and how long ago.
     //
     // A row's content and its place change in the same transaction: the standings show a snapshot of
     // the race, taken whole at each update, rather than the model's content in the order of the
@@ -73,6 +75,9 @@
         /// `combinaison-e`'s and `-f`'s: the placement the « Écran final » recommends.
         static let final = LabFinalDesign(keeper: .pin, placement: .subtitle)
 
+        /// How often a résumé that stays tells its age, in seconds of the reader's.
+        static let ageStep: TimeInterval = 10
+
         /// How long the résumé stays, in seconds of the reader's: a line of its own keeps the last; a
         /// glass over the list goes soon, a place shared with something else is given back later.
         var holds: TimeInterval? {
@@ -98,6 +103,8 @@
         @State private var rangeOpen = false
         /// The résumé the design's placement shows, until it gives its room back.
         @State private var showing: LabFavoriSummary?
+        /// How long it has shown, in seconds of the reader's, by ten.
+        @State private var age = 0
 
         /// The standings' card's id in the list.
         static let standingsEnd = "standings"
@@ -105,6 +112,25 @@
         static let asideEnd = "aside"
 
         private var headToHead: Bool { model.course.timesFromFirstStart }
+
+        /// `--lab-pin-top`: the pin at the top edge whichever side the favourite's row left, the bar
+        /// under the list alone at the foot; to measure against the pin in the bar.
+        static let pinOnTop = ProcessInfo.processInfo.arguments.contains("--lab-pin-top")
+        /// `--lab-bar-raised`: the bar under the list over the home indicator's room, as before, rather
+        /// than in it as the system's floating bars; to measure against.
+        static let barRaised = ProcessInfo.processInfo.arguments.contains("--lab-bar-raised")
+
+        /// With an interval start, or replayed, the favourite's line at the foot is the first line of
+        /// the bar under the list, which never leaves: one glass there rather than two, one over the
+        /// other. Live head to head nothing else stands at the foot, and the pin keeps its own glass.
+        private var pinInBar: Bool {
+            design.keeper == .pin && design.placement != .pin && (!headToHead || replay) && !Self.pinOnTop
+        }
+
+        /// The favourite's line in the bar under the list, while their row is below.
+        private var barFavorite: LabFavoriPin? {
+            pinInBar && sight.placed && sight.side == .below ? sight.favorite : nil
+        }
 
         /// `realiste-tir` live and `realiste-replay` replayed; `juste-profil` and `juste-replay` for the
         /// « Favori »; `juste-arrivee` without the course's heights.
@@ -151,7 +177,7 @@
                         .animation(.easeInOut(duration: 0.25), value: showing)
                     }
                     .overlay(alignment: .bottom) {
-                        if design.keeper == .pin {
+                        if design.keeper == .pin, !pinInBar, !Self.pinOnTop {
                             pin(at: .below)
                                 .padding(.horizontal, 12)
                                 .padding(.bottom, sight.pinFoot)
@@ -184,11 +210,18 @@
                     }
             }
             .task(id: sight.summary) {
-                // The placement shows each résumé as it comes, then gives its room back.
+                // The placement shows each résumé as it comes, its age every ten seconds, then gives
+                // its room back.
                 guard let summary = sight.summary else { return }
                 showing = summary
-                guard let holds = design.holds else { return }
-                try? await Task.sleep(for: .seconds(holds))
+                age = 0
+                let holds = design.holds ?? .infinity
+                while !Task.isCancelled, TimeInterval(age) + LabFinalDesign.ageStep < holds {
+                    try? await Task.sleep(for: .seconds(LabFinalDesign.ageStep))
+                    if !Task.isCancelled { age += Int(LabFinalDesign.ageStep) }
+                }
+                guard holds.isFinite else { return }
+                try? await Task.sleep(for: .seconds(holds - TimeInterval(age)))
                 if !Task.isCancelled, showing == summary { showing = nil }
             }
             .onChange(of: offer?.point.id) { _, id in
@@ -207,9 +240,10 @@
 
         @ViewBuilder private func screen(offer: LabPointOffer?) -> some View {
             if replay {
-                // The point held the first line of the player's glass, over its moments: one bar under
-                // the list rather than two floating one over the other; the capsule, a glass of its own.
-                let inside = !headToHead && design.keeper != .capsule
+                // The point held the first line of the player's glass, over its moments, the favourite's
+                // over it while their row is below: one bar under the list rather than two floating one
+                // over the other; the capsule, a glass of its own.
+                let inside = design.keeper != .capsule && (!headToHead || barFavorite != nil)
                 LabChaptersPlayer(scrubs: true, accessoryInside: inside) {
                     sections
                 } accessory: {
@@ -250,14 +284,18 @@
         }
 
         /// The navigation bar's subtitle, with that placement: the résumé while it holds, the race's
-        /// state otherwise, so that the bar never changes height.
+        /// state otherwise, so that the bar never changes height. The résumé in its short form, which
+        /// says what an update did and no rank, and how long ago once it is no longer new: the pin and
+        /// the rows say where everyone is now, and the subtitle never says otherwise.
         private var subtitle: String? {
             guard design.placement == .subtitle else { return nil }
-            return showing?.short ?? (replay ? "Replay" : "En direct")
+            guard let showing else { return replay ? "Replay" : "En direct" }
+            return showing.short + (age > 0 ? " · il y a \(age) s" : "")
         }
 
         /// Under the list: the capsule's bar, then with an interval start the point held and the later
-        /// one, in a bar that never leaves: live a glass of its own, replayed `inside` the player's.
+        /// one, in a bar that never leaves, the favourite's line over them while their row is below:
+        /// live a glass of its own, replayed `inside` the player's, head to head the favourite alone.
         @ViewBuilder private func bottom(offer: LabPointOffer?, inside: Bool = false) -> some View {
             if design.keeper == .capsule {
                 VStack(spacing: 8) {
@@ -269,23 +307,73 @@
                         LabPointBar(offer: offer, heldPointID: $heldPointID)
                     }
                 }
+            } else if inside {
+                // The player's first lines, over its moments: the favourite, then with an interval
+                // start the point held, each 44 points high and no more, the player being tall already.
+                let favorite = barFavorite
+                VStack(spacing: 0) {
+                    if let favorite {
+                        LabFavoriPinButton(favorite: favorite, side: .below) { sight.bringing += 1 }
+                            .transition(.opacity)
+                        if !headToHead { Divider() }
+                    }
+                    if !headToHead {
+                        LabPointBar(offer: offer, heldPointID: $heldPointID, inside: true)
+                    }
+                }
+                .animation(barMotion, value: favorite != nil)
             } else if !headToHead {
-                LabPointBar(offer: offer, heldPointID: $heldPointID, inside: inside)
+                footBar(favorite: barFavorite, offer: offer)
             }
+        }
+
+        /// The bar under the list taking or giving back the favourite's line: its glass grows or shrinks
+        /// with it, at once under Reduce Motion.
+        private var barMotion: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.2) }
+
+        /// Live, with an interval start: the point held in a glass that never leaves, the favourite's
+        /// line over it in the same glass while their row is below. As low as the system's floating
+        /// bars, in the home indicator's room, so that it covers as little of the rows as it can.
+        private func footBar(favorite: LabFavoriPin?, offer: LabPointOffer?) -> some View {
+            let foot = Self.barRaised ? 4 : sight.floatingFoot - sight.safeBottom
+            return GlassEffectContainer {
+                VStack(spacing: 0) {
+                    if let favorite {
+                        LabFavoriPinButton(favorite: favorite, side: .below) { sight.bringing += 1 }
+                            .padding(.top, 2)
+                            .transition(.opacity)
+                        Divider()
+                    }
+                    LabPointBar(offer: offer, heldPointID: $heldPointID, inside: true)
+                        .frame(minHeight: favorite == nil ? 48 : 44)
+                }
+                .padding(.horizontal, 20)
+                // A capsule while alone, its corners the same once the favourite's line is over it.
+                .glassEffect(.regular, in: .rect(cornerRadius: 24))
+                .modifier(LabPinProbe(side: .below, active: favorite != nil))
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, foot)
+            .animation(barMotion, value: favorite != nil)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
 
         /// At `side`'s edge of the list, the favourite's line while their row is off screen that way;
         /// with the résumé's placement in the pin, the résumé too while it holds, in the pin at the top
-        /// while the favourite is above, else at the foot.
+        /// while the favourite is above, else at the foot. `--lab-pin-top`: at the top whichever way.
         private func pin(at side: LabFavoriSight.Side) -> some View {
-            let favorite = sight.placed && sight.side == side ? sight.favorite : nil
+            let away = Self.pinOnTop && side == .above ? sight.side != .onScreen : sight.side == side
+            let favorite = sight.placed && away ? sight.favorite : nil
             let joins = design.placement == .pin && (sight.side == .above) == (side == .above)
             let summary = joins ? showing : nil
             let shown = favorite != nil || summary != nil
             return ZStack {
                 if shown {
-                    LabFavoriPinBar(favorite: favorite, side: side, summary: summary) { sight.bringing += 1 }
-                        .transition(.opacity)
+                    LabFavoriPinBar(favorite: favorite, side: Self.pinOnTop ? sight.side : side, summary: summary) {
+                        sight.bringing += 1
+                    }
+                    .transition(.opacity)
+                    .modifier(LabPinProbe(side: side))
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: shown)
@@ -315,6 +403,26 @@
                         + " line=\(frame.map { "\(Int($0.minY))-\(Int($0.maxY))" } ?? "none")"
                         + " visible=\(Int(sight.visible.lowerBound))-\(Int(sight.visible.upperBound))"
                         + " full=\(frame.map(sight.fullyShown) ?? false) side=\(sight.side)")
+            }
+        }
+    }
+
+    /// `--lab-measure`: where the pin stands on screen, for what it covers of the rows. Nothing otherwise.
+    struct LabPinProbe: ViewModifier {
+        let side: LabFavoriSight.Side
+        var active = true
+
+        func body(content: Content) -> some View {
+            if LabShiftProbe.enabled, active {
+                content.onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .global)
+                } action: { frame in
+                    print(
+                        "LABPIN side=\(side) top=\(String(format: "%.1f", frame.minY))"
+                            + " bottom=\(String(format: "%.1f", frame.maxY))")
+                }
+            } else {
+                content
             }
         }
     }

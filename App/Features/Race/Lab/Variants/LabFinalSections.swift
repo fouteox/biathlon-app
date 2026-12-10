@@ -525,7 +525,7 @@
                     print(
                         "LABTELL t=\(Int(now.timeIntervalSince(model.run.start))) silence=\(Int(silence))"
                             + " moved=\(move.moved.count) farthest=\(move.farthest) run=\(whole.moved.count)"
-                            + " « \(summary.text) »")
+                            + " « \(summary.text) » \(LabFinalChange.subtitleWidth(summary))")
                 }
                 // One phrase for the update, politely, and never more often than every few seconds:
                 // the line keeps the latest for whoever looks for it.
@@ -587,7 +587,34 @@
         }
     }
 
+    /// A row arriving from afar: its words fade in once the rows have made room for it, its tinted
+    /// place open first, so that they never show over those of the row sliding out of it.
+    struct LabArrivalFade: ViewModifier {
+        let arriving: Bool
+        @State private var shown = false
+
+        func body(content: Content) -> some View {
+            content
+                .opacity(!arriving || shown ? 1 : 0)
+                .onAppear {
+                    guard arriving else { return }
+                    withAnimation(.easeOut(duration: 0.2).delay(0.25)) { shown = true }
+                }
+        }
+    }
+
     extension LabFinalChange {
+        /// `--lab-measure`: the résumé's short form, and its width in points in the footnote's font, the
+        /// navigation bar's subtitle's, as it comes and with its longest age.
+        static func subtitleWidth(_ summary: LabFavoriSummary) -> String {
+            let font = UIFont.preferredFont(forTextStyle: .footnote)
+            let width = { (text: String) in
+                Int((text as NSString).size(withAttributes: [.font: font]).width.rounded(.up))
+            }
+            let aged = width(summary.short + " · il y a 50 s")
+            return "short=« \(summary.short) » w=\(width(summary.short)) aged=\(aged)"
+        }
+
         /// Sets `apply`'s change as `self` plays it; `told` needs the board's order before, and plays
         /// as `still` here.
         func play(_ apply: () -> Void) {
@@ -613,13 +640,39 @@
         var point: LiveRace.Point.ID?
         var date = Date.distantPast
         var seeks = 0
+        /// How many times each row arrived from afar: a row the board takes for another, so that it
+        /// fades out of its place and into its new one rather than slide past every row between.
+        var arrivals: [String: Int] = [:]
 
-        func fresh(_ bib: String) -> Bool { lines[bib]?.fresh == true }
+        func fresh(_ id: String) -> Bool { lines[Self.bib(of: id)]?.fresh == true }
+
+        /// The board's id of `bib`'s row: its bib, then the arrivals it made.
+        func id(of bib: String) -> String {
+            arrivals[bib].map { "\(bib)#\($0)" } ?? bib
+        }
+
+        static func bib(of id: String) -> String {
+            id.split(separator: "#").first.map(String.init) ?? id
+        }
+
+        /// The rows timed at the point that `move` takes farther than the rows on screen: they arrive,
+        /// each a row of its own. At the point held, a time once given stands, and the rows timed
+        /// there only make room a place at a time: only a row newly timed travels so far, or several
+        /// at once once the reader's finger lifts.
+        mutating func arrive(by move: LabFavoriMove) -> [String] {
+            let far = move.places.filter { bib, places in
+                abs(places) > LabSummaryTrigger.window && lines[bib]?.rank != nil
+            }
+            .keys.sorted()
+            for bib in far { arrivals[bib, default: 0] += 1 }
+            return far
+        }
     }
 
     /// The standings at the point held: those timed there by rank, the others keeping their row until
     /// they pass it, those out of the race below once their row has stayed a moment in place, all in
-    /// cards whose rows slide at once. Nothing moves under the reader's finger. A feed silent a while
+    /// cards whose rows slide at once; a row newly timed that lands farther than the rows on screen
+    /// fades into its place instead. Nothing moves under the reader's finger. A feed silent a while
     /// whose times would move more rows than the eye follows dissolves to them under words.
     struct LabFinalHeldSections: View {
         let design: LabFinalDesign
@@ -640,6 +693,10 @@
             let point: LiveRace.Point.ID?
             let scrolling: Bool
         }
+
+        /// `--lab-arrivals-slide`: a row newly timed slides to its place however far, as before; to
+        /// measure against.
+        private static let slidesArrivals = ProcessInfo.processInfo.arguments.contains("--lab-arrivals-slide")
 
         var body: some View {
             let race = model.race
@@ -691,15 +748,17 @@
             }
         }
 
-        private func board(_ ids: [String], in held: LabFinalHeld, ghost: Bool = false) -> some View {
-            LabBoard(ids: ids, dissolves: true, animatesHeight: !ghost, fresh: held.fresh) { bib in
-                if let line = held.lines[bib] {
+        private func board(_ bibs: [String], in held: LabFinalHeld, ghost: Bool = false) -> some View {
+            LabBoard(ids: bibs.map(held.id(of:)), dissolves: true, animatesHeight: !ghost, fresh: held.fresh) { id in
+                if let line = held.lines[LabFinalHeld.bib(of: id)] {
                     let favorite = model.favorites.contains(line.athlete)
+                    let arriving = !ghost && !reduceMotion && id != line.athlete.bib && held.fresh(id)
                     LabStableRow(line: line, highlighted: favorite)
+                        .modifier(LabArrivalFade(arriving: arriving))
                         .labBoardCell()
-                        .accessibilityFocused($focused, equals: bib)
-                        .modifier(LabProbedIf(id: bib, probed: !ghost))
-                        .labFavoriTracked(bib, favorite: favorite && !ghost, sight: sight)
+                        .accessibilityFocused($focused, equals: id)
+                        .modifier(LabProbedIf(id: id, probed: !ghost))
+                        .labFavoriTracked(id, favorite: favorite && !ghost, sight: sight)
                 }
             }
         }
@@ -732,12 +791,20 @@
                 && design.trigger.fires(LabFavoriMove(from: shown.rows.main, to: next.rows.main))
             let change: LabFinalChange =
                 jumped || next.rows == shown.rows ? .still : tells ? .told : reduceMotion ? .dissolve : .slide
+            // A time the reader waits for at the point they hold: a row newly timed there that lands
+            // farther than the rows on screen fades out of its row and into its place, the rows between
+            // sliding a place each, as a list inserts a row; nearer, it slides, the eye following it.
+            // Never told in words: one row, at the point the reader chose, tinted as it lands.
+            let move = LabFavoriMove(from: shown.rows.main, to: next.rows.main)
+            if !jumped { next.arrivals = shown.arrivals }
+            let arriving = change == .slide && !Self.slidesArrivals ? next.arrive(by: move) : []
             if LabShiftProbe.enabled, change == .slide || change == .dissolve {
-                // `--lab-measure`: how many rows an update sets travelling, and how far.
-                let move = LabFavoriMove(from: shown.rows.main, to: next.rows.main)
+                // `--lab-measure`: how many rows an update sets travelling, how far the farthest that
+                // slides, and how many fade into their place instead.
+                let slid = move.places.filter { !arriving.contains($0.key) }.values.map(abs).max() ?? 0
                 print(
                     "LABMOVE t=\(Int(now.timeIntervalSince(model.run.start))) moved=\(move.moved.count)"
-                        + " farthest=\(move.farthest)")
+                        + " farthest=\(slid) arriving=\(arriving.count) from=\(move.farthest)")
             }
             if change == .told {
                 let before = shown
@@ -758,7 +825,7 @@
                 change.play { shown = next }
             }
             let favorite = race.athletes.first { model.favorites.contains($0) }
-            sight.lineID = favorite?.bib
+            sight.lineID = favorite.map { next.id(of: $0.bib) }
             sight.favorite = favorite.flatMap { next.lines[$0.bib] }.map(LabFavoriPin.init(line:))
 
             if tells, let held {
@@ -770,7 +837,7 @@
                 if LabShiftProbe.enabled {
                     print(
                         "LABTELL t=\(Int(now.timeIntervalSince(model.run.start))) silence=\(Int(silence))"
-                            + " timed=\(timed.count) « \(summary.text) »")
+                            + " timed=\(timed.count) « \(summary.text) » \(LabFinalChange.subtitleWidth(summary))")
                 }
                 if reader - spokenAt >= LabFinalChange.spokenEvery {
                     spokenAt = reader

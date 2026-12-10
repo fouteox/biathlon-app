@@ -79,6 +79,10 @@
         @ObservationIgnored var lineID: String?
         /// The favourite's line's frame in the screen's coordinates, while it is laid out.
         @ObservationIgnored private(set) var lineFrame: CGRect?
+        /// The view of the line that came last, which speaks for it.
+        @ObservationIgnored private var speaker: UUID?
+        /// The frames views of the line told while another spoke for it, the last of each.
+        @ObservationIgnored private var unheard: [UUID: CGRect] = [:]
         /// The frame of the board the line lies in.
         @ObservationIgnored var boardFrame: CGRect?
         @ObservationIgnored private var lastOff = Side.below
@@ -100,8 +104,12 @@
         /// little of the rows as it can.
         var pinFoot: CGFloat {
             let bars = viewport.bars
-            return bars > 0 ? safeBottom + bars + 6 : max(8, safeBottom - 13)
+            return bars > 0 ? safeBottom + bars + 6 : floatingFoot
         }
+
+        /// How high the system's floating bars stand over the screen's edge: in the home indicator's
+        /// room, or a little over the edge without one.
+        var floatingFoot: CGFloat { max(8, safeBottom - 13) }
 
         /// The part of the screen the list shows uncovered, top to bottom.
         var visible: ClosedRange<CGFloat> {
@@ -133,11 +141,13 @@
         }
 
         /// Where a line of `frame` is: on screen while more than a sliver of it shows between the bars,
-        /// the home indicator's room included, where the list still draws, so that the pin never shows
-        /// while its own row does; off it on the side it left otherwise.
+        /// without bars under the list the home indicator's room included, where the list still draws,
+        /// so that the pin never shows while its own row does; off it on the side it left otherwise.
+        /// Under bars, a row is off: they stand as low as the system's floating bars, over the home
+        /// indicator's room, and the favourite's line in them while the row is under them.
         func side(of frame: CGRect) -> Side {
             let top = viewport.top
-            let bottom = viewport.foot - viewport.bars
+            let bottom = viewport.bars > 0 ? viewport.bottom : viewport.foot
             let shown = max(0, min(frame.maxY, bottom) - max(frame.minY, top))
             if frame.height > 0, shown >= Self.sliver { return .onScreen }
             return frame.midY < (top + bottom) / 2 ? .above : .below
@@ -155,9 +165,20 @@
             report(lineFrame, from: lineID)
         }
 
-        func report(_ frame: CGRect, from id: String) {
+        /// A view of the favourite's line came: it speaks for the line from now on, with the frame it
+        /// told before it was heard, if it did.
+        func appeared(_ id: String, as view: UUID) {
+            speaker = view
+            if let frame = unheard.removeValue(forKey: view) { report(frame, from: id, by: view) }
+        }
+
+        func report(_ frame: CGRect, from id: String, by view: UUID? = nil) {
             // A line not laid out yet has no height, and tells nothing of where it will stand.
             guard id == lineID, frame.height > 0 else { return }
+            if let view, let speaker, view != speaker {
+                unheard[view] = frame
+                return
+            }
             lineFrame = frame
             // Before the list tells its room, the line passes where the first layout puts it.
             guard placed else { return }
@@ -173,8 +194,12 @@
             }
         }
 
-        /// The favourite's line left the list's views: off screen, on the side it was last seen.
-        func lost(_ id: String) {
+        /// The favourite's line left the list's views: off screen, on the side it was last seen. Not
+        /// so while a view of the line that came since is there.
+        func lost(_ id: String, by view: UUID? = nil) {
+            if let view { unheard[view] = nil }
+            guard view == nil || speaker == nil || view == speaker else { return }
+            speaker = nil
             guard id == lineID else { return }
             lineFrame = nil
             set(lastOff)
@@ -247,7 +272,8 @@
     struct LabFavoriSummary: Equatable {
         /// « Sortie du tir 1 : 11 athlètes changent de place · MARTEL H. 7e ▼5 ».
         let text: String
-        /// For a line a third as wide: « Tir 1 : 11 changent · MARTEL H. 7e ▼5 ».
+        /// For a line a third as wide, or one that stays while the race goes on, without the ranks the
+        /// next update may change: « Tir 1 : 11 changent · MARTEL H. ▼5 ».
         let short: String
         let at: TimeInterval
 
@@ -265,12 +291,21 @@
     // MARK: - The favourite's line
 
     /// The favourite on two lines, as their row: rank and flag, then the name, never cut, over where
-    /// they are; the targets while they shoot.
+    /// they are; the targets while they shoot, beside, or before where they are once the text is too
+    /// large for them beside: the line never wider than the screen, where a bar under the list
+    /// would widen the list with it.
     struct LabFavoriLine: View {
         let favorite: LabFavoriPin
         @ScaledMetric(relativeTo: .headline) private var rankWidth = 36.0
 
         var body: some View {
+            ViewThatFits(in: .horizontal) {
+                line(targetsBeside: true)
+                line(targetsBeside: false)
+            }
+        }
+
+        private func line(targetsBeside: Bool) -> some View {
             HStack(spacing: 10) {
                 LabRank(rank: favorite.rank)
                     .frame(width: rankWidth, alignment: .leading)
@@ -285,14 +320,20 @@
                                 .fixedSize(horizontal: true, vertical: false)
                         }
                     }
-                    // Where they are, then the gap last: what gives way.
-                    Text(verbatim: favorite.detail)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        if !targetsBeside, let targets = favorite.targets {
+                            LabTargets(targets: targets, shooting: favorite.shooting, font: .caption)
+                                .fixedSize()
+                        }
+                        // Where they are, then the gap last: what gives way.
+                        Text(verbatim: favorite.detail)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if let targets = favorite.targets {
+                if targetsBeside, let targets = favorite.targets {
                     LabTargets(targets: targets, shooting: favorite.shooting, font: .caption)
                         .fixedSize()
                 }
@@ -312,21 +353,7 @@
         var body: some View {
             VStack(alignment: .leading, spacing: 6) {
                 if let favorite {
-                    Button(action: bring) {
-                        HStack(spacing: 8) {
-                            LabFavoriLine(favorite: favorite)
-                            Image(systemName: side == .above ? "chevron.up" : "chevron.down")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tint)
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(verbatim: favorite.spoken))
-                    .accessibilityHint(Text(verbatim: "Touchez deux fois pour afficher sa ligne."))
-                    .accessibilityAddTraits(.isButton)
+                    LabFavoriPinButton(favorite: favorite, side: side, bring: bring)
                 }
                 if let summary {
                     if favorite != nil { Divider() }
@@ -342,6 +369,32 @@
             .padding(.vertical, summary == nil ? 0 : 8)
             .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
+    }
+
+    /// The favourite's line and an arrow toward their row, 44 points high at least: a tap brings the
+    /// row. The pin's, in its own glass or as a line of the bar under the list.
+    struct LabFavoriPinButton: View {
+        let favorite: LabFavoriPin
+        let side: LabFavoriSight.Side
+        let bring: () -> Void
+
+        var body: some View {
+            Button(action: bring) {
+                HStack(spacing: 8) {
+                    LabFavoriLine(favorite: favorite)
+                    Image(systemName: side == .above ? "chevron.up" : "chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tint)
+                }
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: favorite.spoken))
+            .accessibilityHint(Text(verbatim: "Touchez deux fois pour afficher sa ligne."))
+            .accessibilityAddTraits(.isButton)
         }
     }
 
@@ -467,9 +520,11 @@
                 }
             if let star, let team = teams[star.bib], star.places != 0 {
                 let rank = ranks[star.bib].map { $0 == 1 ? " 1er" : " \($0)e" } ?? ""
-                let who = " · \(team.name)\(rank) \(star.places > 0 ? "▲" : "▼")\(abs(star.places))"
-                text += who
-                brief += who
+                let arrow = " \(star.places > 0 ? "▲" : "▼")\(abs(star.places))"
+                text += " · \(team.name)\(rank)\(arrow)"
+                // The short form stays while the race goes on: what the update did, never a rank,
+                // which the next update may change while the pin and the rows show it as it is.
+                brief += " · \(team.name)\(arrow)"
             }
             return LabFavoriSummary(text: text, short: brief, at: at)
         }
@@ -487,9 +542,12 @@
                 " · \(line.athlete.shortName ?? line.athlete.name)"
                     + (line.rank.map { $0 == 1 ? " 1er" : " \($0)e" } ?? "")
             }
+            // The short form, without a rank a later time at the point may change: the favourite if
+            // among the new times. Who leads, the standings' first row says.
+            let brief = favorite.map { ", dont \($0.athlete.shortName ?? $0.athlete.name)" } ?? ""
             return LabFavoriSummary(
                 text: "\(silent) : \(count) \(LabText.at(point, in: race))" + (who ?? ""),
-                short: "\(silent) : \(count)" + (who ?? ""), at: at)
+                short: "\(silent) : \(count)" + brief, at: at)
         }
 
         /// What VoiceOver says: the arrows in words, « 7e, 5 places perdues ».
@@ -570,15 +628,31 @@
         /// The favourite's line: it tells `sight` where it stands on screen. Nothing for another line.
         @ViewBuilder func labFavoriTracked(_ id: String, favorite: Bool, sight: LabFavoriSight) -> some View {
             if favorite {
-                onGeometryChange(for: CGRect.self) { geometry in
-                    geometry.frame(in: .global)
-                } action: { frame in
-                    sight.report(frame, from: id)
-                }
-                .onDisappear { sight.lost(id) }
+                modifier(LabFavoriTracker(id: id, sight: sight))
             } else {
                 self
             }
+        }
+    }
+
+    /// The favourite's line telling `sight` where it stands, as one view of its own. Two views of the
+    /// line may be at once, as a place on the board dissolves under Reduce Motion: the one in its old
+    /// place fading out, which still moves and leaves last, and the one in its new place. The one that
+    /// came last speaks for the line.
+    private struct LabFavoriTracker: ViewModifier {
+        let id: String
+        let sight: LabFavoriSight
+        @State private var token = UUID()
+
+        func body(content: Content) -> some View {
+            content
+                .onAppear { sight.appeared(id, as: token) }
+                .onGeometryChange(for: CGRect.self) { geometry in
+                    geometry.frame(in: .global)
+                } action: { frame in
+                    sight.report(frame, from: id, by: token)
+                }
+                .onDisappear { sight.lost(id, by: token) }
         }
     }
 #endif
