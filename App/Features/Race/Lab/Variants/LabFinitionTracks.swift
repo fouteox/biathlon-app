@@ -290,6 +290,12 @@
         let showsLap = false
         private let radius: CGFloat = 3.5
         private let rowSpacing: CGFloat = 7.5
+        /// What the track drew the frames before, so that a label or a pack changes only once clearly
+        /// better or clearly over, a pack coming and going in a fade; without, each frame afresh.
+        var memory: LabMiniMemory?
+        /// Whether a pack fades in and out: not under Reduce Motion, nor paused, the track then drawn
+        /// once a second or not at all.
+        var fades = true
 
         func geometry(in size: CGSize, course: LabTrackCourse) -> Geometry {
             Geometry(course: course, left: 6, right: size.width - 14, width: size.width, barY: 54)
@@ -345,15 +351,25 @@
             in context: GraphicsContext
         ) {
             let course = snapshot.course
-            let packs = packs(of: placed, selection: selection)
+            let packs = packs(of: placed, selection: selection, previous: memory?.packs.map(\.members) ?? [])
             let packed = Set(packs.flatMap(\.hidden))
-            for pack in packs {
-                draw(pack, on: geometry, in: context)
+            // Each pack's capsule and its dots in a fade: the capsule comes as its dots go, and back.
+            let shown = memory?.show(packs, at: .now, fades: fades) ?? packs.map { LabMiniMemory.Shown(pack: $0) }
+            var dotOpacity: [String: Double] = [:]
+            for capsule in shown where capsule.opacity < 1 {
+                for id in capsule.pack.hidden { dotOpacity[id] = 1 - capsule.opacity }
             }
-            let ordered = placed.filter { !packed.contains($0.id) }
+            for capsule in shown {
+                var faded = context
+                faded.opacity = capsule.opacity
+                draw(capsule.pack, on: geometry, in: faded)
+            }
+            let ordered = placed.filter { !packed.contains($0.id) || dotOpacity[$0.id] != nil }
                 .sorted { !$0.dot.favorite && !$0.dot.leader && ($1.dot.favorite || $1.dot.leader) }
             for dot in ordered {
-                context.drawFluidDot(dot, selected: dot.id == selection, leg: nil)
+                var faded = context
+                faded.opacity = dotOpacity[dot.id] ?? 1
+                faded.drawFluidDot(dot, selected: dot.id == selection, leg: nil)
             }
             for number in 1..<course.laps {
                 let count = snapshot.onRange(number).count
@@ -369,7 +385,7 @@
             context.drawStackedLabels(
                 for: labelled, among: placed,
                 in: CGRect(x: 0, y: 0, width: geometry.width, height: geometry.barY - 2 * rowSpacing - 2),
-                untangled: true
+                untangled: true, memory: memory?.labels
             ) { _ in
                 -.infinity...geometry.barY + 1
             } report: { spot, frame in
@@ -386,27 +402,55 @@
             let count: Int
             /// Those drawn as the capsule, all but the leader, the favorites and the athlete tapped.
             let hidden: [String]
+            /// Every dot of the group, by id: what tells it from one frame to the next.
+            var members: Set<String> = []
         }
 
         /// The runs of dots each less than a dot from the next, when there are more of them than the
         /// rows hold, every place a dot's width apart holding three, and enough of them to call a pack:
-        /// four or five at the range stay dots.
-        func packs(of placed: [LabPlacedDot], selection: String?) -> [Pack] {
-            var runs: [[LabPlacedDot]] = []
-            for dot in placed.sorted(by: { $0.point.x < $1.point.x }) {
-                if let last = runs.last?.last, dot.point.x - last.point.x <= rowSpacing {
-                    runs[runs.count - 1].append(dot)
-                } else {
-                    runs.append([dot])
+        /// four or five at the range stay dots. A group that was a pack the frame before, in
+        /// `previous`, stays one until clearly no longer: its dots up to half as far again apart, five
+        /// of them, more than twice what the rows hold. A pack then never comes and goes as a dot
+        /// creeps along its edge.
+        func packs(of placed: [LabPlacedDot], selection: String?, previous: [Set<String>] = []) -> [Pack] {
+            let sorted = placed.sorted { $0.point.x < $1.point.x }
+            func runs(apart gap: CGFloat) -> [[LabPlacedDot]] {
+                var runs: [[LabPlacedDot]] = []
+                for dot in sorted {
+                    if let last = runs.last?.last, dot.point.x - last.point.x <= gap {
+                        runs[runs.count - 1].append(dot)
+                    } else {
+                        runs.append([dot])
+                    }
                 }
+                return runs
             }
-            return runs.compactMap { run in
+            func pack(_ run: [LabPlacedDot], least: Int, perPlace: Int) -> Pack? {
                 guard let first = run.first, let last = run.last else { return nil }
                 let places = Int((last.point.x - first.point.x) / rowSpacing) + 1
-                guard run.count >= 6, run.count > 3 * places else { return nil }
+                guard run.count >= least, run.count > perPlace * places else { return nil }
                 let hidden = run.filter { !$0.dot.leader && !$0.dot.favorite && $0.id != selection }.map(\.id)
-                return Pack(minX: first.point.x, maxX: last.point.x, count: run.count, hidden: hidden)
+                return Pack(
+                    minX: first.point.x, maxX: last.point.x, count: run.count, hidden: hidden,
+                    members: Set(run.map(\.id)))
             }
+            var packs: [Pack] = []
+            var taken = Set<String>()
+            if !previous.isEmpty {
+                for run in runs(apart: rowSpacing * 1.5) {
+                    // Half its dots at least were a pack together.
+                    let ids = Set(run.map(\.id))
+                    guard previous.contains(where: { 2 * $0.intersection(ids).count >= $0.count }),
+                        let kept = pack(run, least: 5, perPlace: 2)
+                    else { continue }
+                    packs.append(kept)
+                    taken.formUnion(ids)
+                }
+            }
+            for run in runs(apart: rowSpacing) where !run.contains(where: { taken.contains($0.id) }) {
+                if let new = pack(run, least: 6, perPlace: 3) { packs.append(new) }
+            }
+            return packs.sorted { $0.minX < $1.minX }
         }
 
         /// A pack: a capsule three rows high along the group, its count in it, low enough that the
@@ -429,15 +473,84 @@
         }
     }
 
+    /// What `LabMiniTrack` drew the frames before: where its labels went, and its packs, each with
+    /// when it came or left, to fade it in or out.
+    final class LabMiniMemory {
+        /// A pack as drawn: its capsule's opacity, its dots' the rest.
+        struct Shown {
+            var pack: LabMiniTrack.Pack
+            var opacity = 1.0
+        }
+
+        /// How long a pack takes to come or go, in seconds.
+        static let fade: TimeInterval = 0.3
+        /// `--lab-mini-afresh`: the one-line track placed afresh at each frame, as before it kept
+        /// anything, to measure against.
+        static let afresh = ProcessInfo.processInfo.arguments.contains("--lab-mini-afresh")
+
+        let labels = LabLabelMemory()
+        /// The packs drawn the frame before, those still fading out included.
+        private(set) var packs: [LabMiniTrack.Pack] = []
+        private var shown: [(pack: LabMiniTrack.Pack, came: Date, left: Date?)] = []
+
+        /// `packs` as they show at `now`: a new one fading in, one over fading out where it last was.
+        func show(_ packs: [LabMiniTrack.Pack], at now: Date, fades: Bool) -> [Shown] {
+            let fade = fades ? Self.fade : 0
+            var next: [(pack: LabMiniTrack.Pack, came: Date, left: Date?)] = []
+            var matched = Set<Int>()
+            for pack in packs {
+                // The same pack as one drawn before, if they share most of their dots.
+                let before = shown.indices.filter { !matched.contains($0) }.max { first, second in
+                    shown[first].pack.members.intersection(pack.members).count
+                        < shown[second].pack.members.intersection(pack.members).count
+                }
+                if let before, 2 * shown[before].pack.members.intersection(pack.members).count >= pack.members.count {
+                    matched.insert(before)
+                    // Back before it had faded out: on from where its fade had got to.
+                    let came =
+                        shown[before].left.map { left in
+                            let gone = min(1, now.timeIntervalSince(left) / max(fade, 0.001))
+                            return now - fade * (1 - gone)
+                        } ?? shown[before].came
+                    next.append((pack, came, nil))
+                } else {
+                    next.append((pack, now, nil))
+                }
+            }
+            for index in shown.indices where !matched.contains(index) {
+                let left = shown[index].left ?? now
+                if now.timeIntervalSince(left) < fade { next.append((shown[index].pack, shown[index].came, left)) }
+            }
+            shown = next
+            self.packs = packs
+            return next.map { entry in
+                let opacity: Double
+                if fade == 0 {
+                    opacity = 1
+                } else if let left = entry.left {
+                    // From where its fade in had got to, down.
+                    let reached = min(1, left.timeIntervalSince(entry.came) / fade)
+                    opacity = reached * max(0, 1 - now.timeIntervalSince(left) / fade)
+                } else {
+                    opacity = min(1, max(0, now.timeIntervalSince(entry.came) / fade))
+                }
+                return Shown(pack: entry.pack, opacity: opacity)
+            }
+        }
+    }
+
     /// `--lab-measure`: what the one-line track hides, once a second of the race. `LABMINI t=<s>
     /// labels=<n> overlap=<label pairs that overlap> tie=<ties across another label> covered=<leader's
     /// or favorites' dots under a label> hidden=<dots drawn whose centre another dot covers>/<dots
     /// drawn> packs=<each pack's count> jumps=<labels that moved round their dot since the second
-    /// before>`.
+    /// before> rows=<of those, the ones that only rose or fell> pops=<packs that came or went since
+    /// the second before>`.
     @MainActor enum LabMiniProbe {
         private static var second = -1
         /// Each label's place from its dot at the second before.
         private static var offsets: [String: CGPoint] = [:]
+        /// The dots of each pack at the second before.
+        private static var lastPacks: [Set<String>] = []
 
         static func report(
             labels: [(LabPlacedDot, CGRect)], placed: [LabPlacedDot], packs: [LabMiniTrack.Pack], radius: CGFloat
@@ -472,7 +585,19 @@
             let jumps = current.count { id, offset in
                 offsets[id].map { abs($0.x - offset.x) > 6 || abs($0.y - offset.y) > 6 } ?? false
             }
+            // Of those, the ones that only rose or fell a row, on the same side.
+            let rows = current.count { id, offset in
+                offsets[id].map { abs($0.x - offset.x) <= 6 && abs($0.y - offset.y) > 6 } ?? false
+            }
             offsets = current
+            // The packs that came or went since the second before: one now that shares less than half
+            // its dots with any then, and the other way round.
+            func unmatched(_ these: [Set<String>], in those: [Set<String>]) -> Int {
+                these.count { pack in !those.contains { 2 * $0.intersection(pack).count >= pack.count } }
+            }
+            let members = packs.map(\.members)
+            let pops = unmatched(members, in: lastPacks) + unmatched(lastPacks, in: members)
+            lastPacks = members
             var hidden = 0
             for (index, dot) in ordered.enumerated()
             where ordered[(index + 1)...].contains(where: {
@@ -483,7 +608,7 @@
             print(
                 "LABMINI t=\(second) labels=\(labels.count) overlap=\(overlap) tie=\(tie) covered=\(covered)"
                     + " hidden=\(hidden)/\(placed.count) packs=\(packs.map { String($0.count) }.joined(separator: ","))"
-                    + " jumps=\(jumps)")
+                    + " jumps=\(jumps) rows=\(rows) pops=\(pops)")
         }
     }
 #endif

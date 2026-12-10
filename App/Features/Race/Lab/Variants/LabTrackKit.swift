@@ -596,6 +596,20 @@
         }
     }
 
+    /// Where `drawStackedLabels` put each label the frame before. The placer weighs every candidate
+    /// afresh at each frame: two nearly as good, the label went back and forth between them as the
+    /// dots crept by. Kept from frame to frame, the place a label has costs a little less than any
+    /// other, which takes over only once clearly better: by about a dot it would no longer cover.
+    final class LabLabelMemory {
+        /// How much less the place a label has costs, in the placer's units: a dot's area, and some.
+        static let margin: CGFloat = 60
+
+        /// Each label's candidate, by its dot's id, and how many candidates it had.
+        fileprivate var slots: [String: (index: Int, count: Int)] = [:]
+        /// The order the labels chose their places in, by their dots' ids.
+        fileprivate var order: [String] = []
+    }
+
     /// Where the labels go: for each, the first of its candidate frames, in the order the mockup
     /// prefers them, unless a later one covers much less of the other labels and of the dots.
     struct LabLabelPlacer {
@@ -652,8 +666,15 @@
                 + CGFloat(crossings(frame, tie: tie)) * 2000 + CGFloat(overLater) * 600
         }
 
+        /// Which of its candidates each label taken so far went to, in the order they were taken.
+        private(set) var choices: [Int] = []
+
         /// The best of `candidates`, each kept within the bounds, now taken; with `dot`, its tie too.
-        mutating func place(_ candidates: [CGRect], for dot: LabPlacedDot? = nil) -> CGRect {
+        /// The candidate `keeping` is the one the label had the frame before: it costs `margin` less,
+        /// so that another takes over only once clearly better; never while it covers a label.
+        mutating func place(
+            _ candidates: [CGRect], for dot: LabPlacedDot? = nil, keeping: Int? = nil, margin: CGFloat = 0
+        ) -> CGRect {
             let kept = candidates.map { frame in
                 var frame = frame
                 frame.origin.x = min(max(frame.minX, bounds.minX), bounds.maxX - frame.width)
@@ -661,11 +682,16 @@
                 return frame
             }
             let ties = kept.map { frame in dot.flatMap { LabLabelPlacer.tie(from: $0, to: frame) } }
-            let costs = kept.indices.map { cost(kept[$0], preference: $0, tie: ties[$0]) }
+            let costs = kept.indices.map { index in
+                let clear = !labels.contains { kept[index].insetBy(dx: 1, dy: 1).intersects($0) }
+                return cost(kept[index], preference: index, tie: ties[index])
+                    - (index == keeping && clear ? margin : 0)
+            }
             guard let best = kept.indices.min(by: { costs[$0] < costs[$1] }) else { return .null }
             spent += costs[best]
             tangles += crossings(kept[best], tie: ties[best])
             labels.append(kept[best])
+            choices.append(best)
             if let tie = ties[best] { self.ties.append(tie) }
             return kept[best]
         }
@@ -727,33 +753,82 @@
         /// cross one, the labels placed again in every other order, up to four of them, each leaving
         /// room over the dots whose labels come later, the order with the fewest crossings then the
         /// least cost kept; only then, so that the labels stay put as the dots move. `report` is told
-        /// where each label went.
+        /// where each label went. With `memory`, each label keeps the place and the order it had the
+        /// frame before until another is clearly better, never over another label.
         func drawStackedLabels(
             for labelled: [LabPlacedDot], among placed: [LabPlacedDot], avoiding markers: [CGRect] = [],
-            in bounds: CGRect, untangled: Bool = false, band: (LabPlacedDot) -> ClosedRange<CGFloat>,
-            below: (LabPlacedDot) -> CGFloat? = { _ in nil }, report: ((LabPlacedDot, CGRect) -> Void)? = nil
+            in bounds: CGRect, untangled: Bool = false, memory: LabLabelMemory? = nil,
+            band: (LabPlacedDot) -> ClosedRange<CGFloat>, below: (LabPlacedDot) -> CGFloat? = { _ in nil },
+            report: ((LabPlacedDot, CGRect) -> Void)? = nil
         ) {
             let ordered = labelled.sorted { $0.point.y > $1.point.y }
             let candidates = ordered.map { stackedLabelCandidates(for: $0, among: placed, band: band, below: below) }
-            func arrange(_ order: [Int], leavingRoom: Bool) -> (placer: LabLabelPlacer, frames: [(Int, CGRect)]) {
+            /// The candidate the label had the frame before, among as many.
+            func kept(_ index: Int) -> Int? {
+                guard let slot = memory?.slots[ordered[index].id], slot.count == candidates[index].count else {
+                    return nil
+                }
+                return slot.index
+            }
+            typealias Arrangement = (placer: LabLabelPlacer, frames: [(Int, CGRect)])
+            func arrange(_ order: [Int], leavingRoom: Bool, remembering: Bool) -> Arrangement {
                 var placer = LabLabelPlacer(bounds: bounds, obstacles: LabLabelPlacer.dotFrames(placed) + markers)
                 placer.untangled = untangled
                 var frames: [(Int, CGRect)] = []
                 for (step, index) in order.enumerated() {
                     if leavingRoom { placer.later = order[(step + 1)...].map { ordered[$0].point } }
-                    frames.append((index, placer.place(candidates[index], for: ordered[index])))
+                    let frame = placer.place(
+                        candidates[index], for: ordered[index], keeping: remembering ? kept(index) : nil,
+                        margin: remembering ? LabLabelMemory.margin : 0)
+                    frames.append((index, frame))
                 }
                 return (placer, frames)
             }
-            // The lowest dot's label first, nearest its dot.
-            var best = arrange(Array(ordered.indices), leavingRoom: false)
-            if best.placer.tangles > 0, ordered.count <= 4 {
-                for order in labPermutations(Array(ordered.indices)) {
-                    let other = arrange(order, leavingRoom: true)
-                    if (other.placer.tangles, other.placer.spent) < (best.placer.tangles, best.placer.spent) {
-                        best = other
+            // The lowest dot's label first, nearest its dot; the order of the frame before, if another,
+            // as long as no order is clearly better.
+            func choose(remembering: Bool) -> (arrangement: Arrangement, order: [Int]) {
+                var best = arrange(Array(ordered.indices), leavingRoom: false, remembering: remembering)
+                var bestOrder = Array(ordered.indices)
+                if remembering, let memory {
+                    let previous = memory.order.compactMap { id in ordered.firstIndex { $0.id == id } }
+                    if previous.count == ordered.count, previous != bestOrder {
+                        let other = arrange(previous, leavingRoom: true, remembering: true)
+                        if (other.placer.tangles, other.placer.spent) <= (best.placer.tangles, best.placer.spent) {
+                            best = other
+                            bestOrder = previous
+                        }
                     }
                 }
+                if best.placer.tangles > 0, ordered.count <= 4 {
+                    for order in labPermutations(Array(ordered.indices)) {
+                        let other = arrange(order, leavingRoom: true, remembering: remembering)
+                        if (other.placer.tangles, other.placer.spent) < (best.placer.tangles, best.placer.spent) {
+                            best = other
+                            bestOrder = order
+                        }
+                    }
+                }
+                return (best, bestOrder)
+            }
+            func overlaps(_ frames: [(Int, CGRect)]) -> Bool {
+                frames.indices.contains { first in
+                    frames[(first + 1)...].contains { frames[first].1.insetBy(dx: 1, dy: 1).intersects($0.1) }
+                }
+            }
+            var (best, bestOrder) = choose(remembering: memory != nil)
+            // Never a label over another for the sake of staying put: placed afresh then, if that
+            // keeps them apart.
+            if memory != nil, overlaps(best.frames) {
+                let fresh = choose(remembering: false)
+                if !overlaps(fresh.arrangement.frames) { (best, bestOrder) = fresh }
+            }
+            if let memory {
+                memory.order = bestOrder.map { ordered[$0].id }
+                memory.slots = Dictionary(
+                    zip(best.frames, best.placer.choices).map { placed, choice in
+                        (ordered[placed.0].id, (choice, candidates[placed.0].count))
+                    },
+                    uniquingKeysWith: { first, _ in first })
             }
             for (index, frame) in best.frames {
                 drawLabel(for: ordered[index], in: frame)

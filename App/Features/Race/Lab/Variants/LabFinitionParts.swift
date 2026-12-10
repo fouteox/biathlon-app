@@ -46,6 +46,8 @@
         @State private var estimators = LabEstimators()
         @State private var trueEstimators = LabTrueEstimators()
         @State private var showsLegend = false
+        /// The one-line track's labels and packs as drawn the frame before.
+        @State private var miniMemory = LabMiniMemory()
 
         var body: some View {
             let course = LabTrackCourse(model: model)
@@ -60,7 +62,8 @@
                     case .full:
                         canvas(LabFluidTrack(course: model.course), course: course)
                     case .mini:
-                        canvas(LabMiniTrack(), course: course)
+                        let memory = LabMiniMemory.afresh ? nil : miniMemory
+                        canvas(LabMiniTrack(memory: memory, fades: !reduceMotion && !paused), course: course)
                     }
                 }
                 .accessibilityElement(children: .ignore)
@@ -400,6 +403,66 @@
         }
     }
 
+    /// The standings header's button that opens the range's lanes: how many shoot, « Personne au
+    /// tir » while none does, the lanes then waiting for the first to come. Always as wide, whatever it
+    /// says: the header beside it never reflows as the count changes. At the largest sizes, the count
+    /// alone, a badge by the range's symbol.
+    struct LabRangeToggle: View {
+        let count: Int
+        @Binding var open: Bool
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+        var body: some View {
+            let large = dynamicTypeSize.isAccessibilitySize
+            Button {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { open.toggle() }
+            } label: {
+                // The widest it ever says, unseen, gives its room; what it says now keeps to its end,
+                // by the header's edge.
+                ZStack(alignment: .trailing) {
+                    Group {
+                        label(large ? "30" : "30 au tir")
+                        if !large { label("Personne au tir") }
+                    }
+                    .hidden()
+                    label(words)
+                }
+                .lineLimit(1)
+            }
+            .font(.subheadline)
+            .textCase(nil)
+            .accessibilityLabel(Text(verbatim: open ? "Masquer le pas de tir" : "Afficher le pas de tir"))
+            .accessibilityValue(Text(verbatim: LabRangeToggle.spoken(count)))
+        }
+
+        private func label(_ words: String) -> some View {
+            HStack(spacing: 4) {
+                Image(systemName: "scope")
+                Text(verbatim: words)
+                    .monospacedDigit()
+                Image(systemName: open ? "chevron.up" : "chevron.down")
+                    .imageScale(.small)
+            }
+        }
+
+        private var words: String {
+            if dynamicTypeSize.isAccessibilitySize { return "\(count)" }
+            return count == 0 ? "Personne au tir" : "\(count) au tir"
+        }
+
+        /// "Personne au tir", "3 au tir".
+        static func spoken(_ count: Int) -> String {
+            count == 0 ? "Personne au tir" : labCount(count, "au tir", "au tir")
+        }
+
+        /// The lanes' header once open: "Pas de tir · personne", "Pas de tir · 3 au tir", as the
+        /// range's row under the track says it.
+        static func title(_ count: Int) -> String {
+            "Pas de tir · " + (count == 0 ? "personne" : labCount(count, "au tir", "au tir"))
+        }
+    }
+
     // MARK: - A relay team's legs
 
     /// One of a team's four legs on one line, whatever it has done: its number, the athlete, each
@@ -547,13 +610,18 @@
         /// Whether the card's height follows its rows' in the same spring when a row leaves or folds.
         /// The list resizes a row at once, whatever the transaction, the rows still sliding inside: the
         /// board then animates its own height in the rows' spring, laid out again at each frame, which
-        /// the list follows.
+        /// the list follows. One board of the list at a time: see `LabBoardSprings`.
         var animatesHeight = false
+        /// The rows shown folded into a line, out of the race. A row that folds or unfolds fades out
+        /// then in, its two forms never over each other: crossfaded, the name would show twice.
+        var folds: Set<String> = []
         let fresh: (String) -> Bool
         @ViewBuilder let row: (String) -> Row
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         /// The rows' height, once measured, on its way in `motion` when they change.
         @State private var height: CGFloat?
+        /// The rows' height as last measured, for a change `LabBoardSprings` puts off.
+        @State private var measured = LabBoardMeasure()
 
         var body: some View {
             if animatesHeight {
@@ -567,16 +635,29 @@
                             } action: { new in
                                 // In the update that moves the rows, so in the same frame as their
                                 // slide, and in the same spring: the card's edge follows the last row's.
-                                guard height != nil, !reduceMotion, let motion else {
+                                // One board's height at a time, though: see `LabBoardSprings`.
+                                measured.height = new
+                                let motion = reduceMotion ? nil : motion
+                                let apply = { (springs: Bool) -> Bool in
+                                    guard height != measured.height else { return false }
+                                    withAnimation(springs ? motion : nil) { height = measured.height }
+                                    return true
+                                }
+                                guard let old = height else {
                                     height = new
                                     return
                                 }
-                                withAnimation(motion) { height = new }
+                                if new < old {
+                                    LabBoardSprings.shrinks(springs: motion != nil, apply)
+                                } else {
+                                    LabBoardSprings.grows(springs: motion != nil, apply)
+                                }
                             }
                     }
                     // The list sizes its row a frame after the card asks, and centres it meanwhile:
                     // on top, the rows stay where they are while the card's edge moves.
                     .frame(maxHeight: .infinity, alignment: .top)
+                    .modifier(LabBoardRowWatch())
                     .listRowInsets(EdgeInsets())
             } else {
                 rows
@@ -588,23 +669,31 @@
             VStack(spacing: 0) {
                 if reduceMotion && dissolves {
                     // A place on the card per row, whoever stands in it: the one an update brings
-                    // dissolves in as the one that was there dissolves out, nothing sliding.
+                    // fades in once the one that was there has faded out, nothing sliding.
                     ForEach(ids.indices, id: \.self) { index in
                         let id = ids[index]
                         ZStack {
                             row(id)
-                                .id(id)
-                                .transition(.opacity)
+                                .id(Form(id: id, folded: folds.contains(id)))
+                                .transition(Self.fadeThrough)
                         }
                         .modifier(LabBoardRowBack(fresh: fresh(id), first: index == 0))
                     }
                 } else {
                     ForEach(ids, id: \.self) { id in
-                        row(id)
-                            .opacity(hidden.contains(id) ? 0 : 1)
-                            .modifier(LabBoardRowBack(fresh: fresh(id), first: id == ids.first))
-                            // The row on its way to its new place passes over the others.
-                            .zIndex(fresh(id) ? 1 : 0)
+                        // A row that folds or unfolds: one form fades out, then the other in, both
+                        // on top of the row and within it as its height changes. A row's own content
+                        // giving way to another goes the same way.
+                        ZStack(alignment: .top) {
+                            row(id)
+                                .id(folds.contains(id))
+                                .transition(Self.fadeThrough)
+                        }
+                        .clipped()
+                        .opacity(hidden.contains(id) ? 0 : 1)
+                        .modifier(LabBoardRowBack(fresh: fresh(id), first: id == ids.first))
+                        // The row on its way to its new place passes over the others.
+                        .zIndex(fresh(id) ? 1 : 0)
                     }
                 }
             }
@@ -615,6 +704,114 @@
 
         /// Under Reduce Motion, a row's dissolve into its new place.
         static var dissolve: Animation { .easeInOut(duration: 0.3) }
+
+        /// What a place on the card shows: a row, folded or not.
+        private struct Form: Hashable {
+            let id: String
+            let folded: Bool
+        }
+
+        /// A row's content giving way to another in its place, the dissolve's time: the one there fades
+        /// out, then the other fades in, text never over text. Crossfaded, two names would show
+        /// one through the other halfway through.
+        static var fadeThrough: AnyTransition {
+            .asymmetric(
+                insertion: .opacity.animation(.easeOut(duration: 0.18).delay(0.12)),
+                removal: .opacity.animation(.easeIn(duration: 0.12)))
+        }
+    }
+
+    /// A board's rows' height as last measured.
+    final class LabBoardMeasure {
+        var height: CGFloat = 0
+    }
+
+    /// The boards' heights, one at a time. Two rows of a list resizing in the same update send it to
+    /// its top for that frame, wherever the reader had scrolled it: a row that goes below leaves a
+    /// board as it comes into the other, and with both springing the list showed its top every other
+    /// frame, 17 to 31 frames each time, in 12 runs of 12 at its foot or in its middle. So a board
+    /// springs only while no other does, and none of 13 runs since went to the top: one that shrinks
+    /// waits for the other's spring to be over, its card a moment taller than its rows; one that grows
+    /// takes its height at once instead, the frame after the update, its rows sliding into the room.
+    /// Under Reduce Motion, where nothing springs, one that grows still waits for the frame after.
+    @MainActor enum LabBoardSprings {
+        /// About how long `LabBoard`'s spring moves a height.
+        static let settle: TimeInterval = 0.6
+        /// `--lab-board-together`: every board's height on its way at once, to measure against.
+        private static let together = ProcessInfo.processInfo.arguments.contains("--lab-board-together")
+        /// Until when a board's height springs.
+        private static var busy = Date.distantPast
+        private static var shrank = false
+        private static var growing: [(springs: Bool, apply: (Bool) -> Bool)] = []
+        private static var waiting = false
+
+        /// A board shrinks: `apply(springs)` sets its height, and says whether it changed.
+        static func shrinks(springs: Bool, _ apply: @escaping (Bool) -> Bool) {
+            if together {
+                _ = apply(springs)
+                return
+            }
+            shrank = true
+            endOfUpdate()
+            if springs { springWhenFree(apply) } else { _ = apply(false) }
+        }
+
+        /// A board grows: once the update is over, it springs if nothing else changed or springs,
+        /// and takes its height at once otherwise.
+        static func grows(springs: Bool, _ apply: @escaping (Bool) -> Bool) {
+            if together {
+                _ = apply(springs)
+                return
+            }
+            growing.append((springs, apply))
+            endOfUpdate()
+        }
+
+        private static func springWhenFree(_ apply: @escaping (Bool) -> Bool) {
+            let wait = busy.timeIntervalSinceNow
+            guard wait <= 0 else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { springWhenFree(apply) }
+                return
+            }
+            if apply(true) { busy = .now + settle }
+        }
+
+        private static func endOfUpdate() {
+            guard !waiting else { return }
+            waiting = true
+            DispatchQueue.main.async {
+                let alone = !shrank && growing.count == 1 && busy <= .now
+                let grown = growing
+                shrank = false
+                growing = []
+                waiting = false
+                for board in grown {
+                    let springs = alone && board.springs
+                    if board.apply(springs), springs { busy = .now + settle }
+                }
+            }
+        }
+    }
+
+    /// The board's row of the list, its size watched. Its height changes at each frame of the spring,
+    /// and now and then, from one of those frames to the next, the list set itself at its top, for a
+    /// frame or for good, wherever the reader had scrolled it: a row folding at the list's foot did it
+    /// in 15 runs of 28. Watched, in none of 48, whether the size or the frame on screen is watched:
+    /// what is watched goes nowhere, the watch is what counts, likely as it has the row sized in the
+    /// pass that lays it out. `--lab-board-unwatched` leaves it out, to measure against.
+    private struct LabBoardRowWatch: ViewModifier {
+        static let unwatched = ProcessInfo.processInfo.arguments.contains("--lab-board-unwatched")
+
+        func body(content: Content) -> some View {
+            if Self.unwatched {
+                content
+            } else {
+                content.onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: { _ in
+                }
+            }
+        }
     }
 
     /// A board row's background, tinted while it is fresh, and the line over it but the first's.
