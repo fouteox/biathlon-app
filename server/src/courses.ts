@@ -78,24 +78,51 @@ export function courseOf(venueOrOrganizer: string): Course | undefined {
   );
 }
 
-/** The fields of a race (`Competitions?EventId=`) that tell its loop. */
+/** The fields of a race (`Competitions?EventId=`, and the live feed's) that tell its loop. */
 export interface RaceDistance {
+  /**
+   * "BT2526SIBUCP03SMM6": after the event's 14 characters, the category's two and the
+   * discipline's two, "M6" for a mass start 60.
+   */
+  RaceId?: string | null;
   /** "20", "7.5", a relay's "4x7.5". */
   km?: string | null;
   NrShootings?: number | null;
+  /**
+   * The loops as the race states them, in the `NAME` of the IBU live feed's `CourseData` or in its
+   * C82: "3 x 2.5km green", "6 x 2.5km green".
+   */
+  course?: string | null;
 }
 
+/** A mass start 60's discipline in its `RaceId`, "SMM6", and in the feed's codes, "BTHM15KMM6". */
+const MASS_START_60 = "M6";
+
 /**
- * The nominal length of a race's loop, in kilometres: a leg's distance over its loops, one more
- * than its shootings (Event and Competition Rules, table 1.4.10.4: 20 km in 5 loops of 4 km, 10 km
- * in 3 of 3.3 km, a relay leg of 7.5 km in 3 of 2.5 km). Undefined without a distance. The mass
- * start 60, 15 km in 6 loops of 2.5 km for 4 shootings, breaks the rule: the race's points, which
- * the IBU's live feed places from the start, tell its loop better.
+ * The nominal length of a race's loop, in kilometres; undefined when its fields can't tell it.
+ *
+ * - The race's `course` tells it best: "6 x 2.5km green" is a 2.5 km loop. A course of several
+ *   loops tells none.
+ * - Otherwise a leg's distance over its loops, one more than its shootings, as the Event and
+ *   Competition Rules' table 1.4.10.4 sets them: 20 km in 5 loops of 4 km, 10 km in 3 of 3.3 km, a
+ *   relay leg of 7.5 km in 3 of 2.5 km.
+ * - A mass start 60 breaks that rule with 6 loops for 4 shootings, by rule 1.4.11 c: 15 km in
+ *   loops of 2.5 km for men, 12 km in loops of 2 km for women, as its C82s give them. A mass
+ *   start's 15 km are 5 loops of 3 km.
+ * - Without its `RaceId`, a race of 4 shootings may be either: it gets no loop rather than a wrong
+ *   one, and the app keeps a flat course.
  */
 export function loopKm(race: RaceDistance): number | undefined {
+  const stated = [...(race.course ?? "").matchAll(/(\d+)\s*x\s*(\d+(?:\.\d+)?)\s*km/gi)];
+  if (stated.length === 1) return Number.parseFloat(stated[0]![2]!);
+  if (stated.length > 1) return undefined;
+
   const leg = Number.parseFloat((race.km ?? "").split(/x/i).at(-1) ?? "");
   if (!Number.isFinite(leg) || leg <= 0) return undefined;
-  return Math.round((leg / ((race.NrShootings ?? 0) + 1)) * 10) / 10;
+  const discipline = race.RaceId && race.RaceId.length >= 18 ? race.RaceId.slice(16, 18) : undefined;
+  if (discipline === undefined && race.NrShootings === 4) return undefined;
+  const loops = discipline === MASS_START_60 ? 6 : (race.NrShootings ?? 0) + 1;
+  return Math.round((leg / loops) * 10) / 10;
 }
 
 /** The venue's loop closest to `km`, within 250 m: none when the venue's data lacks it. */

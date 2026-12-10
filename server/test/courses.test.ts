@@ -101,13 +101,42 @@ describe("courseOf", () => {
 
 describe("loopKm", () => {
   it("divides a leg's distance by one more loop than its shootings", () => {
-    expect(loopKm({ km: "20", NrShootings: 4 })).toBe(4);
-    expect(loopKm({ km: "15", NrShootings: 4 })).toBe(3);
-    expect(loopKm({ km: "12.5", NrShootings: 4 })).toBe(2.5);
+    expect(loopKm({ RaceId: "BT2627SWRLCP01SMIN", km: "20", NrShootings: 4 })).toBe(4);
+    expect(loopKm({ RaceId: "BT2627SWRLCP01SWPU", km: "10", NrShootings: 4 })).toBe(2);
     expect(loopKm({ km: "10", NrShootings: 2 })).toBe(3.3);
     expect(loopKm({ km: "7.5", NrShootings: 2 })).toBe(2.5);
     expect(loopKm({ km: "4x7.5", NrShootings: 2 })).toBe(2.5);
     expect(loopKm({ km: "4X6", NrShootings: 2 })).toBe(2);
+    // An older ID, with a fifth character after its discipline.
+    expect(loopKm({ RaceId: "BT1314SWRLCP08SMSPS", km: "10", NrShootings: 2 })).toBe(3.3);
+  });
+
+  // As the races' C82s give them: "5 x 3.0km yellow", "5 x 2.5km green".
+  it("runs a mass start in five loops", () => {
+    expect(loopKm({ RaceId: "BT2526SWRLCP03SMMS", km: "15", NrShootings: 4 })).toBe(3);
+    expect(loopKm({ RaceId: "BT2526SWRLCP03SWMS", km: "12.5", NrShootings: 4 })).toBe(2.5);
+  });
+
+  // "6 x 2.5km green" and "6 x 2.0km red", Lenzerheide's C82s, 2025-26: six loops for four shootings.
+  it("runs a mass start 60 in six loops", () => {
+    expect(loopKm({ RaceId: "BT2526SIBUCP03SMM6", km: "15", NrShootings: 4 })).toBe(2.5);
+    expect(loopKm({ RaceId: "BT2526SIBUCP03SWM6", km: "12", NrShootings: 4 })).toBe(2);
+    expect(
+      loopOf(courseOf("hochfilzen")!, loopKm({ RaceId: "BT2526SIBUCP03SMM6", km: "15", NrShootings: 4 })!)?.km,
+    ).toBe(2.5);
+  });
+
+  it("takes the loop the race states over its distance", () => {
+    expect(loopKm({ course: "6 x 2.5km green", km: "15", NrShootings: 4 })).toBe(2.5);
+    expect(loopKm({ RaceId: "BT2526SWRLCP03SMMS", course: "5 x 3.0km yellow", km: "15", NrShootings: 4 })).toBe(3);
+    expect(loopKm({ course: "3 x 2.5km green" })).toBe(2.5);
+  });
+
+  it("knows no loop when the fields can't tell it", () => {
+    // A 15 km of four shootings without its ID: a mass start of 5 loops or a mass start 60 of 6.
+    expect(loopKm({ km: "15", NrShootings: 4 })).toBeUndefined();
+    expect(loopKm({ RaceId: "BT2526SWRL", km: "15", NrShootings: 4 })).toBeUndefined();
+    expect(loopKm({ course: "2 x 3.0km yellow, 3 x 2.5km green", km: "13.5", NrShootings: 4 })).toBeUndefined();
   });
 
   it("knows no loop without a distance", () => {
