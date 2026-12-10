@@ -117,27 +117,66 @@
             #expect(race.points.filter { $0.leg == 2 }.count == race.points.count / 4)
         }
 
-        /// Late in the race the weaker tire: by the order of the last range, the back third of those
-        /// who finish skis the last lap well slower than the first third, as at the Games of 2010 to
-        /// 2026, where it loses some 10 to 50 s in every format.
-        @Test(arguments: SampleRaceRun.Format.allCases, [RaceCategory.men, .women])
-        func theLastLapSpreadsTheField(format: SampleRaceRun.Format, category: RaceCategory) throws {
-            let run = SampleRaceRun(start: Self.start, format: format, category: category)
+        /// The last laps of those who finish, from the last range on, in the order they left it.
+        static func lastLaps(format: SampleRaceRun.Format, category: RaceCategory) throws -> [TimeInterval] {
+            let run = SampleRaceRun(start: start, format: format, category: category)
             let race = run.race(at: run.end)
             let leg = run.course.legs > 1 ? "L\(run.course.legs)-" : ""
             let lastRange = try #require(race.points.first { $0.id == "\(leg)ST\(run.course.positions.count)" })
             let finish = try #require(race.points.last)
-            let laps = race.athletes.compactMap { athlete -> (out: Duration, lap: TimeInterval)? in
+            return race.athletes.compactMap { athlete -> (out: Duration, lap: TimeInterval)? in
                 guard athlete.irm == nil, let out = athlete.passing(at: lastRange),
                     let end = athlete.passing(at: finish)
                 else { return nil }
                 return (out.time, (end.time - out.time).seconds)
             }
             .sorted { $0.out < $1.out }.map(\.lap)
+        }
+
+        /// How much slower the back third of `laps` skis than the first third.
+        static func backAgainstFirst(_ laps: [TimeInterval]) -> TimeInterval {
             let third = laps.count / 3
-            let first = laps.prefix(third).reduce(0, +) / Double(third)
-            let back = laps.suffix(third).reduce(0, +) / Double(third)
-            #expect(back - first >= 12)
+            return (laps.suffix(third).reduce(0, +) - laps.prefix(third).reduce(0, +)) / Double(third)
+        }
+
+        /// How closely `laps` follows the order: their correlation with the place.
+        static func correlation(_ laps: [TimeInterval]) -> Double {
+            let places = laps.indices.map(Double.init)
+            let meanPlace = places.reduce(0, +) / Double(laps.count)
+            let meanLap = laps.reduce(0, +) / Double(laps.count)
+            let both = zip(places, laps).map { ($0 - meanPlace) * ($1 - meanLap) }.reduce(0, +)
+            let spread =
+                places.map { ($0 - meanPlace) * ($0 - meanPlace) }.reduce(0, +)
+                * laps.map { ($0 - meanLap) * ($0 - meanLap) }.reduce(0, +)
+            return both / spread.squareRoot()
+        }
+
+        /// Late in the race the weaker tire and the last lap is fought: by the order of the last range,
+        /// the back third of those who finish skis it slower than the first third, the lap following
+        /// that order only so far, both as at the Games of 2010 to 2026, men and women together (to
+        /// 2022 for the relays, whose last ranges the Games of 2026 don't time).
+        @Test(arguments: SampleRaceRun.Format.allCases, [RaceCategory.men, .women])
+        func theLastLapSpreadsTheField(format: SampleRaceRun.Format, category: RaceCategory) throws {
+            let laps = try Self.lastLaps(format: format, category: category)
+            let (back, order): (ClosedRange<TimeInterval>, ClosedRange<Double>) =
+                switch format {
+                case .sprint: (23.6...40.5, 0.51...0.74)
+                case .individual: (19.9...50.2, 0.49...0.76)
+                case .pursuit: (7.1...34.1, 0.22...0.78)
+                case .massStart: (16.2...41.8, 0.46...0.78)
+                case .relay: (12.8...39.6, 0.56...0.77)
+                }
+            #expect(back.contains(Self.backAgainstFirst(laps)))
+            #expect(order.contains(Self.correlation(laps)))
+        }
+
+        /// A pursuit's first thirty at the last range barely tire: at the Games of 2010 to 2026 the back
+        /// third of them skied the last lap no more than 14.3 s slower than the first third, the lap
+        /// following their order by no more than r = .55.
+        @Test(arguments: [RaceCategory.men, .women]) func aPursuitsFirstThirtyHoldOn(category: RaceCategory) throws {
+            let laps = Array(try Self.lastLaps(format: .pursuit, category: category).prefix(30))
+            #expect(Self.backAgainstFirst(laps) <= 14.3)
+            #expect(Self.correlation(laps) <= 0.55)
         }
 
         /// A mass start's last lap goes by the last range: it reorders no more of the field than at the
