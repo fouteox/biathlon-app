@@ -261,8 +261,7 @@
                             if layout == .strip {
                                 stripLine
                             } else {
-                                Text(verbatim: legLine)
-                                    .contentTransition(.numericText())
+                                legText
                             }
                         } trailing: {
                             Text(verbatim: place)
@@ -272,7 +271,7 @@
                                 if tagged {
                                     tagLabel
                                 } else {
-                                    Text(verbatim: legLine).contentTransition(.numericText())
+                                    legText
                                 }
                             } trailing: {
                                 Text(verbatim: team.totals ?? " ")
@@ -327,7 +326,20 @@
                 default: return team.live.place
                 }
             }
-            return "\(team.legTitle) · \(team.athlete.shortName ?? team.athlete.name)"
+            // At the accessibility sizes a line holds a dozen letters: the athlete under the leg,
+            // whole, rather than cut after a few.
+            let separator = dynamicTypeSize.isAccessibilitySize ? "\n" : " · "
+            return team.legTitle + separator + (team.athlete.shortName ?? team.athlete.name)
+        }
+
+        /// The leg's line: two lines in a relay at the accessibility sizes, always, so that the row
+        /// keeps its height whoever skis.
+        private var legText: some View {
+            Text(verbatim: legLine)
+                .contentTransition(.numericText())
+                .lineLimit(
+                    team.isRelay && dynamicTypeSize.isAccessibilitySize ? 2 : 1,
+                    reservesSpace: team.isRelay && dynamicTypeSize.isAccessibilitySize)
         }
 
         /// Under the leg: in a relay the shooting and lane on the range, the tag a moment; else the

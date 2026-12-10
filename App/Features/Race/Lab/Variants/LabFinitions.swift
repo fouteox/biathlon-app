@@ -561,45 +561,57 @@
     struct LabPointBar: View {
         let offer: LabPointOffer?
         @Binding var heldPointID: LiveRace.Point.ID?
+        /// Whether it is a line of another bar, the player's, rather than a glass of its own.
+        var inside = false
         @Environment(LabModel.self) private var model
 
         var body: some View {
+            if inside {
+                line
+                    .frame(minHeight: 44)
+            } else {
+                GlassEffectContainer {
+                    line
+                        .padding(.horizontal, 20)
+                        .frame(minHeight: 48)
+                        .glassEffect(.regular, in: .capsule)
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 4)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }
+        }
+
+        /// The point held, and the later one once it has times.
+        private var line: some View {
             let race = model.race
             let held = race.points.first { $0.id == heldPointID } ?? race.latestPoint ?? race.points.first
-            GlassEffectContainer {
-                HStack(spacing: 12) {
-                    if let held {
-                        LabPointMenu(race: race, point: held, picked: $heldPointID)
-                    }
-                    Spacer(minLength: 0)
-                    Button {
-                        heldPointID = offer?.point.id
-                    } label: {
-                        Label {
-                            Text(
-                                verbatim: offer.map { "\(LabText.point($0.point, in: race)) · \($0.count) temps" }
-                                    ?? "À jour"
-                            )
-                            .monospacedDigit()
-                        } icon: {
-                            Image(systemName: offer == nil ? "checkmark" : "arrow.up.arrow.down")
-                        }
-                        .font(.subheadline.weight(offer == nil ? .regular : .semibold))
-                    }
-                    .disabled(offer == nil)
-                    .accessibilityLabel(
-                        Text(
-                            verbatim: offer.map {
-                                "Afficher le classement \(LabText.at($0.point, in: race)), \($0.count) temps"
-                            } ?? "Classement au dernier point"))
+            return HStack(spacing: 12) {
+                if let held {
+                    LabPointMenu(race: race, point: held, picked: $heldPointID)
                 }
-                .padding(.horizontal, 20)
-                .frame(minHeight: 48)
-                .glassEffect(.regular, in: .capsule)
+                Spacer(minLength: 0)
+                Button {
+                    heldPointID = offer?.point.id
+                } label: {
+                    Label {
+                        Text(
+                            verbatim: offer.map { "\(LabText.point($0.point, in: race)) · \($0.count) temps" }
+                                ?? "À jour"
+                        )
+                        .monospacedDigit()
+                    } icon: {
+                        Image(systemName: offer == nil ? "checkmark" : "arrow.up.arrow.down")
+                    }
+                    .font(.subheadline.weight(offer == nil ? .regular : .semibold))
+                }
+                .disabled(offer == nil)
+                .accessibilityLabel(
+                    Text(
+                        verbatim: offer.map {
+                            "Afficher le classement \(LabText.at($0.point, in: race)), \($0.count) temps"
+                        } ?? "Classement au dernier point"))
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 4)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
     }
 

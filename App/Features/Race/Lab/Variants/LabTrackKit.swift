@@ -49,7 +49,7 @@
             self.date = date
             course = model.course
             let race = model.race
-            let leader = race.latestPoint.flatMap { race.standings(at: $0).first?.athlete.bib }
+            let leader = Self.leader(in: race, course: model.course)
             dots = model.positions(at: date).map { athlete, position in
                 let lastTimed = athlete.passings.last.flatMap { model.course.date(of: $0, by: athlete, in: race) }
                 let sinceTimed = lastTimed.map { date.timeIntervalSince($0) } ?? .infinity
@@ -69,6 +69,18 @@
                     athlete: athlete, position: position, favorite: model.favorites.contains(athlete),
                     leader: athlete.bib == leader, timed: timed, loopProgress: loopProgress)
             }
+        }
+
+        /// The bib of the athlete the track names « 1er »: the first at the last point anyone passed;
+        /// in a relay, once that athlete has handed over, their team's next leg, who now leads on the
+        /// track, rather than a dot gone from it until the next point.
+        static func leader(in race: LiveRace, course: LabCourse) -> String? {
+            guard let first = race.latestPoint.flatMap({ race.standings(at: $0).first?.athlete }) else { return nil }
+            let leg = course.leg(of: first)
+            guard course.isRelay, leg < course.legs, let end = course.points(ofLeg: leg, in: race).last,
+                first.passing(at: end) != nil
+            else { return first.bib }
+            return "\(course.team(of: first))-\(leg + 1)"
         }
 
         var onCourse: [LabTrackDot] { dots.filter { $0.position.state == .course } }
@@ -591,6 +603,10 @@
         /// The dots and markers a label had better not cover.
         let obstacles: [CGRect]
         private(set) var labels: [CGRect] = []
+        /// What the labels taken so far cost, all told.
+        private(set) var spent: CGFloat = 0
+        /// How many times a tie crosses a label among those taken so far, when `untangled`.
+        private(set) var tangles = 0
 
         init(bounds: CGRect, obstacles: [CGRect]) {
             self.bounds = bounds
@@ -608,31 +624,75 @@
             }
         }
 
-        private func cost(_ frame: CGRect, preference: Int) -> CGFloat {
+        /// Whether a label's tie to its dot counts as much as a label covering another: ties never
+        /// cross a label, which would read as tied to the wrong dot.
+        var untangled = false
+        /// The ties drawn so far, from the dot to its label, when `untangled`.
+        private(set) var ties: [(from: CGPoint, to: CGPoint)] = []
+        /// The dots whose labels come later, when `untangled`: a label had better leave the room over
+        /// them, where their ties go should their labels have to rise.
+        var later: [CGPoint] = []
+
+        /// How many times a label in `frame`, tied by `tie`, would cross a label or a tie already there.
+        private func crossings(_ frame: CGRect, tie: (from: CGPoint, to: CGPoint)?) -> Int {
+            guard untangled else { return 0 }
+            return (tie.map { tie in labels.count { LabLabelPlacer.segment(tie, crosses: $0) } } ?? 0)
+                + ties.count { LabLabelPlacer.segment($0, crosses: frame) }
+        }
+
+        private func cost(_ frame: CGRect, preference: Int, tie: (from: CGPoint, to: CGPoint)?) -> CGFloat {
             func covered(_ rects: [CGRect]) -> CGFloat {
                 rects.reduce(0) { sum, rect in
                     let common = rect.intersection(frame)
                     return sum + (common.isNull ? 0 : common.width * common.height)
                 }
             }
+            let overLater = later.count { $0.x > frame.minX + 1 && $0.x < frame.maxX - 1 && frame.maxY <= $0.y }
             return covered(labels) * 10 + covered(obstacles) + CGFloat(preference) * 12
+                + CGFloat(crossings(frame, tie: tie)) * 2000 + CGFloat(overLater) * 600
         }
 
-        /// The best of `candidates`, each kept within the bounds, now taken.
-        mutating func place(_ candidates: [CGRect]) -> CGRect {
+        /// The best of `candidates`, each kept within the bounds, now taken; with `dot`, its tie too.
+        mutating func place(_ candidates: [CGRect], for dot: LabPlacedDot? = nil) -> CGRect {
             let kept = candidates.map { frame in
                 var frame = frame
                 frame.origin.x = min(max(frame.minX, bounds.minX), bounds.maxX - frame.width)
                 frame.origin.y = min(max(frame.minY, bounds.minY), bounds.maxY - frame.height)
                 return frame
             }
-            let best =
-                kept.enumerated().min {
-                    cost($0.element, preference: $0.offset) < cost($1.element, preference: $1.offset)
-                }?
-                .element ?? .null
-            labels.append(best)
-            return best
+            let ties = kept.map { frame in dot.flatMap { LabLabelPlacer.tie(from: $0, to: frame) } }
+            let costs = kept.indices.map { cost(kept[$0], preference: $0, tie: ties[$0]) }
+            guard let best = kept.indices.min(by: { costs[$0] < costs[$1] }) else { return .null }
+            spent += costs[best]
+            tangles += crossings(kept[best], tie: ties[best])
+            labels.append(kept[best])
+            if let tie = ties[best] { self.ties.append(tie) }
+            return kept[best]
+        }
+
+        /// The line `drawLabel(for:in:)` draws from a dot to its label, `nil` when the label is next to it.
+        static func tie(from placed: LabPlacedDot, to frame: CGRect) -> (from: CGPoint, to: CGPoint)? {
+            let point = placed.point
+            let nearest = CGPoint(
+                x: min(max(point.x, frame.minX), frame.maxX), y: min(max(point.y, frame.minY), frame.maxY))
+            let distance = hypot(nearest.x - point.x, nearest.y - point.y)
+            guard distance > placed.radius + 6 else { return nil }
+            return (point, nearest)
+        }
+
+        /// Whether a segment passes through a rectangle's inside, its ends on the edge not counting.
+        static func segment(_ segment: (from: CGPoint, to: CGPoint), crosses rect: CGRect) -> Bool {
+            let inner = rect.insetBy(dx: 1, dy: 1)
+            guard !inner.isEmpty else { return false }
+            // Sampled finely enough for a label a dozen points high.
+            let steps = 24
+            return (1..<steps).contains { step in
+                let t = CGFloat(step) / CGFloat(steps)
+                let point = CGPoint(
+                    x: segment.from.x + (segment.to.x - segment.from.x) * t,
+                    y: segment.from.y + (segment.to.y - segment.from.y) * t)
+                return inner.contains(point)
+            }
         }
     }
 
@@ -663,41 +723,83 @@
         /// Labels over a stack of dots, as the bar and the laps' lines have them: over the highest
         /// dot under the label, then under the line where `below` gives room there, beside, then
         /// higher, tied to its dot when it had to move. `band` tells which dots stack with one: those
-        /// of its lap's line.
+        /// of its lap's line. With `untangled`, a label's tie never crosses another label: should it
+        /// cross one, the labels placed again in every other order, up to four of them, each leaving
+        /// room over the dots whose labels come later, the order with the fewest crossings then the
+        /// least cost kept; only then, so that the labels stay put as the dots move. `report` is told
+        /// where each label went.
         func drawStackedLabels(
             for labelled: [LabPlacedDot], among placed: [LabPlacedDot], avoiding markers: [CGRect] = [],
-            in bounds: CGRect, band: (LabPlacedDot) -> ClosedRange<CGFloat>,
-            below: (LabPlacedDot) -> CGFloat? = { _ in nil }
+            in bounds: CGRect, untangled: Bool = false, band: (LabPlacedDot) -> ClosedRange<CGFloat>,
+            below: (LabPlacedDot) -> CGFloat? = { _ in nil }, report: ((LabPlacedDot, CGRect) -> Void)? = nil
         ) {
-            var placer = LabLabelPlacer(bounds: bounds, obstacles: LabLabelPlacer.dotFrames(placed) + markers)
-            for spot in labelled.sorted(by: { $0.point.y > $1.point.y }) {
-                let size = labelSize(for: spot.dot)
-                let rows = band(spot)
-                // The highest dot under a label spanning from `minX` on.
-                func top(from minX: CGFloat) -> CGFloat {
-                    let under = placed.filter {
-                        $0.point.x > minX - $0.radius && $0.point.x < minX + size.width + $0.radius
-                            && rows.contains($0.point.y)
-                    }
-                    return min(under.map { $0.point.y - $0.radius }.min() ?? spot.point.y, spot.point.y - spot.radius)
+            let ordered = labelled.sorted { $0.point.y > $1.point.y }
+            let candidates = ordered.map { stackedLabelCandidates(for: $0, among: placed, band: band, below: below) }
+            func arrange(_ order: [Int], leavingRoom: Bool) -> (placer: LabLabelPlacer, frames: [(Int, CGRect)]) {
+                var placer = LabLabelPlacer(bounds: bounds, obstacles: LabLabelPlacer.dotFrames(placed) + markers)
+                placer.untangled = untangled
+                var frames: [(Int, CGRect)] = []
+                for (step, index) in order.enumerated() {
+                    if leavingRoom { placer.later = order[(step + 1)...].map { ordered[$0].point } }
+                    frames.append((index, placer.place(candidates[index], for: ordered[index])))
                 }
-                let sides = [spot.point.x - size.width / 2, spot.point.x - 8, spot.point.x + 8 - size.width]
-                func above(raise: Int) -> [CGRect] {
-                    sides.map { minX in
-                        let bottom = top(from: minX) - 3 - CGFloat(raise) * (size.height + 2)
-                        return CGRect(x: minX, y: bottom - size.height, width: size.width, height: size.height)
-                    }
-                }
-                let beside = [spot.point.x + spot.radius + 3, spot.point.x - spot.radius - 3 - size.width].map {
-                    CGRect(x: $0, y: spot.point.y - size.height / 2, width: size.width, height: size.height)
-                }
-                let under = below(spot).map { top in
-                    sides.map { CGRect(x: $0, y: top, width: size.width, height: size.height) }
-                }
-                drawLabel(
-                    for: spot,
-                    in: placer.place(above(raise: 0) + (under ?? []) + beside + above(raise: 1) + above(raise: 2)))
+                return (placer, frames)
             }
+            // The lowest dot's label first, nearest its dot.
+            var best = arrange(Array(ordered.indices), leavingRoom: false)
+            if best.placer.tangles > 0, ordered.count <= 4 {
+                for order in labPermutations(Array(ordered.indices)) {
+                    let other = arrange(order, leavingRoom: true)
+                    if (other.placer.tangles, other.placer.spent) < (best.placer.tangles, best.placer.spent) {
+                        best = other
+                    }
+                }
+            }
+            for (index, frame) in best.frames {
+                drawLabel(for: ordered[index], in: frame)
+                report?(ordered[index], frame)
+            }
+        }
+
+        /// Where a label of `drawStackedLabels` may go, the likeliest first.
+        private func stackedLabelCandidates(
+            for spot: LabPlacedDot, among placed: [LabPlacedDot], band: (LabPlacedDot) -> ClosedRange<CGFloat>,
+            below: (LabPlacedDot) -> CGFloat?
+        ) -> [CGRect] {
+            let size = labelSize(for: spot.dot)
+            let rows = band(spot)
+            // The highest dot under a label spanning from `minX` on.
+            func top(from minX: CGFloat) -> CGFloat {
+                let under = placed.filter {
+                    $0.point.x > minX - $0.radius && $0.point.x < minX + size.width + $0.radius
+                        && rows.contains($0.point.y)
+                }
+                return min(under.map { $0.point.y - $0.radius }.min() ?? spot.point.y, spot.point.y - spot.radius)
+            }
+            let sides = [spot.point.x - size.width / 2, spot.point.x - 8, spot.point.x + 8 - size.width]
+            func above(raise: Int) -> [CGRect] {
+                sides.map { minX in
+                    let bottom = top(from: minX) - 3 - CGFloat(raise) * (size.height + 2)
+                    return CGRect(x: minX, y: bottom - size.height, width: size.width, height: size.height)
+                }
+            }
+            let beside = [spot.point.x + spot.radius + 3, spot.point.x - spot.radius - 3 - size.width].map {
+                CGRect(x: $0, y: spot.point.y - size.height / 2, width: size.width, height: size.height)
+            }
+            let under = below(spot).map { top in
+                sides.map { CGRect(x: $0, y: top, width: size.width, height: size.height) }
+            }
+            return above(raise: 0) + (under ?? []) + beside + above(raise: 1) + above(raise: 2)
+        }
+    }
+
+    /// Every order of `items`, `items`' own first.
+    func labPermutations<T>(_ items: [T]) -> [[T]] {
+        guard items.count > 1 else { return [items] }
+        return items.indices.flatMap { index in
+            var rest = items
+            let first = rest.remove(at: index)
+            return labPermutations(rest).map { [first] + $0 }
         }
     }
 

@@ -38,7 +38,7 @@
 
         init(model: LabModel, estimator: LabTrueEstimator, at date: Date) {
             let race = model.race
-            let leader = race.latestPoint.flatMap { race.standings(at: $0).first?.athlete.bib }
+            let leader = LabTrackSnapshot.leader(in: race, course: model.course)
             var bands: [String: ClosedRange<Double>] = [:]
             var nexts: [String: LabNextPoint] = [:]
             let dots = race.athletes.map { athlete in

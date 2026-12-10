@@ -521,46 +521,43 @@
         var shape: AnyHashable?
         /// Rows that take their new places unseen, under Reduce Motion, to fade in there once shown.
         var hidden: Set<String> = []
+        /// Under Reduce Motion, whether each row an update moves dissolves into its new place as the
+        /// row that stood there dissolves out, rather than appearing there at once.
+        var dissolves = false
         /// Whether the card's height follows its rows' in the same spring when a row leaves or folds.
         /// The list resizes a row at once, whatever the transaction, the rows still sliding inside: the
-        /// board then steps its own height a frame at a time, which the list follows.
+        /// board then animates its own height in the rows' spring, laid out again at each frame, which
+        /// the list follows.
         var animatesHeight = false
         let fresh: (String) -> Bool
         @ViewBuilder let row: (String) -> Row
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @State private var height = LabBoardHeight()
+        /// The rows' height, once measured, on its way in `motion` when they change.
+        @State private var height: CGFloat?
 
         var body: some View {
             if animatesHeight {
-                // The card's height drawn a frame at a time, the rows over it: the list takes a new
-                // height at each frame, where an animated one it would take at once.
-                TimelineView(.animation(paused: !height.moving)) { context in
-                    Color.clear
-                        .frame(height: height.value(at: context.date))
-                }
-                .overlay(alignment: .top) {
-                    rows
-                        .fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self) {
-                            $0.size.height
-                        } action: { new in
-                            guard height.placed else {
-                                height.aim(at: new, now: .now, animated: false)
-                                return
+                Color.clear
+                    .modifier(LabBoardHeightFrame(height: height))
+                    .overlay(alignment: .top) {
+                        rows
+                            .fixedSize(horizontal: false, vertical: true)
+                            .onGeometryChange(for: CGFloat.self) {
+                                $0.size.height
+                            } action: { new in
+                                // In the update that moves the rows, so in the same frame as their
+                                // slide, and in the same spring: the card's edge follows the last row's.
+                                guard height != nil, !reduceMotion, let motion else {
+                                    height = new
+                                    return
+                                }
+                                withAnimation(motion) { height = new }
                             }
-                            // The rows' slide starts once the update that moves them is over, which
-                            // may take a few frames: the card's sets off then too.
-                            Task { @MainActor in
-                                height.aim(at: new, now: .now, animated: !reduceMotion)
-                            }
-                        }
-                }
-                .task(id: height.since) {
-                    guard height.moving else { return }
-                    try? await Task.sleep(for: .seconds(LabBoardHeight.lasting))
-                    if !Task.isCancelled { height.settle() }
-                }
-                .listRowInsets(EdgeInsets())
+                    }
+                    // The list sizes its row a frame after the card asks, and centres it meanwhile:
+                    // on top, the rows stay where they are while the card's edge moves.
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .listRowInsets(EdgeInsets())
             } else {
                 rows
                     .listRowInsets(EdgeInsets())
@@ -569,69 +566,71 @@
 
         private var rows: some View {
             VStack(spacing: 0) {
-                ForEach(ids, id: \.self) { id in
-                    row(id)
-                        .opacity(hidden.contains(id) ? 0 : 1)
-                        .background {
-                            ZStack {
-                                Color(.secondarySystemGroupedBackground)
-                                if fresh(id) { Color.accentColor.opacity(0.12) }
-                            }
+                if reduceMotion && dissolves {
+                    // A place on the card per row, whoever stands in it: the one an update brings
+                    // dissolves in as the one that was there dissolves out, nothing sliding.
+                    ForEach(ids.indices, id: \.self) { index in
+                        let id = ids[index]
+                        ZStack {
+                            row(id)
+                                .id(id)
+                                .transition(.opacity)
                         }
-                        .overlay(alignment: .top) {
-                            Divider()
-                                .padding(.leading, LabBoardCell.leading)
-                                .opacity(id == ids.first ? 0 : 1)
-                        }
-                        // The row on its way to its new place passes over the others.
-                        .zIndex(fresh(id) ? 1 : 0)
+                        .modifier(LabBoardRowBack(fresh: fresh(id), first: index == 0))
+                    }
+                } else {
+                    ForEach(ids, id: \.self) { id in
+                        row(id)
+                            .opacity(hidden.contains(id) ? 0 : 1)
+                            .modifier(LabBoardRowBack(fresh: fresh(id), first: id == ids.first))
+                            // The row on its way to its new place passes over the others.
+                            .zIndex(fresh(id) ? 1 : 0)
+                    }
                 }
             }
-            .animation(reduceMotion ? nil : motion, value: ids)
+            .animation(reduceMotion ? (dissolves ? Self.dissolve : nil) : motion, value: ids)
             .animation(reduceMotion ? nil : motion, value: shape)
             .animation(.easeInOut(duration: 0.3), value: hidden)
         }
+
+        /// Under Reduce Motion, a row's dissolve into its new place.
+        static var dissolve: Animation { .easeInOut(duration: 0.3) }
     }
 
-    /// The board's height on its way to its rows', in the spring they slide in.
-    private struct LabBoardHeight {
-        /// The rows' slide's.
-        static let spring = Spring.snappy(duration: 0.35)
-        /// How far behind its rows' slide the card's shrinking sets off: two frames, as measured on
-        /// a recording, so that the card never cuts its last row on the way.
-        static let lag: TimeInterval = 0.04
-        /// How long its frames are drawn after it sets off.
-        static let lasting = lag + spring.settlingDuration
+    /// A board row's background, tinted while it is fresh, and the line over it but the first's.
+    private struct LabBoardRowBack: ViewModifier {
+        let fresh: Bool
+        let first: Bool
 
-        private var from: CGFloat?
-        private var to: CGFloat?
-        /// When it set off for `to`.
-        private(set) var since = Date.distantPast
-        /// Whether it is still on its way, its frames drawn.
-        private(set) var moving = false
-        /// Whether it has had a height yet.
-        var placed: Bool { to != nil }
+        func body(content: Content) -> some View {
+            content
+                .background {
+                    ZStack {
+                        Color(.secondarySystemGroupedBackground)
+                        if fresh { Color.accentColor.opacity(0.12) }
+                    }
+                }
+                .overlay(alignment: .top) {
+                    Divider()
+                        .padding(.leading, LabBoardCell.leading)
+                        .opacity(first ? 0 : 1)
+                }
+        }
+    }
 
-        func value(at date: Date) -> CGFloat? {
-            guard let to, let from, moving else { return to }
-            // A timeline just resumed may give a date from before it set off.
-            return from + Self.spring.value(target: to - from, time: max(0, date.timeIntervalSince(since)))
+    /// The board's height as a frame SwiftUI lays out again at each step of its animation, the value
+    /// interpolated: an animated `frame` is laid out once, at its end, and the list would resize its
+    /// row at once. Retargeted in flight, it keeps its velocity as the rows' slide does.
+    private struct LabBoardHeightFrame: ViewModifier, Animatable {
+        var height: CGFloat?
+
+        var animatableData: CGFloat {
+            get { height ?? 0 }
+            set { height = newValue }
         }
 
-        /// The rows' new height: the board gets there from where it is, at once the first time.
-        mutating func aim(at height: CGFloat, now: Date, animated: Bool) {
-            guard height != to else { return }
-            let start = animated ? value(at: now) ?? height : height
-            from = start
-            to = height
-            // A card that grows goes first, its rows then sliding into room already there.
-            since = height < start ? now.addingTimeInterval(Self.lag) : now
-            moving = animated && start != height
-        }
-
-        /// Once the spring has settled: its frames no longer drawn.
-        mutating func settle() {
-            moving = false
+        func body(content: Content) -> some View {
+            content.frame(height: height)
         }
     }
 

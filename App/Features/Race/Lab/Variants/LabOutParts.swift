@@ -296,10 +296,15 @@
                     }
                     Group {
                         line {
+                            // At the accessibility sizes, the leg over the athlete: on one line, the name
+                            // would be cut.
                             Text(
                                 verbatim: team.isRelay
-                                    ? "\(team.legTitle) · \(team.athlete.shortName ?? team.athlete.name)"
-                                    : LabOutText.lastTimed(team, race: race))
+                                    ? team.legTitle + (dynamicTypeSize.isAccessibilitySize ? "\n" : " · ")
+                                        + (team.athlete.shortName ?? team.athlete.name)
+                                    : LabOutText.lastTimed(team, race: race)
+                            )
+                            .lineLimit(team.isRelay && dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                         } trailing: {
                             Text(verbatim: LabOutText.gap(team))
                         }

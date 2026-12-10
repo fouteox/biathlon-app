@@ -270,7 +270,9 @@
 
     /// The race from the start to the finish on one short bar, for a bar pinned over the list or a
     /// card folded away: the dots stacked two high at most, each range a mark beneath the bar with
-    /// how many shoot there, the leader's and the favorites' names above.
+    /// how many shoot there, the leader's and the favorites' names above. Where more ski together than
+    /// three rows can show apart, a pack: a capsule as long as the group with its count, the leader,
+    /// the favorites and the athlete tapped still dots on it.
     struct LabMiniTrack: LabTrackDrawing {
         struct Geometry {
             let course: LabTrackCourse
@@ -343,7 +345,13 @@
             in context: GraphicsContext
         ) {
             let course = snapshot.course
-            let ordered = placed.sorted { !$0.dot.favorite && !$0.dot.leader && ($1.dot.favorite || $1.dot.leader) }
+            let packs = packs(of: placed, selection: selection)
+            let packed = Set(packs.flatMap(\.hidden))
+            for pack in packs {
+                draw(pack, on: geometry, in: context)
+            }
+            let ordered = placed.filter { !packed.contains($0.id) }
+                .sorted { !$0.dot.favorite && !$0.dot.leader && ($1.dot.favorite || $1.dot.leader) }
             for dot in ordered {
                 context.drawFluidDot(dot, selected: dot.id == selection, leg: nil)
             }
@@ -357,10 +365,125 @@
             let labelled = snapshot.labelled(selection: selection).compactMap { dot in
                 placed.first { $0.id == dot.id }
             }
+            var frames: [(LabPlacedDot, CGRect)] = []
             context.drawStackedLabels(
                 for: labelled, among: placed,
-                in: CGRect(x: 0, y: 0, width: geometry.width, height: geometry.barY - 2 * rowSpacing - 2)
-            ) { _ in -.infinity...geometry.barY + 1 }
+                in: CGRect(x: 0, y: 0, width: geometry.width, height: geometry.barY - 2 * rowSpacing - 2),
+                untangled: true
+            ) { _ in
+                -.infinity...geometry.barY + 1
+            } report: { spot, frame in
+                frames.append((spot, frame))
+            }
+            LabMiniProbe.report(
+                labels: frames, placed: placed.filter { !packed.contains($0.id) }, packs: packs, radius: radius)
+        }
+
+        /// Dots that ski together, more than three rows can show apart.
+        struct Pack {
+            let minX: CGFloat
+            let maxX: CGFloat
+            let count: Int
+            /// Those drawn as the capsule, all but the leader, the favorites and the athlete tapped.
+            let hidden: [String]
+        }
+
+        /// The runs of dots each less than a dot from the next, when there are more of them than the
+        /// rows hold, every place a dot's width apart holding three, and enough of them to call a pack:
+        /// four or five at the range stay dots.
+        func packs(of placed: [LabPlacedDot], selection: String?) -> [Pack] {
+            var runs: [[LabPlacedDot]] = []
+            for dot in placed.sorted(by: { $0.point.x < $1.point.x }) {
+                if let last = runs.last?.last, dot.point.x - last.point.x <= rowSpacing {
+                    runs[runs.count - 1].append(dot)
+                } else {
+                    runs.append([dot])
+                }
+            }
+            return runs.compactMap { run in
+                guard let first = run.first, let last = run.last else { return nil }
+                let places = Int((last.point.x - first.point.x) / rowSpacing) + 1
+                guard run.count >= 6, run.count > 3 * places else { return nil }
+                let hidden = run.filter { !$0.dot.leader && !$0.dot.favorite && $0.id != selection }.map(\.id)
+                return Pack(minX: first.point.x, maxX: last.point.x, count: run.count, hidden: hidden)
+            }
+        }
+
+        /// A pack: a capsule three rows high along the group, its count in it, low enough that the
+        /// dots on its top row leave it legible.
+        private func draw(_ pack: Pack, on geometry: Geometry, in context: GraphicsContext) {
+            let count = context.resolve(
+                Text(verbatim: "\(pack.count)")
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(LabTrackStyle.text))
+            let height = 2 * rowSpacing + 2 * radius
+            let width = max(
+                pack.maxX - pack.minX + 2 * radius, count.measure(in: CGSize(width: 60, height: 20)).width + 10)
+            let midX = min(max((pack.minX + pack.maxX) / 2, width / 2), geometry.width - width / 2)
+            let frame = CGRect(x: midX - width / 2, y: geometry.barY + radius - height, width: width, height: height)
+            let capsule = Path(roundedRect: frame, cornerRadius: radius + 1)
+            context.fill(capsule, with: .color(LabTrackStyle.card))
+            context.fill(capsule, with: .color(Color(uiColor: .systemGray).opacity(0.22)))
+            context.stroke(capsule, with: .color(Color(uiColor: .systemGray).opacity(0.8)), lineWidth: 1.2)
+            context.draw(count, at: CGPoint(x: midX, y: geometry.barY - 4.5), anchor: .center)
+        }
+    }
+
+    /// `--lab-measure`: what the one-line track hides, once a second of the race. `LABMINI t=<s>
+    /// labels=<n> overlap=<label pairs that overlap> tie=<ties across another label> covered=<leader's
+    /// or favorites' dots under a label> hidden=<dots drawn whose centre another dot covers>/<dots
+    /// drawn> packs=<each pack's count> jumps=<labels that moved round their dot since the second
+    /// before>`.
+    @MainActor enum LabMiniProbe {
+        private static var second = -1
+        /// Each label's place from its dot at the second before.
+        private static var offsets: [String: CGPoint] = [:]
+
+        static func report(
+            labels: [(LabPlacedDot, CGRect)], placed: [LabPlacedDot], packs: [LabMiniTrack.Pack], radius: CGFloat
+        ) {
+            guard LabShiftProbe.enabled else { return }
+            let now = Int(LabShiftProbe.shared.raceSeconds())
+            guard now != second else { return }
+            second = now
+            var overlap = 0
+            var tie = 0
+            for (index, label) in labels.enumerated() {
+                for other in labels[(index + 1)...] where label.1.insetBy(dx: 1, dy: 1).intersects(other.1) {
+                    overlap += 1
+                }
+                guard let line = LabLabelPlacer.tie(from: label.0, to: label.1) else { continue }
+                tie += labels.count { $0.0.id != label.0.id && LabLabelPlacer.segment(line, crosses: $0.1) }
+            }
+            let covered = placed.count { dot in
+                (dot.dot.leader || dot.dot.favorite)
+                    && labels.contains { $0.1.insetBy(dx: 1, dy: 1).contains(dot.point) }
+            }
+            // Drawn in that order, the leader's and the favorites' last: a dot whose centre one drawn
+            // after it covers is lost in the pile.
+            let ordered = placed.sorted {
+                !$0.dot.favorite && !$0.dot.leader && ($1.dot.favorite || $1.dot.leader)
+            }
+            // A label that changed sides or rows since the second before: its place from its dot moved
+            // by more than the dots move in a second.
+            let current = Dictionary(
+                labels.map { ($0.0.id, CGPoint(x: $0.1.minX - $0.0.point.x, y: $0.1.minY - $0.0.point.y)) },
+                uniquingKeysWith: { first, _ in first })
+            let jumps = current.count { id, offset in
+                offsets[id].map { abs($0.x - offset.x) > 6 || abs($0.y - offset.y) > 6 } ?? false
+            }
+            offsets = current
+            var hidden = 0
+            for (index, dot) in ordered.enumerated()
+            where ordered[(index + 1)...].contains(where: {
+                hypot($0.point.x - dot.point.x, $0.point.y - dot.point.y) < radius
+            }) {
+                hidden += 1
+            }
+            print(
+                "LABMINI t=\(second) labels=\(labels.count) overlap=\(overlap) tie=\(tie) covered=\(covered)"
+                    + " hidden=\(hidden)/\(placed.count) packs=\(packs.map { String($0.count) }.joined(separator: ","))"
+                    + " jumps=\(jumps)")
         }
     }
 #endif

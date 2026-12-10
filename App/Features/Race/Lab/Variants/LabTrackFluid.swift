@@ -62,7 +62,7 @@
         /// The race at `date` as `estimator` places it.
         init(model: LabModel, estimator: LabEstimator, at date: Date) {
             let race = model.race
-            let leader = race.latestPoint.flatMap { race.standings(at: $0).first?.athlete.bib }
+            let leader = LabTrackSnapshot.leader(in: race, course: model.course)
             let dots = race.athletes.map { athlete in
                 let estimate = estimator.estimate(of: athlete, in: race, at: date)
                 return LabTrackDot(

@@ -374,6 +374,9 @@
     /// along the moments' lines to seek within each.
     struct LabChaptersPlayer<Content: View, Accessory: View>: View {
         var scrubs = false
+        /// Whether the accessory is the first line of the moments' glass rather than a glass of its own
+        /// above it: one bar under the list, not two.
+        var accessoryInside = false
         @ViewBuilder let content: () -> Content
         /// Above the moments, in the same bar: an offer the list makes, say.
         @ViewBuilder var accessory: () -> Accessory
@@ -398,10 +401,13 @@
             }
             .safeAreaBar(edge: .bottom) {
                 VStack(spacing: 8) {
-                    accessory()
+                    if !accessoryInside {
+                        accessory()
+                    }
                     LabMomentsBar(
                         moments: moments, chosenRate: Binding(get: { chosen }, set: { chosenRate = $0 }),
-                        slowsAtRange: $slowsAtRange, slowing: slowing, scrubs: scrubs)
+                        slowsAtRange: $slowsAtRange, slowing: slowing, scrubs: scrubs,
+                        header: accessoryInside ? AnyView(accessory()) : nil)
                 }
             }
             .labReplay(model, moments: $moments)
@@ -424,6 +430,8 @@
         let slowsAtRange: Binding<Bool>
         let slowing: Bool
         var scrubs = false
+        /// The bar's first line, over a hairline: the point held, say.
+        var header: AnyView?
         @Environment(LabModel.self) private var model
         /// The width of the moments' lines, which a finger drags along.
         @State private var linesWidth: CGFloat = 1
@@ -433,35 +441,48 @@
         var body: some View {
             let clock = model.clock
             GlassEffectContainer {
-                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !clock.isPlaying)) { context in
-                    let date = clock.raceDate(at: context.date)
-                    VStack(spacing: 6) {
-                        if !moments.isEmpty {
-                            chapters(at: date)
-                        }
-                        HStack(spacing: 0) {
-                            Text(verbatim: LabReplayTime.clock(clock.elapsed(at: context.date)))
-                                .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .accessibilityLabel(Text(verbatim: "Temps de course"))
-                                .accessibilityValue(Text(verbatim: clock.spokenPosition(at: context.date)))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            if !moments.isEmpty {
-                                transport(at: date)
-                            }
-                            speedMenu
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                        }
-                        .foregroundStyle(.primary)
+                VStack(spacing: 0) {
+                    if let header {
+                        header
+                            .padding(.bottom, 6)
+                        Divider()
+                            .padding(.bottom, 6)
                     }
+                    playback(clock: clock)
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 12)
+                .padding(.top, header == nil ? 12 : 4)
                 .padding(.bottom, 6)
                 .glassEffect(.regular, in: .rect(corners: .concentric(minimum: .fixed(28)), isUniform: true))
             }
             .padding(.horizontal, 12)
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
+
+        /// The moments, then the time, the transport and the speed, drawn as the replay plays.
+        private func playback(clock: LabClock) -> some View {
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !clock.isPlaying)) { context in
+                let date = clock.raceDate(at: context.date)
+                VStack(spacing: 6) {
+                    if !moments.isEmpty {
+                        chapters(at: date)
+                    }
+                    HStack(spacing: 0) {
+                        Text(verbatim: LabReplayTime.clock(clock.elapsed(at: context.date)))
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(Text(verbatim: "Temps de course"))
+                            .accessibilityValue(Text(verbatim: clock.spokenPosition(at: context.date)))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if !moments.isEmpty {
+                            transport(at: date)
+                        }
+                        speedMenu
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .foregroundStyle(.primary)
+                }
+            }
         }
 
         /// A button for each moment, its name over a line that fills as the replay goes through
