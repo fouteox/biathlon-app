@@ -78,10 +78,13 @@
                 case .realisteMarge:
                     LabTrueEstimator(options: .init(profile: true, realism: .marge), run: run, course: course)
                 case .precisTir:
-                    LabTrueEstimator(options: .init(profile: true, realism: .precis), run: run, course: course)
+                    LabTrueEstimator(
+                        options: .init(profile: true, realism: .precis(for: run.format, replay: false)), run: run,
+                        course: course)
                 case .precisReplay:
                     LabTrueEstimator(
-                        options: .init(profile: true, replay: true, realism: .precisReplay), run: run, course: course)
+                        options: .init(profile: true, replay: true, realism: .precis(for: run.format, replay: true)),
+                        run: run, course: course)
                 }
             }
         }
@@ -287,6 +290,11 @@
                         String(
                             format: "%@ %@ : règle apprise %.1f / %.1f", contender.rawValue, format.rawValue,
                             rule.climb, rule.descent))
+                    guard let power = (placing as? LabTrueEstimator)?.learnedPower else { continue }
+                    print(
+                        String(
+                            format: "%@ %@ : neige %.4f, plat %.2f m/s", contender.rawValue, format.rawValue,
+                            power.friction, power.flatSpeed))
                 }
             }
             return Dictionary(uniqueKeysWithValues: zip(contenders, results))

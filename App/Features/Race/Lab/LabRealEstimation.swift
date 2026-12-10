@@ -35,6 +35,18 @@
         /// The band as wide as the arrival's spread and the reading's own error make it together,
         /// rather than as far as the rule's rates a little off take it (`LabBand`).
         var calibratedBand = false
+        /// The skier's power under the published snow and speed on the flat, rather than as the
+        /// split times tell them.
+        var publishedSnow = false
+        /// The first stretch, until someone has skied it, at the field's default speed along the
+        /// rule's table rather than as the published skier takes it.
+        var ruleStart = false
+        /// Those who set off on a stretch within this many seconds of each other count as one among
+        /// the errors the band is drawn from: a pack's errors move together.
+        var packGap: TimeInterval?
+        /// How far off the reading of the heights places an athlete, rather than
+        /// `LabTrueEstimator.readingSpread`.
+        var readingSpread: Double?
     }
 
     extension LabRealism {
@@ -53,6 +65,23 @@
             calibratedBand: true)
         /// « Piste précise » in a replay, every stretch's time known.
         static let precisReplay = LabRealism(learnsRule: true, power: true, calibratedBand: true)
+
+        /// « Piste précise » for `format`, live or replayed. A mass start's field skis in packs whose
+        /// tactics the split times read as slow snow, a friction of 0.0475 to 0.05 on some draws
+        /// against 0.02 to 0.03 in the other formats: the published snow places its dots better, and
+        /// its start, one pack setting off easy, goes at the field's default speed. Its errors move
+        /// together in a pack, so its band counts a pack as one; and the heights, read under a snow
+        /// the race hasn't told, a little wider. Set on four draws of the lab's sample and checked on
+        /// four others, against `tir` and `appris`.
+        static func precis(for format: SampleRaceRun.Format, replay: Bool) -> LabRealism {
+            var realism = replay ? precisReplay : precis
+            guard format == .massStart else { return realism }
+            realism.publishedSnow = true
+            realism.ruleStart = true
+            realism.packGap = 2
+            realism.readingSpread = replay ? 0.0425 : 0.04
+            return realism
+        }
     }
 
     /// The heights the server would serve: `--lab-heights <step>,<noise>`, every 100 m and a metre
@@ -284,6 +313,8 @@
 
         /// The rule fitted on the most stretches yet.
         var latest: LabCourseProfile.Rule? { fits.max { $0.key < $1.key }?.value }
+        /// The skier's snow and flat fitted on the most stretches yet.
+        var latestPower: Power? { powers.max { $0.key < $1.key }?.value }
 
         init(reading: LabTerrainReading, prior: LabCourseProfile.Rule) {
             self.reading = reading

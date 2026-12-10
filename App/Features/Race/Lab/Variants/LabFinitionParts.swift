@@ -69,7 +69,9 @@
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: "Piste, un point par athlète"))
-                .accessibilityValue(Text(verbatim: snapshot.fluidSummary))
+                .accessibilityValue(
+                    Text(verbatim: ([snapshot.fluidSummary] + margins(in: snapshot)).joined(separator: ". "))
+                )
                 .accessibilityHint(Text(verbatim: footer ? "Touchez un point pour identifier l’athlète." : ""))
                 if footer {
                     footerLine(snapshot)
@@ -92,6 +94,25 @@
         private func raceDate(at real: Date) -> Date {
             let date = model.clock.raceDate(at: real)
             return reduceMotion ? Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down)) : date
+        }
+
+        /// « à 30 m près », under « Piste précise »'s placing: how sure the dot's place is.
+        private func margin(of dot: LabTrackDot, at date: Date) -> String? {
+            guard let placing else { return nil }
+            return trueEstimators.estimator(placing, for: model).margin(of: dot.athlete, in: model.race, at: date)
+        }
+
+        /// What the athlete tapped is doing, and how sure their place is.
+        private func tapLine(_ dot: LabTrackDot, in snapshot: LabTrackSnapshot) -> String {
+            let said = (dot.leader ? "En tête · " : "") + snapshot.fluidDescription(dot)
+            return margin(of: dot, at: snapshot.date).map { said + " · " + $0 } ?? said
+        }
+
+        /// The favourite and the athlete tapped, each with how sure their place is, for VoiceOver.
+        private func margins(in snapshot: LabTrackSnapshot) -> [String] {
+            snapshot.dots.filter { $0.favorite || $0.id == selection }.compactMap { dot in
+                margin(of: dot, at: snapshot.date).map { "\(dot.name) \($0)" }
+            }
         }
 
         private func canvas<Drawing: LabTrackDrawing>(_ drawing: Drawing, course: LabTrackCourse) -> some View {
@@ -164,12 +185,9 @@
                         VStack(alignment: .leading, spacing: 1) {
                             RowName(name: dot?.name ?? " ", highlighted: dot?.favorite ?? false)
                                 .font(.subheadline)
-                            Text(
-                                verbatim: dot.map { (($0.leader ? "En tête · " : "") + snapshot.fluidDescription($0)) }
-                                    ?? " "
-                            )
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            Text(verbatim: dot.map { tapLine($0, in: snapshot) } ?? " ")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                         .lineLimit(1)
                     }

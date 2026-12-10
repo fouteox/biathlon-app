@@ -132,14 +132,16 @@
             pinInBar && sight.placed && sight.side == .below ? sight.favorite : nil
         }
 
-        /// `realiste-tir` live and `realiste-replay` replayed; `juste-profil` and `juste-replay` for the
+        /// « Piste précise » as `LabRealism.precis(for:replay:)` has it for the race's format, live or
+        /// replayed, its band left undrawn and told in words; `juste-profil` and `juste-replay` for the
         /// « Favori »; `juste-arrivee` without the course's heights.
         private var placing: LabTrueEstimator.Options {
             guard design.realistic else {
                 return LabTrueEstimator.Options(profile: !model.run.lapHeights().isEmpty, replay: replay)
             }
             guard !model.run.lapHeights().isEmpty else { return LabTrueEstimator.Options(profile: false) }
-            return LabTrueEstimator.Options(profile: true, replay: replay, realism: replay ? .appris : .tir)
+            return LabTrueEstimator.Options(
+                profile: true, replay: replay, realism: .precis(for: model.run.format, replay: replay))
         }
 
         var body: some View {

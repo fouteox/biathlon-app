@@ -326,7 +326,7 @@
         /// length in km and of the shares skied and left, as a Brownian bridge's spread grows, nil at
         /// the ends; some 18 m at the middle of a 1 km stretch, 25 m of a 2 km one. Set on four draws
         /// of the lab's sample, checked on four others (`--lab-seeds`), heights every 100 m.
-        nonisolated static let readingSpread = bandOverride?.spread ?? 0.035
+        nonisolated static let readingSpread = 0.035
         /// How much wider than its two spreads together the band is drawn, so that it holds the
         /// athlete eight times out of ten.
         nonisolated static let bandScale = bandOverride?.scale ?? 1.0
@@ -374,7 +374,7 @@
                     friction: LabTerrainReading.Skier.friction, flatSpeed: LabTerrainReading.Skier.flatSpeed)
                 tableSets = [0: Self.readings(reading, rule: prior, power: published, realism: realism)]
                 publishedSkier =
-                    realism.power
+                    realism.power && !realism.ruleStart
                     ? reading.powerTable(
                         friction: published.friction, flatSpeed: published.flatSpeed) : nil
             } else {
@@ -400,6 +400,8 @@
 
         /// The last rule learned from the race, while learning it.
         var learnedRule: LabCourseProfile.Rule? { learner?.latest }
+        /// The skier's snow and flat last learned from the race, under « Piste précise ».
+        var learnedPower: LabRuleLearner.Power? { learner?.latestPower }
 
         /// Where `athlete` is at `date`, in `race`, the race as the feed tells it at `date`, to the
         /// second; with the band where they are eight times out of ten.
@@ -551,8 +553,11 @@
         private func scale(
             of index: Int, stretch: Int, in timeline: LabTrueTimeline, by cutoff: Date, source: Source
         ) -> (plain: Double, widened: Double?) {
+            // With each error, the stretch it was made on and when its athlete set off on it.
+            var setOffs: [(stretch: Int, date: Date)] = []
             func errors(alike: Bool) -> [Double] {
                 var errors: [Double] = []
+                setOffs = []
                 for earlier in [stretch] + (0..<stretch).reversed() {
                     for finisher in timeline.finishers[earlier].reversed() where finisher.date <= cutoff {
                         guard finisher.run != index,
@@ -560,6 +565,7 @@
                             !alike || residual.source == source
                         else { continue }
                         errors.append(abs(residual.error))
+                        setOffs.append((earlier, timeline.runs[finisher.run].departure(onto: earlier) ?? .distantPast))
                         if errors.count == Self.spreadSample { break }
                     }
                     if errors.count >= (earlier == stretch ? 5 : Self.spreadSample) { break }
@@ -574,8 +580,19 @@
             }
             let plain = max(quantile(found, 0.8), 0.004) / log(9)
             guard options.realism?.calibratedBand == true else { return (plain, nil) }
-            let rank = (Double(found.count + 1) * 0.8).rounded(.up)
-            return (plain, max(quantile(found, min(1, (rank - 1) / Double(found.count - 1))), 0.004) / log(9))
+            // Under `LabRealism.packGap`, those who set off on a stretch together count as one: their
+            // errors move together, so that they tell the spread no more than one would.
+            var count = found.count
+            if let gap = options.realism?.packGap {
+                let sorted = setOffs.sorted { $0.stretch != $1.stretch ? $0.stretch < $1.stretch : $0.date < $1.date }
+                let breaks = zip(sorted, sorted.dropFirst()).count {
+                    $0.stretch != $1.stretch || $1.date.timeIntervalSince($0.date) > gap
+                }
+                count = breaks + 1
+            }
+            let rank = (Double(count + 1) * 0.8).rounded(.up)
+            let level = count < 2 ? 1 : min(1, (rank - 1) / Double(count - 1))
+            return (plain, max(quantile(found, level), 0.004) / log(9))
         }
 
         /// How far off the guess for run `index` on `stretch` was, made as they set off on it, as a
@@ -615,7 +632,8 @@
             }
             let made = Self.readings(
                 reading, rule: learner.rule(version: version, in: timeline),
-                power: options.realism?.power == true ? learner.power(version: version, in: timeline) : nil,
+                power: options.realism?.power == true
+                    ? learner.power(version: options.realism?.publishedSnow == true ? 0 : version, in: timeline) : nil,
                 realism: options.realism ?? LabRealism())
             tableSets[version] = made
             return made
@@ -670,8 +688,8 @@
                         km(atShare: share, from: stretch.fromKm, to: stretch.toKm, under: rules[0])
                     }
                     let dot = place(middle)
-                    let reading =
-                        Self.readingSpread * ((stretch.toKm - stretch.fromKm) * middle * (1 - middle)).squareRoot()
+                    let spread = Self.bandOverride?.spread ?? options.realism?.readingSpread ?? Self.readingSpread
+                    let reading = spread * ((stretch.toKm - stretch.fromKm) * middle * (1 - middle)).squareRoot()
                     return [
                         max(stretch.fromKm, dot - Self.bandScale * hypot(dot - place(slow), reading)),
                         dot,
@@ -758,7 +776,8 @@
                 of: athlete, run: index, in: timeline, at: told, done: false, reached: number - 1)
             let range = course.rangeKm(number)
             let gap = (range - before.estimate.position.km) * 1_000
-            guard gap > 1, let stretch = plan(of: index, in: timeline, by: Int(told.timeIntervalSince1970)).stretch
+            // Even a metre short, as an overdue dot creeps up on the range and stops there.
+            guard gap > 0.01, let stretch = plan(of: index, in: timeline, by: Int(told.timeIntervalSince1970)).stretch
             else { return nil }
             // Off at the most a correction catches up by, slowing to a stop at the range, as the athlete.
             let length = min(

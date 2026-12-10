@@ -3,7 +3,7 @@
     import SwiftUI
 
     // The « Piste précise » mockups: the laps' lines, each dot placed by `LabTrueEstimator` under
-    // `LabRealism.precis`, the band where the athlete is eight times out of ten drawn for the
+    // `LabRealism.precis(for:replay:)`, the band where the athlete is eight times out of ten drawn for the
     // favourite and the athlete tapped only, and only once it outgrows the dot: on a phone's line the
     // dot already spans some 110 to 180 m of the lap, wider than the band nineteen times out of
     // twenty. `precis-trainee` fades a trail out from the dot to the band's ends, `precis-capsule`
@@ -30,12 +30,28 @@
     extension LabFluidTrack.Geometry: LabLapAxis {}
     extension LabFoldedTrack.Geometry: LabLapAxis {}
 
+    extension LabTrueEstimator {
+        /// « à 30 m près »: half the band where the athlete is eight times out of ten, to 10 m, as
+        /// `LabJusteFrame.precision` says it; only for « Piste précise »'s band, of an athlete
+        /// estimated on the course.
+        func margin(of athlete: LiveRace.Athlete, in race: LiveRace, at date: Date) -> String? {
+            guard options.realism?.calibratedBand == true else { return nil }
+            let placement = placement(of: athlete, in: race, at: date)
+            guard placement.estimate.position.state == .course, !placement.estimate.timed,
+                let band = placement.band
+            else { return nil }
+            let half = max(10, ((band.upperBound - band.lowerBound) * 500 / 10).rounded() * 10)
+            return "à \(Int(half)) m près"
+        }
+    }
+
     /// A mockup's screen: the race, the track, then the standings at the last point anyone passed.
     struct LabPreciseScreen: View {
         let replay: Bool
         let mark: LabBandMark
         /// The three laps the race is on rather than every lap.
         var folded = false
+        @Environment(LabModel.self) private var model
 
         var body: some View {
             List {
@@ -43,7 +59,8 @@
                     LabRaceHeader(state: replay ? "Replay" : "En direct")
                 }
                 LabPreciseSection(
-                    options: .init(profile: true, replay: replay, realism: replay ? .precisReplay : .precis),
+                    options: .init(
+                        profile: true, replay: replay, realism: .precis(for: model.run.format, replay: replay)),
                     mark: mark, folded: folded)
                 LabTrackStandings()
             }
