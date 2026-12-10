@@ -46,11 +46,11 @@ public enum Nation {
         return String(String.UnicodeScalarView(letters.compactMap { Unicode.Scalar(127_397 + $0.value) }))
     }
 
-    /// The nations whose region the system names otherwise than the country, in the app's
-    /// languages: on iOS, macOS and Linux alike, `CN` is "China mainland", « Chine continentale »
-    /// in French and "China, Festland" in German. Every other nation keeps the system's name, its
-    /// common international one: Taiwan and the United Kingdom, not the IOC's "Chinese Taipei" and
-    /// "Great Britain".
+    /// CLDR's names, in the app's languages, for the regions Apple's data names otherwise: on iOS,
+    /// macOS and Linux alike, `CN` is "China mainland", « Chine continentale » in French and
+    /// "China, Festland" in German, where CLDR 48 has "China", « Chine » and "China". Every other
+    /// nation keeps the system's name, which is CLDR's: Taiwan and the United Kingdom, not the
+    /// IOC's "Chinese Taipei" and "Great Britain".
     static let names: [String: [String: String]] = [
         "CHN": ["en": "China", "fr": "Chine", "de": "China"]
     ]

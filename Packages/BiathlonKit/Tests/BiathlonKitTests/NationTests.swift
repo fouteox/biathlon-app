@@ -67,6 +67,25 @@ struct NationTests {
         #expect(Nation.localizedName(code, locale: Locale(identifier: locale)) == name)
     }
 
+    /// The French names of the nations that race in the World Cup, as the system gives them: should
+    /// Apple rename one of them as it renamed China, this fails, and the name goes into
+    /// `Nation.names` with CLDR's.
+    @Test func theWorldCupNationsKeepTheirNames() {
+        let names = [
+            "NOR": "Norvège", "FRA": "France", "GER": "Allemagne", "SWE": "Suède", "ITA": "Italie",
+            "AUT": "Autriche", "SUI": "Suisse", "FIN": "Finlande", "CZE": "Tchéquie", "SVK": "Slovaquie",
+            "SLO": "Slovénie", "POL": "Pologne", "UKR": "Ukraine", "EST": "Estonie", "LAT": "Lettonie",
+            "LTU": "Lituanie", "BLR": "Biélorussie", "RUS": "Russie", "KAZ": "Kazakhstan", "USA": "États-Unis",
+            "CAN": "Canada", "JPN": "Japon", "KOR": "Corée du Sud", "CHN": "Chine", "BUL": "Bulgarie",
+            "ROU": "Roumanie", "BEL": "Belgique", "GBR": "Royaume-Uni", "MDA": "Moldavie", "TPE": "Taïwan",
+            "CRO": "Croatie", "SRB": "Serbie",
+        ]
+        let french = Locale(identifier: "fr_FR")
+        for (code, name) in names {
+            #expect(Nation.localizedName(code, locale: french) == name, "\(code)")
+        }
+    }
+
     /// The app's languages (Biathlon.xcodeproj/project.xcproj, `localizations`).
     static let languages = ["en", "fr", "de"]
 
