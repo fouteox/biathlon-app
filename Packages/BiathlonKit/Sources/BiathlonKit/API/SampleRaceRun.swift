@@ -3,7 +3,8 @@
 
     /// A race of the sample from its first start to its last finish, at any date, for the live
     /// screen's design lab: each format the World Cup runs, on a course that climbs and descends, so
-    /// that a pace is never quite right; shots one at a time, spare rounds loaded by hand in a relay;
+    /// that a pace is never quite right; head to head the field in packs, which each range reshuffles;
+    /// shots one at a time, spare rounds loaded by hand in a relay;
     /// and a few athletes out of the race, as on any day: one who doesn't start, one who gives up,
     /// and in a pursuit or a relay those the leader laps. The same on every run.
     public struct SampleRaceRun: Sendable {
@@ -458,7 +459,7 @@
                     }
                     var gap = 0.0
                     starts = order.indices.map { place in
-                        defer { gap += 1 + 4 * Self.unit(place, 3) + (place > order.count - 4 ? 25 : 0) }
+                        defer { gap += Self.startGap(place: place, of: order.count) }
                         return start + gap
                     }
                 default:
@@ -467,15 +468,21 @@
                     starts = order.indices.map { start + 30 * TimeInterval($0) }
                 }
                 var runners = order.enumerated().map { place, index in
-                    var runner = Runner(
+                    Runner(
                         bib: String(place + 1), athlete: athletes[index], setOff: starts[place],
                         reportedStart: format == .massStart ? nil : starts[place], legEnd: "finish")
+                }
+                let forms = order.enumerated().map { place, index in
                     // The last starters of a pursuit, behind already, shoot and ski worst: the leader laps them.
                     let weak = format == .pursuit && place >= order.count - 2
-                    run(
-                        &runner, index: index, leg: 1, strength: weak ? 1.4 : strengths[index],
-                        shooting: weak ? 0.55 : nil)
-                    return runner
+                    return form(
+                        index: index, leg: 1, strength: weak ? 1.4 : strengths[index], shooting: weak ? 0.55 : nil)
+                }
+                if course.timesFromFirstStart {
+                    // Head to head, in packs; the one who doesn't start skis with none.
+                    run(&runners, forms: forms, skipping: runners.count > 12 ? [11] : [])
+                } else {
+                    for place in runners.indices { run(&runners[place], form: forms[place]) }
                 }
                 // One athlete doesn't start, one gives up on the second lap.
                 if runners.count > 12 {
@@ -508,31 +515,36 @@
                     "SVK", "EST", "LAT", "BUL", "KAZ", "JPN", "CHN", "BEL", "LTU", "ROU", "KOR",
                 ]
                 let sample = SampleCircuits.athletes(of: category)
-                var runners: [Runner] = []
-                var teamsRunners: [[Int]] = []
-                for team in 0..<min(teams, nations.count) {
-                    let nation = nations[team]
-                    let own = sample.filter { $0.nation == nation }
-                    // The weakest team, last, is lapped.
-                    let weak = team == teams - 1 && teams > 4
-                    var setOff = start
-                    var legs: [Int] = []
-                    for leg in 1...course.legs {
+                let count = min(teams, nations.count)
+                // Each team's legs, a leg of every team at a time: those of a leg ski together, each
+                // setting off at their team's tag.
+                var table = Array(repeating: [Runner](), count: count)
+                for leg in 1...course.legs {
+                    var legRunners: [Runner] = []
+                    var forms: [Form] = []
+                    for team in 0..<count {
+                        let nation = nations[team]
+                        let own = sample.filter { $0.nation == nation }
+                        // The weakest team, last, is lapped.
+                        let weak = team == teams - 1 && teams > 4
                         let athlete =
                             leg - 1 < own.count
                             ? own[leg - 1]
                             : Self.relayAthlete(nation: nation, category: category, team: team, leg: leg)
-                        var runner = Runner(
-                            bib: "\(team + 1)-\(leg)", athlete: athlete, setOff: setOff, reportedStart: nil,
-                            legEnd: leg < course.legs ? "L\(leg)-EX" : "finish")
+                        legRunners.append(
+                            Runner(
+                                bib: "\(team + 1)-\(leg)", athlete: athlete,
+                                setOff: table[team].last?.passings.last?.at ?? start, reportedStart: nil,
+                                legEnd: leg < course.legs ? "L\(leg)-EX" : "finish"))
                         let strength = weak ? 1.5 : 0.04 * Double(team) + 0.3 * Self.unit(team, leg, 5)
-                        run(&runner, index: team * 4 + leg, leg: leg, strength: strength, shooting: weak ? 0.6 : nil)
-                        setOff = runner.passings.last?.at ?? setOff
-                        legs.append(runners.count)
-                        runners.append(runner)
+                        forms.append(
+                            form(index: team * 4 + leg, leg: leg, strength: strength, shooting: weak ? 0.6 : nil))
                     }
-                    teamsRunners.append(legs)
+                    run(&legRunners, forms: forms)
+                    for team in 0..<count { table[team].append(legRunners[team]) }
                 }
+                var runners = table.flatMap(\.self)
+                let teamsRunners = (0..<count).map { team in (0..<course.legs).map { team * course.legs + $0 } }
                 // With more, a team mid-field gives up on its second leg's second lap: the legs to come
                 // never set off.
                 if moreOuts, teamsRunners.count > 10,
@@ -548,64 +560,265 @@
 
             // MARK: Skiing and shooting
 
-            /// The runner's leg from their set-off: each lap at their pace over the profile, the
-            /// splits, and at the end of each lap but the last a shooting, its penalty loop, and the
-            /// way out past it.
-            private func run(
-                _ runner: inout Runner, index: Int, leg: Int, strength: Double, shooting accuracy: Double?
-            ) {
+            /// How a runner skis and shoots their leg, drawn once.
+            struct Form {
+                /// What their draws are made from.
+                let index: Int
+                let leg: Int
+                /// 0 for the best, more for the others.
+                let strength: Double
+                /// Metres a second on the flat.
+                let speed: Double
+                /// The chance each round hits, prone and standing.
+                let prone: Double
+                let standing: Double
+            }
+
+            /// A runner's form; `accuracy` for every round when they shoot worse than any.
+            private func form(index: Int, leg: Int, strength: Double, shooting accuracy: Double?) -> Form {
                 let men = category != .women
                 // Metres a second on the flat: about 7.3 for the best man, 6.5 for the best woman.
-                let speed = (men ? 7.3 : 6.5) * (1 - 0.07 * strength) * (1 + 0.01 * (Self.unit(index, 6) - 0.5))
-                let prone = accuracy ?? (0.95 - 0.08 * Self.unit(index, 7))
-                let standing = accuracy ?? (0.88 - 0.12 * Self.unit(index, 8))
+                let speed =
+                    (men ? 7.3 : 6.5) * (1 - Self.spread(of: format) * strength)
+                    * (1 + 0.01 * (Self.unit(index, 6) - 0.5))
+                return Form(
+                    index: index, leg: leg, strength: strength, speed: speed,
+                    prone: accuracy ?? (0.95 - 0.08 * Self.unit(index, 7)),
+                    standing: accuracy ?? (0.88 - 0.12 * Self.unit(index, 8)))
+            }
+
+            /// The runner's leg alone, from their set-off: each lap at their pace over the profile, then
+            /// the lap's end (`endLap`).
+            private func run(_ runner: inout Runner, form: Form) {
                 var clock = runner.setOff
                 var penaltyTime = 0.0
                 runner.knots = [Runner.Knot(date: clock, km: 0)]
-                let prefix = course.legs > 1 ? "L\(leg)-" : ""
                 for lap in 1...course.lapsPerLeg {
-                    // A little slower each lap, and never quite the same on two.
-                    let lapPace = speed * (1 - 0.008 * Double(lap - 1)) * (1 + 0.015 * (Self.unit(index, lap, 9) - 0.5))
                     for (number, segment) in Self.profile.enumerated() {
-                        let metres = (segment.to - segment.from) * course.lapKm * 1_000
-                        let pace = lapPace * segment.factor * (1 + 0.03 * (Self.unit(index, lap, number, 10) - 0.5))
-                        clock += metres / pace
+                        clock += seconds(form, lap: lap, part: number)
                         runner.knots.append(
                             Runner.Knot(date: clock, km: (Double(lap - 1) + segment.to) * course.lapKm))
                     }
-                    for number in course.splits.indices {
-                        if let date = runner.date(atKm: course.splitKm(lap: lap, number: number + 1)) {
-                            runner.passings.append(
-                                Runner.Passing(
-                                    point: "\(prefix)I\(lap).\(number + 1)", at: date, penaltyTime: penaltyTime))
-                        }
-                    }
-                    guard lap <= course.positions.count else { break }
-                    let position = course.positions[lap - 1]
-                    let shots = fire(
-                        index: index, number: lap, from: clock, accuracy: position == .prone ? prone : standing,
-                        position: position)
-                    let km = Double(lap) * course.lapKm
-                    let leave = (shots.last?.at ?? clock) + 4 + 2 * Self.unit(index, lap, 11)
-                    let shooting = ShootingRun(
-                        number: lap, raceNumber: (leg - 1) * course.positions.count + lap, arrival: clock,
-                        shots: shots, leave: leave)
-                    runner.shootings.append(shooting)
-                    runner.knots.append(Runner.Knot(date: leave, km: km))
-                    clock = leave
-                    if course.penaltyMinute {
-                        penaltyTime += 60 * TimeInterval(shooting.penalties)
-                    } else if shooting.penalties > 0 {
-                        // 150 m a loop, a little slower than on the flat.
-                        let loops = 150 * Double(shooting.penalties) / (speed * 0.92)
-                        runner.loops.append(clock...(clock + loops))
-                        clock += loops
-                        runner.knots.append(Runner.Knot(date: clock, km: km))
-                    }
-                    runner.passings.append(
-                        Runner.Passing(point: "\(prefix)ST\(lap)", at: clock, penaltyTime: penaltyTime))
+                    endLap(&runner, form: form, lap: lap, clock: &clock, penaltyTime: &penaltyTime)
                 }
                 runner.passings.append(Runner.Passing(point: runner.legEnd, at: clock, penaltyTime: penaltyTime))
+            }
+
+            /// Head to head, a leg skied by every runner of `runners` at once: each part of the lap in
+            /// packs (`packs`), each runner shooting on their own. Those `skipping` don't ski it.
+            private func run(_ runners: inout [Runner], forms: [Form], skipping: Set<Int> = []) {
+                let members = runners.indices.filter { !skipping.contains($0) }
+                var clocks = runners.map(\.setOff)
+                var penaltyTimes = Array(repeating: 0.0, count: runners.count)
+                // The order they set off in, the grid's or the start list's, then at each part's end.
+                var places = Dictionary(uniqueKeysWithValues: members.enumerated().map { ($1, $0) })
+                for index in members { runners[index].knots = [Runner.Knot(date: clocks[index], km: 0)] }
+                for lap in 1...course.lapsPerLeg {
+                    for (number, segment) in Self.profile.enumerated() {
+                        let skiers = members.map { index in
+                            Skier(
+                                start: clocks[index], solo: seconds(forms[index], lap: lap, part: number),
+                                form: forms[index], place: places[index] ?? 0)
+                        }
+                        let ends = packs(skiers, lap: lap, part: number)
+                        for (skier, index) in members.enumerated() {
+                            clocks[index] = ends[skier]
+                            runners[index].knots.append(
+                                Runner.Knot(date: ends[skier], km: (Double(lap - 1) + segment.to) * course.lapKm))
+                        }
+                        let ranked = members.indices.sorted {
+                            (ends[$0], skiers[$0].place) < (ends[$1], skiers[$1].place)
+                        }
+                        for (place, skier) in ranked.enumerated() { places[members[skier]] = place }
+                    }
+                    for index in members {
+                        endLap(
+                            &runners[index], form: forms[index], lap: lap, clock: &clocks[index],
+                            penaltyTime: &penaltyTimes[index])
+                    }
+                }
+                for index in members {
+                    runners[index].passings.append(
+                        Runner.Passing(
+                            point: runners[index].legEnd, at: clocks[index], penaltyTime: penaltyTimes[index]))
+                }
+            }
+
+            /// How long part `number` of lap `lap` takes `form` alone: a little slower each lap, and never
+            /// quite the same on two.
+            private func seconds(_ form: Form, lap: Int, part number: Int) -> TimeInterval {
+                let segment = Self.profile[number]
+                let metres = (segment.to - segment.from) * course.lapKm * 1_000
+                let lapPace =
+                    form.speed * Self.lapFactor(lap, headToHead: course.timesFromFirstStart)
+                    * (1 + 0.015 * (Self.unit(form.index, lap, 9) - 0.5))
+                return metres / (lapPace * segment.factor * (1 + 0.03 * (Self.unit(form.index, lap, number, 10) - 0.5)))
+            }
+
+            /// The end of lap `lap`, reached at `clock`: its splits, then but on the last lap a shooting,
+            /// its penalty loop, and the way out past it.
+            private func endLap(
+                _ runner: inout Runner, form: Form, lap: Int, clock: inout Date, penaltyTime: inout TimeInterval
+            ) {
+                let prefix = course.legs > 1 ? "L\(form.leg)-" : ""
+                for number in course.splits.indices {
+                    if let date = runner.date(atKm: course.splitKm(lap: lap, number: number + 1)) {
+                        runner.passings.append(
+                            Runner.Passing(point: "\(prefix)I\(lap).\(number + 1)", at: date, penaltyTime: penaltyTime))
+                    }
+                }
+                guard lap <= course.positions.count else { return }
+                let position = course.positions[lap - 1]
+                let shots = fire(
+                    index: form.index, number: lap, from: clock,
+                    accuracy: position == .prone ? form.prone : form.standing, position: position)
+                let km = Double(lap) * course.lapKm
+                let shooting = ShootingRun(
+                    number: lap, raceNumber: (form.leg - 1) * course.positions.count + lap, arrival: clock,
+                    shots: shots, leave: leave(index: form.index, number: lap, after: shots.last?.at ?? clock))
+                runner.shootings.append(shooting)
+                runner.knots.append(Runner.Knot(date: shooting.leave, km: km))
+                clock = shooting.leave
+                if course.penaltyMinute {
+                    penaltyTime += 60 * TimeInterval(shooting.penalties)
+                } else if shooting.penalties > 0 {
+                    // 150 m a loop, a little slower than on the flat: 22 to 25 s.
+                    let loops = 150 * Double(shooting.penalties) / (form.speed * 0.88)
+                    runner.loops.append(clock...(clock + loops))
+                    clock += loops
+                    runner.knots.append(Runner.Knot(date: clock, km: km))
+                }
+                runner.passings.append(
+                    Runner.Passing(point: "\(prefix)ST\(lap)", at: clock, penaltyTime: penaltyTime))
+            }
+
+            // MARK: Packs
+
+            /// A runner setting off on a part of the lap, for `packs`.
+            struct Skier {
+                let start: Date
+                /// How long the part takes them alone.
+                let solo: TimeInterval
+                let form: Form
+                /// Their place when the part before ended, which breaks a common start's ties.
+                let place: Int
+            }
+
+            /// One part of lap `lap` skied together, as packs do. Whoever is within `packGap` of the one
+            /// ahead skis in their pack, at the pace its strongest sets, a little under their own while
+            /// laps remain; those who can hold it in the others' shelter stay, the others drop off its
+            /// back; a pack that comes up on another joins it. Within a pack places change, more on a
+            /// climb, the strongest moving up; the last part before the finish is a sprint. When each
+            /// skier ends the part, in their order.
+            private func packs(_ skiers: [Skier], lap: Int, part number: Int) -> [Date] {
+                guard let leg = skiers.first?.form.leg else { return [] }
+                let climb = Self.profile[number].factor < 1
+                let lastLap = lap == course.lapsPerLeg
+                let sprint = lastLap && number == Self.profile.count - 1 && leg == course.legs
+                let slack = lastLap ? 0 : Self.slack(of: format, lap: lap, laps: course.lapsPerLeg)
+                // The time a skier saves in another's wheel: little on a climb, more where it is fast.
+                let shelter = climb ? 0.015 : 0.04
+                // Two or three abreast on a common start's first lap, in single file after.
+                let tight = lap == 1 && leg == 1 && format != .pursuit
+                func draw(_ skier: Int, _ salt: Int) -> Double {
+                    Self.unit(skiers[skier].form.index, leg, lap, number, salt)
+                }
+                func spacing(_ skier: Int) -> TimeInterval {
+                    tight ? 0.15 + 0.3 * draw(skier, 21) : 0.3 + 0.4 * draw(skier, 21)
+                }
+                let order = skiers.indices.sorted {
+                    (skiers[$0].start, skiers[$0].place) < (skiers[$1].start, skiers[$1].place)
+                }
+                var packs: [[Int]] = []
+                for skier in order {
+                    if let last = packs.last?.last,
+                        skiers[skier].start.timeIntervalSince(skiers[last].start) <= Self.packGap
+                    {
+                        packs[packs.count - 1].append(skier)
+                    } else {
+                        packs.append([skier])
+                    }
+                }
+                var ends = skiers.map(\.start)
+                // The back of the pack ahead at the part's end.
+                var tail: Date?
+                for pack in packs {
+                    let fastest = pack.map { skiers[$0].solo }.min() ?? 0
+                    let pace = pack.count > 1 ? fastest * (1 + slack) : fastest
+                    let holding = pack.filter { skiers[$0].solo * (1 - shelter) <= pace }
+                    let dropped = pack.filter { skiers[$0].solo * (1 - shelter) > pace }
+                    let ordered: [Int]
+                    if sprint {
+                        // The strongest, and the freshest, first across the line.
+                        let keys = holding.map { skiers[$0].form.strength + 0.4 * draw($0, 22) }
+                        ordered = holding.indices.sorted { keys[$0] < keys[$1] }.map { holding[$0] }
+                    } else {
+                        // Each a place or two up or down, the strongest working forward; a common
+                        // start's first metres jostled.
+                        let jitter = tight && number == 0 ? 6 : climb ? 2.2 : 1
+                        let push = (lastLap ? 60.0 : 25) * (climb ? 1.5 : 1)
+                        let keys = holding.enumerated().map { place, skier in
+                            Double(place) + jitter * (draw(skier, 23) - 0.5) + push * (skiers[skier].solo / fastest - 1)
+                        }
+                        ordered = holding.indices.sorted { keys[$0] < keys[$1] }.map { holding[$0] }
+                    }
+                    var at = (pack.first.map { skiers[$0].start } ?? .distantPast) + pace
+                    if let tail, at < tail + 0.3 {
+                        // Up to the pack ahead: on its back.
+                        at = tail + 0.3 + 0.3 * draw(pack[0], 24)
+                    }
+                    for (place, skier) in ordered.enumerated() {
+                        if place > 0 { at += spacing(skier) }
+                        // A gap to the one ahead closes over a few parts, not at once.
+                        at = max(at, skiers[skier].start + pace * 0.97)
+                        ends[skier] = at
+                    }
+                    tail = at
+                    var last = at
+                    let alone = dropped.map { skiers[$0].start + skiers[$0].solo * (1 - shelter / 2) }
+                    for index in alone.indices.sorted(by: { alone[$0] < alone[$1] }) {
+                        last = max(alone[index], last + spacing(dropped[index]))
+                        ends[dropped[index]] = last
+                    }
+                }
+                return ends
+            }
+
+            /// Within this of the one ahead, a skier is in their wheel: their pack's.
+            static let packGap: TimeInterval = 2
+
+            /// How much slower than the strongest can a pack skis while laps remain, by format: a
+            /// mass start's waits for the range, a pursuit's chases.
+            static func slack(of format: Format, lap: Int, laps: Int) -> Double {
+                switch format {
+                case .massStart: lap == 1 ? 0.035 : 0.025
+                case .relay: lap == 1 ? 0.03 : 0.02
+                default: 0.025
+                }
+            }
+
+            /// How much slower on the flat than the best the weakest of the field skis: a mass start's
+            /// thirty are the best, the closest.
+            static func spread(of format: Format) -> Double {
+                format == .massStart ? 0.045 : 0.07
+            }
+
+            /// When the athlete leaves the range after their last round: up, the rifle on the back, and
+            /// off the range.
+            private func leave(index: Int, number: Int, after last: Date) -> Date {
+                last + 6 + 2.5 * Self.unit(index, number, 11)
+            }
+
+            /// Each lap's pace against the first's: a little slower each lap; head to head the first
+            /// faster still, the field rushing for its place.
+            static func lapFactor(_ lap: Int, headToHead: Bool) -> Double {
+                (1 - 0.008 * Double(lap - 1)) * (headToHead && lap == 1 ? 1.015 : 1)
+            }
+
+            /// A pursuit's start: behind the one before by their gap in the sprint, wider among the
+            /// first ten, the last few far behind.
+            static func startGap(place: Int, of count: Int) -> TimeInterval {
+                (place < 10 ? 1.5 + 6 * unit(place, 3) : 1 + 3.5 * unit(place, 3)) + (place > count - 4 ? 25 : 0)
             }
 
             /// The rounds of a shooting from the arrival on the range: the first after the athlete
@@ -614,7 +827,9 @@
             private func fire(
                 index: Int, number: Int, from arrival: Date, accuracy: Double, position: Course.Position
             ) -> [ShootingRun.Shot] {
-                var at = arrival + (position == .prone ? 9 : 8) + 3 * Self.unit(index, number, 12)
+                // Each athlete's rhythm, from quick to slow: 31 to 55 s on the range when clean.
+                let rhythm = Self.unit(index, 16)
+                var at = arrival + (position == .prone ? 12 : 10) + 8 * rhythm + 4 * Self.unit(index, number, 12)
                 var shots: [ShootingRun.Shot] = []
                 var standing = 5
                 for shot in 0..<(5 + course.spareRounds) {
@@ -624,7 +839,7 @@
                     let hit = Self.unit(index, number, shot, 14) < accuracy
                     if hit { standing -= 1 }
                     shots.append(ShootingRun.Shot(at: at, hit: hit))
-                    at += (position == .prone ? 2.8 : 3.4) + 0.8 * Self.unit(index, number, shot, 15)
+                    at += (position == .prone ? 2.4 : 2.7) + 2 * rhythm + Self.unit(index, number, shot, 15)
                 }
                 return shots
             }

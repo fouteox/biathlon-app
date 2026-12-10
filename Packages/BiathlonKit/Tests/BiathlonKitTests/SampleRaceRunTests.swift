@@ -54,6 +54,24 @@
             #expect(firstShooting.allSatisfy { String($0.lane ?? 0) == $0.bib })
         }
 
+        /// A mass start's field passes its first split as one pack; its first range spreads it into
+        /// several, each passing a little behind the one before.
+        @Test func aMassStartSkisInPacks() throws {
+            let run = SampleRaceRun(start: Self.start, format: .massStart)
+            let race = run.race(at: run.end)
+            func gaps(at id: String) throws -> [TimeInterval] {
+                let point = try #require(race.points.first { $0.id == id })
+                let behind = race.athletes.compactMap { $0.passing(at: point)?.behind }.sorted()
+                return zip(behind, behind.dropFirst()).map { pair in
+                    let gap = pair.1 - pair.0
+                    return TimeInterval(gap.components.seconds) + TimeInterval(gap.components.attoseconds) / 1e18
+                }
+            }
+            #expect(try gaps(at: "I1.1").allSatisfy { $0 <= 2 })
+            #expect(try gaps(at: "I1.1").reduce(0, +) < 20)
+            #expect(try gaps(at: "ST1").count { $0 > 2 } >= 5)
+        }
+
         /// In a relay, spare rounds follow the magazine's five, and the targets they leave standing
         /// are the penalties.
         @Test func relaysUseSpareRounds() {
