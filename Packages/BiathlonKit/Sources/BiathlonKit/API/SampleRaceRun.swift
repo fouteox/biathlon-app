@@ -434,10 +434,12 @@
                         reportedStart: format == .massStart ? nil : starts[place], legEnd: "finish")
                 }
                 let forms = order.enumerated().map { place, index in
-                    // The last starters of a pursuit, behind already, shoot and ski worst: the leader laps them.
+                    // The last starters of a pursuit, behind already, shoot and ski worst, some 9 to 10 %
+                    // slower than the best on rolling terrain: the leader laps them.
                     let weak = format == .pursuit && place >= order.count - 2
                     return form(
-                        index: index, leg: 1, strength: weak ? 1.4 : strengths[index], shooting: weak ? 0.55 : nil)
+                        index: index, leg: 1, strength: weak ? (category == .women ? 1.4 : 2) : strengths[index],
+                        shooting: weak ? 0.55 : nil)
                 }
                 if course.timesFromFirstStart {
                     // Head to head, in packs; the one who doesn't start skis with none.
@@ -903,9 +905,12 @@
                 }
             }
 
-            /// Those the leader is about to lap leave the race, LAP, as in a pursuit or a relay: once
-            /// the leader is within 100 m of them on the course. `teams` are the runners of each team,
-            /// by leg, or each athlete alone.
+            /// Those the leader laps leave the race, LAP, as in a pursuit or a relay: those the leader
+            /// overtakes before finishing, a whole lap ahead, as the IBU's rules have it (9.2.3 and
+            /// 9.2.4.1.1), out of it as soon as the leader comes within 100 m of them, often at the
+            /// range. Those a lap behind only while the leader shoots, or as the leader finishes, finish
+            /// too: at the Games, a pursuit's last finish some 390 to 580 s behind, and the leader laps
+            /// three at most. `teams` are the runners of each team, by leg, or each athlete alone.
             private func lap(_ runners: inout [Runner], teams: [[Int]]) {
                 func along(_ team: [Int], at date: Date) -> Double {
                     for (leg, index) in team.enumerated().reversed() where date >= runners[index].setOff {
@@ -918,19 +923,18 @@
                 }
                 guard let leader = finishes.indices.min(by: { finishes[$0] < finishes[$1] }) else { return }
                 for (number, team) in teams.enumerated() where number != leader {
-                    var date = start
-                    while date < finishes[leader] {
-                        date += 5
-                        let gap = along(teams[leader], at: date) - along(team, at: date)
-                        guard gap >= course.lapKm - 0.1 else { continue }
-                        // The legs already relayed keep their race; the one under way and those to come leave it.
-                        for index in team
-                        where runners[index].out == nil
-                            && runners[index].passings.last?.at ?? .distantFuture > date
-                        {
-                            runners[index].stop("LAP", at: date, toldAfter: 20)
-                        }
-                        break
+                    // Every 5 s until the leader finishes.
+                    let dates = stride(from: start + 5, to: finishes[leader] + 5, by: 5)
+                    func gap(at date: Date) -> Double { along(teams[leader], at: date) - along(team, at: date) }
+                    guard dates.contains(where: { gap(at: $0) > course.lapKm }),
+                        let date = dates.first(where: { gap(at: $0) >= course.lapKm - 0.1 })
+                    else { continue }
+                    // The legs already relayed keep their race; the one under way and those to come leave it.
+                    for index in team
+                    where runners[index].out == nil
+                        && runners[index].passings.last?.at ?? .distantFuture > date
+                    {
+                        runners[index].stop("LAP", at: date, toldAfter: 20)
                     }
                 }
             }

@@ -48,6 +48,14 @@
             }
         }
 
+        /// A pursuit's leader laps a few, as at the Games: the two last starters, who shoot and ski
+        /// worst, and those a lap behind only as the leader finishes finish too.
+        @Test(arguments: [RaceCategory.men, .women]) func aPursuitLapsAFew(category: RaceCategory) {
+            let run = SampleRaceRun(start: Self.start, format: .pursuit, category: category)
+            let lapped = run.race(at: run.end).athletes.filter { $0.irm == "LAP" }
+            #expect(Set(lapped.map(\.bib)) == ["59", "60"])
+        }
+
         /// Thirty athletes shoot at once at a mass start's first range, each on the lane of their bib.
         @Test func aMassStartFillsTheRange() throws {
             let run = SampleRaceRun(start: Self.start, format: .massStart)
