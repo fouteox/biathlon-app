@@ -174,18 +174,15 @@
         }
 
         /// The height of the course every `step` metres of a lap, from its start to its end, in
-        /// metres above the start: what the course's homologation sheet or a GPS track of it gives, which the server
-        /// could serve with the race. Rounded to the metre, with a survey's small errors, and coarser
-        /// than the terrain the athletes ski, so that the lab reads it as the app would: never the
-        /// pace the sample gives each part of the lap.
-        public func lapHeights(step: Double = 100) -> [Double] {
-            let metres = course.lapKm * 1_000
-            let count = Int((metres / step).rounded())
-            return (0...count).map { index in
-                let exact = Maker.height(at: min(Double(index) * step / metres, 1), lapKm: course.lapKm)
-                // Each point's error, the same at both ends of the loop.
-                let error = 2 * (Maker.unit(index % count, 16) - 0.5)
-                return (exact + error).rounded()
+        /// metres above the start: what a GPS trace of the course laid on a lidar terrain model
+        /// gives, which the server could serve with the race. Coarser than the terrain the athletes
+        /// ski, its metres drifting a little from the course's, each height off by `noise` metres on
+        /// average and rounded to the metre, so that the lab reads it as the app would.
+        public func lapHeights(step: Double = 100, noise: Double = 1) -> [Double] {
+            SampleTerrain.loop(lapKm: course.lapKm).surveyed(step: step, noise: noise) { index in
+                // A standard normal law's draw, the same for the same point on every run.
+                let radius = (-2 * log(max(Maker.unit(index, 16), 1e-12))).squareRoot()
+                return radius * cos(2 * .pi * Maker.unit(index, 17))
             }
         }
 
@@ -393,38 +390,6 @@
             /// A few more out of the race than any day's.
             var moreOuts = false
 
-            /// The course's profile, the same each lap: from each fraction of the lap to the next, the
-            /// pace's factor, below 1 on a climb, above on a descent.
-            static let profile: [(from: Double, to: Double, factor: Double)] = [
-                (0, 0.1, 1.05), (0.1, 0.25, 0.78), (0.25, 0.33, 1.3), (0.33, 0.48, 0.82), (0.48, 0.6, 1.25),
-                (0.6, 0.72, 0.95), (0.72, 0.85, 0.8), (0.85, 1, 1.22),
-            ]
-
-            /// The terrain under `profile`, in metres above the start, at `fraction` of the lap: a
-            /// climb's grade from how much it slows the athletes, a descent's from how much it
-            /// speeds them up, steeper so that the lap ends where it began.
-            static func height(at fraction: Double, lapKm: Double) -> Double {
-                // Each part's grade for a pace's factor, up to a scale for the climbs and one for the
-                // descents: a metre of rise costs 4 m of flat, a metre of drop saves about 2.6.
-                func steepness(_ factor: Double) -> Double { 1 / factor - 1 }
-                func metres(of part: (from: Double, to: Double, factor: Double), upTo end: Double) -> Double {
-                    max(0, min(part.to, end) - part.from) * lapKm * 1_000
-                }
-                func sum(where included: (Double) -> Bool) -> Double {
-                    profile.filter { included($0.factor) }.reduce(0) {
-                        $0 + steepness($1.factor) * metres(of: $1, upTo: 1)
-                    }
-                }
-                let climbScale = 0.25
-                let rise = sum { $0 < 1 }
-                let drop = sum { $0 > 1 }
-                let descentScale = drop < 0 ? -climbScale * rise / drop : 0
-                return profile.reduce(0) { height, part in
-                    height + steepness(part.factor) * (part.factor < 1 ? climbScale : descentScale)
-                        * metres(of: part, upTo: fraction)
-                }
-            }
-
             mutating func runners(fieldSize: Int) -> [Runner] {
                 var runners =
                     format == .relay
@@ -567,7 +532,7 @@
                 let leg: Int
                 /// 0 for the best, more for the others.
                 let strength: Double
-                /// Metres a second on the flat.
+                /// Metres a second on rolling terrain, the pace `times(of:lap:pace:)` skis the terrain at.
                 let speed: Double
                 /// The chance each round hits, prone and standing.
                 let prone: Double
@@ -577,9 +542,10 @@
             /// A runner's form; `accuracy` for every round when they shoot worse than any.
             private func form(index: Int, leg: Int, strength: Double, shooting accuracy: Double?) -> Form {
                 let men = category != .women
-                // Metres a second on the flat: about 7.3 for the best man, 6.5 for the best woman.
+                // Metres a second on rolling terrain: about 7.45 for the best man, 6.65 for the best
+                // woman; over a whole lap, climbs and descents, some 7 % less.
                 let speed =
-                    (men ? 7.3 : 6.5) * (1 - Self.spread(of: format) * strength)
+                    (men ? 7.45 : 6.65) * (1 - Self.spread(of: format) * strength)
                     * (1 + 0.01 * (Self.unit(index, 6) - 0.5))
                 return Form(
                     index: index, leg: leg, strength: strength, speed: speed,
@@ -587,44 +553,54 @@
                     standing: accuracy ?? (0.88 - 0.12 * Self.unit(index, 8)))
             }
 
-            /// The runner's leg alone, from their set-off: each lap at their pace over the profile, then
-            /// the lap's end (`endLap`).
+            /// The runner's leg alone, from their set-off: each lap over the terrain at their own pace,
+            /// part by part (`parts`), then the lap's end (`endLap`).
             private func run(_ runner: inout Runner, form: Form) {
                 var clock = runner.setOff
                 var penaltyTime = 0.0
                 runner.knots = [Runner.Knot(date: clock, km: 0)]
                 for lap in 1...course.lapsPerLeg {
-                    for (number, segment) in Self.profile.enumerated() {
-                        clock += seconds(form, lap: lap, part: number)
-                        runner.knots.append(
-                            Runner.Knot(date: clock, km: (Double(lap - 1) + segment.to) * course.lapKm))
+                    for (number, seconds) in parts(form, lap: lap).enumerated() {
+                        clock += seconds
+                        runner.knots.append(Runner.Knot(date: clock, km: km(lap: lap, through: number)))
                     }
                     endLap(&runner, form: form, lap: lap, clock: &clock, penaltyTime: &penaltyTime)
                 }
                 runner.passings.append(Runner.Passing(point: runner.legEnd, at: clock, penaltyTime: penaltyTime))
             }
 
-            /// Head to head, a leg skied by every runner of `runners` at once: each part of the lap in
-            /// packs (`packs`), each runner shooting on their own. Those `skipping` don't ski it.
+            /// Head to head, a leg skied by every runner of `runners` at once: each stretch of the lap,
+            /// a climb or what lies between two, in packs (`packs`), each runner shooting on their own.
+            /// Within a stretch, each skis its parts as they would alone, in the time their pack takes:
+            /// slower up, faster down. Those `skipping` don't ski it.
             private func run(_ runners: inout [Runner], forms: [Form], skipping: Set<Int> = []) {
                 let members = runners.indices.filter { !skipping.contains($0) }
+                let stretches = SampleTerrain.loop(lapKm: course.lapKm).stretches(part: Self.partMetres)
                 var clocks = runners.map(\.setOff)
                 var penaltyTimes = Array(repeating: 0.0, count: runners.count)
-                // The order they set off in, the grid's or the start list's, then at each part's end.
+                // The order they set off in, the grid's or the start list's, then at each stretch's end.
                 var places = Dictionary(uniqueKeysWithValues: members.enumerated().map { ($1, $0) })
                 for index in members { runners[index].knots = [Runner.Knot(date: clocks[index], km: 0)] }
                 for lap in 1...course.lapsPerLeg {
-                    for (number, segment) in Self.profile.enumerated() {
-                        let skiers = members.map { index in
+                    let alone = members.map { parts(forms[$0], lap: lap) }
+                    for (number, stretch) in stretches.enumerated() {
+                        let skiers = members.enumerated().map { skier, index in
                             Skier(
-                                start: clocks[index], solo: seconds(forms[index], lap: lap, part: number),
+                                start: clocks[index], solo: alone[skier][stretch.parts].reduce(0, +),
                                 form: forms[index], place: places[index] ?? 0)
                         }
-                        let ends = packs(skiers, lap: lap, part: number)
+                        let ends = packs(
+                            skiers, lap: lap, stretch: number, climb: stretch.climb,
+                            endsLap: number == stretches.count - 1)
                         for (skier, index) in members.enumerated() {
+                            let scale = ends[skier].timeIntervalSince(clocks[index]) / skiers[skier].solo
+                            var at = clocks[index]
+                            for part in stretch.parts {
+                                at += alone[skier][part] * scale
+                                let date = part == stretch.parts.last ? ends[skier] : at
+                                runners[index].knots.append(Runner.Knot(date: date, km: km(lap: lap, through: part)))
+                            }
                             clocks[index] = ends[skier]
-                            runners[index].knots.append(
-                                Runner.Knot(date: ends[skier], km: (Double(lap - 1) + segment.to) * course.lapKm))
                         }
                         let ranked = members.indices.sorted {
                             (ends[$0], skiers[$0].place) < (ends[$1], skiers[$1].place)
@@ -644,15 +620,22 @@
                 }
             }
 
-            /// How long part `number` of lap `lap` takes `form` alone: a little slower each lap, and never
-            /// quite the same on two.
-            private func seconds(_ form: Form, lap: Int, part number: Int) -> TimeInterval {
-                let segment = Self.profile[number]
-                let metres = (segment.to - segment.from) * course.lapKm * 1_000
-                let lapPace =
+            /// How long each part of lap `lap` takes `form` alone, `partMetres` at a time over the
+            /// terrain (`times(of:lap:pace:)`): a little slower each lap, and never quite the same on two.
+            private func parts(_ form: Form, lap: Int) -> [TimeInterval] {
+                let pace =
                     form.speed * Self.lapFactor(lap, headToHead: course.timesFromFirstStart)
                     * (1 + 0.015 * (Self.unit(form.index, lap, 9) - 0.5))
-                return metres / (lapPace * segment.factor * (1 + 0.03 * (Self.unit(form.index, lap, number, 10) - 0.5)))
+                return times(of: form.index, lap: lap, pace: pace).enumerated().map { number, seconds in
+                    seconds / (1 + 0.03 * (Self.unit(form.index, lap, number, 10) - 0.5))
+                }
+            }
+
+            /// From the start of the leg, at the end of part `number` of lap `lap`.
+            private func km(lap: Int, through number: Int) -> Double {
+                let lapMetres = course.lapKm * 1_000
+                return (Double(lap - 1) + min(Double(number + 1) * Self.partMetres, lapMetres) / lapMetres)
+                    * course.lapKm
             }
 
             /// The end of lap `lap`, reached at `clock`: its splits, then but on the last lap a shooting,
@@ -682,7 +665,7 @@
                 if course.penaltyMinute {
                     penaltyTime += 60 * TimeInterval(shooting.penalties)
                 } else if shooting.penalties > 0 {
-                    // 150 m a loop, a little slower than on the flat: 22 to 25 s.
+                    // 150 m a loop, its turns slower than the flat: 22 to 25 s.
                     let loops = 150 * Double(shooting.penalties) / (form.speed * 0.88)
                     runner.loops.append(clock...(clock + loops))
                     clock += loops
@@ -694,32 +677,32 @@
 
             // MARK: Packs
 
-            /// A runner setting off on a part of the lap, for `packs`.
+            /// A runner setting off on a stretch of the lap, for `packs`.
             struct Skier {
                 let start: Date
-                /// How long the part takes them alone.
+                /// How long the stretch takes them alone.
                 let solo: TimeInterval
                 let form: Form
-                /// Their place when the part before ended, which breaks a common start's ties.
+                /// Their place when the stretch before ended, which breaks a common start's ties.
                 let place: Int
             }
 
-            /// One part of lap `lap` skied together, as packs do. Whoever is within `packGap` of the one
-            /// ahead skis in their pack, at the pace its strongest sets, a little under their own while
-            /// laps remain; those who can hold it in the others' shelter stay, the others drop off its
-            /// back; a pack that comes up on another joins it. Within a pack places change, more on a
-            /// climb, the strongest moving up; the last part before the finish is a sprint. When each
-            /// skier ends the part, in their order.
-            private func packs(_ skiers: [Skier], lap: Int, part number: Int) -> [Date] {
+            /// Stretch `number` of lap `lap` skied together, as packs do, a `climb` or not, `endsLap` or
+            /// not. Whoever is within `packGap` of the one ahead skis in their pack, between two climbs
+            /// within `catchGap`, at the pace its strongest sets, a little under their own while laps
+            /// remain; those who can hold it in the others' shelter stay, the others drop off its back;
+            /// a pack that comes up on another joins it. Within a pack places change, more on a climb,
+            /// the strongest moving up; the last stretch before the finish is a sprint, which strings
+            /// the pack out across the line. When each skier ends the stretch, in their order.
+            private func packs(_ skiers: [Skier], lap: Int, stretch number: Int, climb: Bool, endsLap: Bool) -> [Date] {
                 guard let leg = skiers.first?.form.leg else { return [] }
-                let climb = Self.profile[number].factor < 1
                 let lastLap = lap == course.lapsPerLeg
-                let sprint = lastLap && number == Self.profile.count - 1 && leg == course.legs
-                let slack = lastLap ? 0 : Self.slack(of: format, lap: lap, laps: course.lapsPerLeg)
-                // The time a skier saves in another's wheel: little on a climb, more where it is fast.
-                let shelter = climb ? 0.015 : 0.04
+                let sprint = lastLap && endsLap && leg == course.legs
                 // Two or three abreast on a common start's first lap, in single file after.
                 let tight = lap == 1 && leg == 1 && format != .pursuit
+                let slack = lastLap ? 0 : Self.slack(of: format, lap: lap, climb: climb, commonStart: tight)
+                // The time a skier saves in another's wheel: little on a climb, more where it is fast.
+                let shelter = climb ? 0.015 : 0.06
                 func draw(_ skier: Int, _ salt: Int) -> Double {
                     Self.unit(skiers[skier].form.index, leg, lap, number, salt)
                 }
@@ -732,7 +715,8 @@
                 var packs: [[Int]] = []
                 for skier in order {
                     if let last = packs.last?.last,
-                        skiers[skier].start.timeIntervalSince(skiers[last].start) <= Self.packGap
+                        skiers[skier].start.timeIntervalSince(skiers[last].start)
+                            <= (climb ? Self.packGap : Self.catchGap)
                     {
                         packs[packs.count - 1].append(skier)
                     } else {
@@ -740,7 +724,7 @@
                     }
                 }
                 var ends = skiers.map(\.start)
-                // The back of the pack ahead at the part's end.
+                // The back of the pack ahead at the stretch's end.
                 var tail: Date?
                 for pack in packs {
                     let fastest = pack.map { skiers[$0].solo }.min() ?? 0
@@ -753,10 +737,11 @@
                         let keys = holding.map { skiers[$0].form.strength + 0.4 * draw($0, 22) }
                         ordered = holding.indices.sorted { keys[$0] < keys[$1] }.map { holding[$0] }
                     } else {
-                        // Each a place or two up or down, the strongest working forward; a common
-                        // start's first metres jostled.
+                        // Each a place or two up or down, the strongest working forward, on a climb too:
+                        // the terrain already sets the climbers apart there. A common start's first
+                        // metres jostled.
                         let jitter = tight && number == 0 ? 6 : climb ? 2.2 : 1
-                        let push = (lastLap ? 60.0 : 25) * (climb ? 1.5 : 1)
+                        let push = lastLap ? 30.0 : 15
                         let keys = holding.enumerated().map { place, skier in
                             Double(place) + jitter * (draw(skier, 23) - 0.5) + push * (skiers[skier].solo / fastest - 1)
                         }
@@ -768,8 +753,8 @@
                         at = tail + 0.3 + 0.3 * draw(pack[0], 24)
                     }
                     for (place, skier) in ordered.enumerated() {
-                        if place > 0 { at += spacing(skier) }
-                        // A gap to the one ahead closes over a few parts, not at once.
+                        if place > 0 { at += spacing(skier) + (sprint ? 2.5 * draw(skier, 25) : 0) }
+                        // A gap to the one ahead closes over a few stretches, not at once.
                         at = max(at, skiers[skier].start + pace * 0.97)
                         ends[skier] = at
                     }
@@ -787,20 +772,32 @@
             /// Within this of the one ahead, a skier is in their wheel: their pack's.
             static let packGap: TimeInterval = 2
 
+            /// Between two climbs, within this of the one ahead, a skier catches their wheel: dropped on
+            /// a climb by a few seconds, they close the gap where it is fast, in the pack's shelter.
+            static let catchGap: TimeInterval = 3
+
             /// How much slower than the strongest can a pack skis while laps remain, by format: a
-            /// mass start's waits for the range, a pursuit's chases.
-            static func slack(of format: Format, lap: Int, laps: Int) -> Double {
-                switch format {
+            /// mass start's waits for the range, a pursuit's chases. On a `commonStart`'s first climbs,
+            /// as slow as most of the field can climb: nobody attacks so early, and a climb sets the
+            /// climbers further apart than any flat.
+            static func slack(of format: Format, lap: Int, climb: Bool, commonStart: Bool) -> Double {
+                if commonStart, climb { return format == .massStart ? 0.12 : 0.08 }
+                return switch format {
                 case .massStart: lap == 1 ? 0.035 : 0.025
                 case .relay: lap == 1 ? 0.03 : 0.02
                 default: 0.025
                 }
             }
 
-            /// How much slower on the flat than the best the weakest of the field skis: a mass start's
-            /// thirty are the best, the closest.
+            /// How much slower on rolling terrain than the best the weakest of the field skis, which a
+            /// climb nearly doubles: a mass start's thirty are the best, the closest, and a relay's
+            /// nations closer than a sprint's whole field.
             static func spread(of format: Format) -> Double {
-                format == .massStart ? 0.045 : 0.07
+                switch format {
+                case .massStart: 0.03
+                case .relay: 0.045
+                default: 0.07
+                }
             }
 
             /// When the athlete leaves the range after their last round: up, the rifle on the back, and
@@ -947,6 +944,51 @@
                 z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
                 return z ^ (z >> 31)
             }
+        }
+    }
+
+    // MARK: - Terrain
+
+    extension SampleRaceRun.Maker {
+        /// The metres of a lap each of the parts `times(of:lap:pace:)` times runs.
+        static let partMetres = 25.0
+
+        /// How long runner `index` takes over each `partMetres` of lap `lap`, alone, at `pace`: what
+        /// they hold on rolling terrain, slower on a climb, faster on a descent, never quite the same
+        /// from one lap or one athlete to the next. The flat itself goes 12 % faster than `pace`,
+        /// some 8.3 m/s for the best man, so that a lap averages some 6.9, climbs some 5 and
+        /// descents some 10, as GNSS measured them in a World Cup sprint (Luchsinger et al. 2019).
+        func times(of index: Int, lap: Int, pace: Double) -> [TimeInterval] {
+            let terrain = SampleTerrain.loop(lapKm: course.lapKm)
+            var skier = skier(index)
+            // Climbs tire some more than others, lap after lap.
+            skier.climbing *= 1 - 0.03 * Double(lap - 1) * Self.unit(index, 22)
+            let lastLap = lap == course.lapsPerLeg
+            let phase = 2 * Double.pi * Self.unit(index, lap, 21)
+            let span = 500 + 400 * Self.unit(index, lap, 23)
+            // Alone, harder on some parts than others, never the same from one lap to the next; head
+            // to head, the pack sets the effort.
+            let swing = course.timesFromFirstStart ? 0 : 0.05
+            let effort = { (metre: Double) -> Double in
+                // A sprint home on the last lap.
+                (1 + swing * sin(2 * .pi * metre / span + phase))
+                    * (lastLap && terrain.lapMetres - metre < 400 ? 1.08 : 1)
+            }
+            return terrain.times(
+                of: skier, flatSpeed: 1.12 * pace,
+                lap: SampleTerrain.Lap(
+                    startSpeed: lap == 1 ? 0 : 3.5, effort: effort, range: lap <= course.positions.count),
+                segment: Self.partMetres)
+        }
+
+        /// How runner `index` skis whatever the lap: their weight, how much harder they push on a
+        /// climb, how they tuck and corner on a descent, the same on every run.
+        func skier(_ index: Int) -> SampleSkier {
+            let men = category != .women
+            return SampleSkier(
+                mass: (men ? 75 : 61) + (men ? 10 : 8) * (Self.unit(index, 24) - 0.5) + 3.5,
+                climbing: 0.2 + 0.2 * Self.unit(index, 25), tuck: 0.22 + 0.1 * Self.unit(index, 26),
+                cornering: 11.5 + 2.5 * Self.unit(index, 27))
         }
     }
 #endif

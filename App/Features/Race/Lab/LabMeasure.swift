@@ -7,7 +7,10 @@
     /// athletes really are, over every whole race of every format, printed as a table to the console,
     /// then the app quits. Read it with
     /// `xcrun simctl launch --console-pty <simulator> com.fouteox.biathlon --sample-data --live-lab --lab-measure`.
-    /// `--lab-format <format>` measures one format, `--lab-only fluide-approche,juste-profil` some ways.
+    /// `--lab-format <format>` measures one format, `--lab-only fluide-approche,juste-profil` some ways,
+    /// `--lab-heights 200,3` on heights every 200 m off by 3 m (`LabSurvey`); `--lab-why` adds whose
+    /// dots jumped most onto the range and the rule each way learned; `--lab-seek` places the dots at
+    /// dates out of order instead (`seek()`).
     ///
     /// Each second of the race, as the lab's model reads it, each athlete is placed at the second,
     /// half a second later, and a frame of 60 before the next second, which the race then updates:
@@ -34,6 +37,11 @@
             case justeArrivee = "juste-arrivee"
             case justeProfil = "juste-profil"
             case justeReplay = "juste-replay"
+            case realisteLisse = "realiste-lisse"
+            case realisteAppris = "realiste-appris"
+            case realisteAthlete = "realiste-athlete"
+            case realisteTir = "realiste-tir"
+            case realisteReplay = "realiste-replay"
 
             func placing(run: SampleRaceRun, course: LabCourse) -> any LabPlacing {
                 switch self {
@@ -45,6 +53,17 @@
                 case .justeProfil: LabTrueEstimator(options: .init(profile: true), run: run, course: course)
                 case .justeReplay:
                     LabTrueEstimator(options: .init(profile: true, replay: true), run: run, course: course)
+                case .realisteLisse:
+                    LabTrueEstimator(options: .init(profile: true, realism: .lisse), run: run, course: course)
+                case .realisteAppris:
+                    LabTrueEstimator(options: .init(profile: true, realism: .appris), run: run, course: course)
+                case .realisteAthlete:
+                    LabTrueEstimator(options: .init(profile: true, realism: .athlete), run: run, course: course)
+                case .realisteTir:
+                    LabTrueEstimator(options: .init(profile: true, realism: .tir), run: run, course: course)
+                case .realisteReplay:
+                    LabTrueEstimator(
+                        options: .init(profile: true, replay: true, realism: .appris), run: run, course: course)
                 }
             }
         }
@@ -54,6 +73,8 @@
             var errors: [Double] = []
             var jump = 0.0
             var rangeJumps: [Double] = []
+            /// The largest jumps onto the range, with whose and at which shooting: `--lab-why`.
+            var worstRanges: [(jump: Double, bib: String, shooting: Int)] = []
             var held = 0
             var moving = 0
             var lags: [Double] = []
@@ -103,7 +124,8 @@
             return (formats, contenders)
         }
 
-        /// Every way on the whole race of `format`, run from a fixed date.
+        /// Every way on the whole race of `format`, run from a fixed date; with `--lab-why`, the rule
+        /// each way learned by the race's end.
         static func measure(_ format: SampleRaceRun.Format, contenders: [Contender]) async -> [Contender: Result] {
             let run = SampleRaceRun(start: Date(timeIntervalSince1970: 1_800_000_000), format: format)
             let course = LabCourse(run: run)
@@ -132,7 +154,10 @@
                             case (.course, .course):
                                 result.jump = max(result.jump, abs(now.position.km - previous.position.km) * 1_000)
                             case (.course, .range(let shooting)):
-                                result.rangeJumps.append(abs(course.rangeKm(shooting) - previous.position.km) * 1_000)
+                                let jump = abs(course.rangeKm(shooting) - previous.position.km) * 1_000
+                                result.rangeJumps.append(jump)
+                                result.worstRanges.append((jump, athlete.bib, shooting))
+                                result.worstRanges = Array(result.worstRanges.sorted { $0.jump > $1.jump }.prefix(5))
                             default: break
                             }
                             // Timed at a split, the exchange or the finish since the frame before.
@@ -186,6 +211,15 @@
                 second += 1
                 if Int(second.timeIntervalSince(run.start)) % 300 == 0 { await Task.yield() }
             }
+            if ProcessInfo.processInfo.arguments.contains("--lab-why") {
+                for (contender, placing) in zip(contenders, placings) {
+                    guard let rule = (placing as? LabTrueEstimator)?.learnedRule else { continue }
+                    print(
+                        String(
+                            format: "%@ %@ : règle apprise %.1f / %.1f", contender.rawValue, format.rawValue,
+                            rule.climb, rule.descent))
+                }
+            }
             return Dictionary(uniqueKeysWithValues: zip(contenders, results))
         }
 
@@ -212,6 +246,58 @@
                         "| \(contender.rawValue) | \(format.rawValue) | " + result.row.joined(separator: " | ") + " |")
                 }
             }
+            // `--lab-why`: whose dots jumped most onto the range, by bib and shooting.
+            if ProcessInfo.processInfo.arguments.contains("--lab-why") {
+                for contender in plan.contenders {
+                    for format in plan.formats {
+                        guard let worst = all[format]?[contender]?.worstRanges, !worst.isEmpty else { continue }
+                        let list = worst.map {
+                            String(format: "%.0f m dossard %@ tir %d", $0.jump, $0.bib, $0.shooting)
+                        }
+                        lines.append("\(contender.rawValue) \(format.rawValue) : " + list.joined(separator: ", "))
+                    }
+                }
+            }
+            return lines.joined(separator: "\n")
+        }
+    }
+
+    extension LabMeasure {
+        /// `--lab-measure --lab-seek`: each « Piste juste » and « Piste réaliste » way placing every
+        /// athlete at seconds drawn out of order across the whole race, a little before its start
+        /// and after its end too, as a replay's seeks have it, so that whatever an estimator keeps
+        /// from one date to another is read back at any other: a line per format and way once
+        /// through, the app trapping otherwise.
+        static func seek() async -> String {
+            let plan = plan()
+            var lines: [String] = []
+            for format in plan.formats {
+                let run = SampleRaceRun(start: Date(timeIntervalSince1970: 1_800_000_000), format: format)
+                let course = LabCourse(run: run)
+                let span = run.end.timeIntervalSince(run.start) + 120
+                for contender in plan.contenders {
+                    guard let estimator = contender.placing(run: run, course: course) as? LabTrueEstimator else {
+                        continue
+                    }
+                    // A linear congruential draw, the same on every run.
+                    var state: UInt64 = 0x2545_F491_4F6C_DD1D
+                    var placed = 0
+                    for _ in 0..<60 {
+                        state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                        let second = (Double(state >> 11) / Double(UInt64(1) << 53) * span - 60).rounded(.down)
+                        let date = run.start + second
+                        let race = run.race(at: date)
+                        for athlete in race.athletes {
+                            for offset in [0, 0.99] {
+                                _ = estimator.placement(of: athlete, in: race, at: date + offset)
+                                placed += 1
+                            }
+                        }
+                        await Task.yield()
+                    }
+                    lines.append("\(contender.rawValue) \(format.rawValue) : \(placed) placements sans piège")
+                }
+            }
             return lines.joined(separator: "\n")
         }
     }
@@ -229,7 +315,9 @@
                 Text(verbatim: "Le tableau s’affiche dans la console, puis l’app se ferme.")
             }
             .task {
-                let table = await LabMeasure.table()
+                let table =
+                    ProcessInfo.processInfo.arguments.contains("--lab-seek")
+                    ? await LabMeasure.seek() : await LabMeasure.table()
                 print(table)
                 let file = URL.temporaryDirectory.appending(path: "lab-measure.md")
                 try? table.write(to: file, atomically: true, encoding: .utf8)

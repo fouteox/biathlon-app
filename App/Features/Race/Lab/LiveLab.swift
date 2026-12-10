@@ -24,6 +24,15 @@
         case justeProfil = "juste-profil"
         case justeBande = "juste-bande"
         case justeReplay = "juste-replay"
+        // The same lines on loops that climb as a World Cup's, their heights as a survey gives
+        // them: the heights read as a skier skis them, then the rule the race's splits tell, each
+        // athlete's pace on the same terrain, and the dot gliding onto the range; the replay under
+        // the rule the whole race tells.
+        case realisteLisse = "realiste-lisse"
+        case realisteAppris = "realiste-appris"
+        case realisteAthlete = "realiste-athlete"
+        case realisteTir = "realiste-tir"
+        case realisteReplay = "realiste-replay"
         // The replay's controls.
         case lecteurBarre = "lecteur-barre"
         case lecteurCompact = "lecteur-compact"
@@ -85,6 +94,7 @@
             case piste = "Piste"
             case pisteFluide = "Piste fluide"
             case pisteJuste = "Piste juste"
+            case pisteRealiste = "Piste réaliste"
             case lecteur = "Replay"
             case combinaison = "Combinaisons"
             case tirs = "Tirs et relais"
@@ -101,6 +111,7 @@
             case .pisteLineaire, .boucle, .tours: .piste
             case .fluideAllure, .fluidePeloton, .fluideApproche, .fluideReplay: .pisteFluide
             case .justeArrivee, .justeProfil, .justeBande, .justeReplay: .pisteJuste
+            case .realisteLisse, .realisteAppris, .realisteAthlete, .realisteTir, .realisteReplay: .pisteRealiste
             case .lecteurBarre, .lecteurCompact, .lecteurChapitres: .lecteur
             case .combinaisonA, .combinaisonB, .combinaisonC, .combinaisonD, .combinaisonE, .combinaisonF: .combinaison
             case .piocheEmplacements, .piocheMarquees, .piocheSequence, .relaisEquipes, .relaisRelayeurs, .relaisBande,
@@ -133,6 +144,11 @@
             case .justeProfil: LabJusteScreen(options: .init(profile: true))
             case .justeBande: LabJusteScreen(options: .init(profile: true), band: true)
             case .justeReplay: LabJusteScreen(options: .init(profile: true, replay: true))
+            case .realisteLisse: LabJusteScreen(options: .init(profile: true, realism: .lisse))
+            case .realisteAppris: LabJusteScreen(options: .init(profile: true, realism: .appris))
+            case .realisteAthlete: LabJusteScreen(options: .init(profile: true, realism: .athlete))
+            case .realisteTir: LabJusteScreen(options: .init(profile: true, realism: .tir))
+            case .realisteReplay: LabJusteScreen(options: .init(profile: true, replay: true, realism: .appris))
             case .lecteurBarre: LabLecteurBarre()
             case .lecteurCompact: LabLecteurCompact()
             case .lecteurChapitres: LabLecteurChapitres()

@@ -6,8 +6,9 @@
     // `LabTrueEstimator`. `juste-arrivee` times the stretch to a range at the arrival on it and puts
     // the dot where the athlete most likely is; `juste-profil` reads the course's heights too;
     // `juste-bande` draws, behind each estimated dot, the trail where the athlete is eight times out
-    // of ten; `juste-replay` skis each stretch of a replay as the heights have it. `--lab-truth`
-    // draws where the sample says each athlete really is.
+    // of ten; `juste-replay` skis each stretch of a replay as the heights have it. The « Piste
+    // réaliste » mockups are the same screen, their estimator reading the heights as a skier skis
+    // them (`LabTerrainReading`). `--lab-truth` draws where the sample says each athlete really is.
 
     /// A mockup's screen: the race, the track, then the standings at the last point anyone passed.
     struct LabJusteScreen: View {

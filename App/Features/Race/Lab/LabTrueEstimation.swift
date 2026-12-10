@@ -47,9 +47,9 @@
             var descent: Double
 
             /// What the server would serve with the heights, calibrated once on past races rather
-            /// than fitted on the race under way: two splits a lap can't tell the rates apart, each
-            /// stretch climbing and descending about as much as the others. A quarter off the
-            /// sample's own climbs, 4 and 2.6, as such a calibration might be.
+            /// than fitted on the race under way. A quarter off the climbs of the sample it was
+            /// first set against, 4 and 2.6, as such a calibration might be; « Piste réaliste »
+            /// starts from published race speeds instead, `LabTerrainReading.published`.
             static let served = Rule(climb: 5, descent: 2.5)
             /// How far off the rule served may be, each rate: the band holds what that changes.
             static let uncertainty = 0.15
@@ -223,6 +223,9 @@
             var rangeArrivals = true
             /// In a replay: from each passing to the next, which the finished race knows.
             var replay = false
+            /// « Piste réaliste »'s reading of the heights and what it learns from the race; `nil`
+            /// for « Piste juste »'s.
+            var realism: LabRealism?
         }
 
         /// What an estimator knows of an athlete at a cutoff.
@@ -246,6 +249,8 @@
             /// How unsure that time is, the scale of a logistic law of it: 0 when known, in a replay.
             let scale: TimeInterval
             let shooting: Int?
+            /// The rule the stretch is skied under: the one the race had led to, as the estimator learns it.
+            var rule = 0
 
             var speed: Double { (toKm - fromKm) * 1_000 / skiing }
 
@@ -313,23 +318,38 @@
 
         let options: Options
         let course: LabCourse
-        private let profile: LabCourseProfile?
         private let arrival: ((String, Int) -> Date?)?
         private let full: LabTrueTimeline?
         private var timeline: LabTrueTimeline?
         private var timelineDate: Date?
         private var plans: [Key: Plan] = [:]
         private var residuals: [Key: (error: Double, source: Source)] = [:]
-        /// How long each part of a lap takes, under the rule served first, then under the rates a
-        /// little off it that the band holds: none without heights.
-        private let tables: [LabCourseProfile.Table]
+        /// How long each part of a lap, or of a leg as « Piste réaliste » reads it, takes under each
+        /// rule the race has led to: the rule first, then the rates a little off it that the band
+        /// holds; none without heights. The rule served or published is the first, 0.
+        private var tableSets: [Int: [LabCourseProfile.Table]]
+        private let reading: LabTerrainReading?
+        private let learner: LabRuleLearner?
 
         init(options: Options, run: SampleRaceRun, course: LabCourse) {
             self.options = options
             self.course = course
-            let profile = options.profile ? LabCourseProfile(lapKm: course.lapKm, heights: run.lapHeights()) : nil
-            self.profile = profile
-            tables = profile.map { profile in (Self.ruleOverride ?? .served).variants.map(profile.table) } ?? []
+            let survey = LabSurvey.launched
+            let heights = options.profile ? run.lapHeights(step: survey.step, noise: survey.noise) : nil
+            if let heights, let realism = options.realism {
+                let reading = LabTerrainReading(course: course, heights: heights, survey: survey)
+                let prior = Self.ruleOverride ?? LabTerrainReading.published
+                self.reading = reading
+                learner = realism.learnsRule ? LabRuleLearner(reading: reading, prior: prior) : nil
+                tableSets = [0: prior.variants(uncertainty: LabTerrainReading.uncertainty).map(reading.table)]
+            } else {
+                reading = nil
+                learner = nil
+                let profile = heights.map { LabCourseProfile(lapKm: course.lapKm, heights: $0, step: survey.step) }
+                tableSets = [
+                    0: profile.map { profile in (Self.ruleOverride ?? .served).variants.map(profile.table) } ?? []
+                ]
+            }
             let arrival: ((String, Int) -> Date?)? =
                 options.rangeArrivals ? { run.rangeVisit(of: $0, shooting: $1)?.lowerBound } : nil
             self.arrival = arrival
@@ -341,6 +361,9 @@
         func estimate(of athlete: LiveRace.Athlete, in race: LiveRace, at date: Date) -> LabEstimate {
             placement(of: athlete, in: race, at: date).estimate
         }
+
+        /// The last rule learned from the race, while learning it.
+        var learnedRule: LabCourseProfile.Rule? { learner?.latest }
 
         /// Where `athlete` is at `date`, in `race`, the race as the feed tells it at `date`, to the
         /// second; with the band where they are eight times out of ten.
@@ -360,6 +383,11 @@
             }
             guard let setOff = run.setOff, date >= setOff else { return held(.waiting, km: 0) }
             if let shooting = athlete.shootings.last, !shooting.done {
+                if options.realism?.rangeGuard == true, !options.replay,
+                    let glide = glideOntoRange(of: athlete, run: runIndex, in: timeline, at: date)
+                {
+                    return glide
+                }
                 return held(.range(number: athlete.shootings.count), km: course.rangeKm(athlete.shootings.count))
             }
             let done = run.passed.count == timeline.checkpoints.count
@@ -408,7 +436,8 @@
                             fromKm: passed > 0 ? timeline.checkpoints[passed - 1] : 0,
                             toKm: timeline.checkpoints[passed], skiing: guess.time,
                             scale: scale(of: index, stretch: passed, in: timeline, by: cutoff, source: guess.source)
-                                * guess.time, shooting: timeline.shootings[passed]))
+                                * guess.time, shooting: timeline.shootings[passed],
+                            rule: ruleVersion(in: timeline, by: cutoff)))
                 }
             } else {
                 plan = .waiting
@@ -427,19 +456,29 @@
             let run = timeline.runs[index]
             let recent = max(0, stretch - LabEstimator.recentStretches)..<stretch
             let own = recent.reduce(0) { $0 + run.skied[$1] }
+            let before = timeline.lapBefore[stretch]
             var guesses: [Double] = []
             for finisher in timeline.finishers[stretch].reversed() where finisher.date <= cutoff {
                 guard finisher.run != index else { continue }
                 let other = timeline.runs[finisher.run]
                 let theirs = recent.reduce(0) { $0 + other.skied[$1] }
-                guesses.append(other.skied[stretch] * (recent.isEmpty || theirs <= 0 ? 1 : own / theirs))
+                var pace = recent.isEmpty || theirs <= 0 ? 1 : own / theirs
+                // « Piste réaliste »: half of it against theirs on the same stretch a lap earlier,
+                // the same climbs and descents.
+                if options.realism?.athleteTerrain == true, let before, other.skied.indices.contains(before),
+                    other.skied[before] > 0
+                {
+                    pace = (pace * run.skied[before] / other.skied[before]).squareRoot()
+                }
+                guesses.append(other.skied[stretch] * pace)
                 if guesses.count == LabEstimator.references { break }
             }
             if !guesses.isEmpty { return (median(guesses), guesses.count >= 3 ? .field : .fewOfTheField) }
-            if let before = timeline.lapBefore[stretch] { return (run.skied[before], .lapBefore) }
+            if let before { return (run.skied[before], .lapBefore) }
             let from = stretch > 0 ? timeline.checkpoints[stretch - 1] : 0
+            let table = tables(ruleVersion(in: timeline, by: cutoff), in: timeline).first
             let cost = { (from: Double, to: Double) -> Double in
-                guard let table = self.tables.first else { return (to - from) * 1_000 }
+                guard let table else { return (to - from) * 1_000 }
                 return table.cost(at: to) - table.cost(at: from)
             }
             let length = cost(from, timeline.checkpoints[stretch])
@@ -498,6 +537,27 @@
 
         // MARK: Rule
 
+        /// The rule the race had led to by `cutoff`, as `LabRuleLearner` counts it: always the first
+        /// but while learning it.
+        private func ruleVersion(in timeline: LabTrueTimeline, by cutoff: Date) -> Int {
+            learner?.version(in: timeline, by: cutoff) ?? 0
+        }
+
+        /// How long each part takes under the rule of `version`, then under the rates a little off
+        /// it; `timeline` holding the stretches skied it was learned from.
+        private func tables(_ version: Int, in timeline: LabTrueTimeline) -> [LabCourseProfile.Table] {
+            if let known = tableSets[version] { return known }
+            guard let learner, let reading else { return tableSets[0] ?? [] }
+            // A replay's seeks come back to the rules they left: the first and the last few kept.
+            if tableSets.count > 12 {
+                tableSets = tableSets.filter { $0.key == 0 || abs($0.key - version) <= 4 }
+            }
+            let made = learner.rule(version: version, in: timeline)
+                .variants(uncertainty: LabTerrainReading.uncertainty).map(reading.table)
+            tableSets[version] = made
+            return made
+        }
+
         /// The place at `share` of the stretch from `fromKm` to `toKm` under `table`: along its cost,
         /// a climb's metres longer; along its length without heights.
         private func km(
@@ -513,7 +573,7 @@
 
         /// The plan's places at `date`, slowest tenth, dot, fastest tenth, in km of the leg: at the
         /// range once the athlete is on it, whatever the plan said.
-        private func places(_ plan: Plan, at date: Date, reached: Int) -> [Double] {
+        private func places(_ plan: Plan, at date: Date, reached: Int, in timeline: LabTrueTimeline) -> [Double] {
             switch plan {
             case .waiting: return [0, 0, 0]
             case .done: return Array(repeating: course.totalKm, count: 3)
@@ -525,7 +585,8 @@
                 let slow = stretch.share(at: date, quantile: Self.quantiles.slow)
                 let fast = stretch.share(at: date, quantile: Self.quantiles.fast)
                 let middle = stretch.share(at: date, quantile: 0.5)
-                let rules = tables.isEmpty ? [nil] : tables.map(Optional.some)
+                let chosen = tables(stretch.rule, in: timeline)
+                let rules = chosen.isEmpty ? [nil] : chosen.map(Optional.some)
                 return [
                     rules.map { km(atShare: slow, from: stretch.fromKm, to: stretch.toKm, under: $0) }.min() ?? 0,
                     km(atShare: middle, from: stretch.fromKm, to: stretch.toKm, under: rules[0]),
@@ -537,9 +598,10 @@
         /// The latest plan's places, each correction of the last seconds blended in from the places
         /// the plan before it gave, as `LabEstimator` does.
         private func blendedPlacement(
-            of athlete: LiveRace.Athlete, run index: Int, in timeline: LabTrueTimeline, at date: Date, done: Bool
+            of athlete: LiveRace.Athlete, run index: Int, in timeline: LabTrueTimeline, at date: Date, done: Bool,
+            reached: Int? = nil
         ) -> LabPlacement {
-            let reached = athlete.shootings.count
+            let reached = reached ?? athlete.shootings.count
             let leg = course.leg(of: athlete)
             let latest = Int(min(date, timelineDate ?? date).timeIntervalSince1970.rounded(.down))
             var changes: [(second: Int, plan: Plan)] = []
@@ -547,13 +609,13 @@
                 let plan = plan(of: index, in: timeline, by: second)
                 if changes.last?.plan != plan { changes.append((second, plan)) }
             }
-            var shown = places(changes[changes.count - 1].plan, at: date, reached: reached)
+            var shown = places(changes[changes.count - 1].plan, at: date, reached: reached, in: timeline)
             var settled = true
             for (previous, change) in zip(changes, changes.dropFirst()) {
                 let at = Date(timeIntervalSince1970: TimeInterval(change.second))
                 let correction =
-                    (places(change.plan, at: at, reached: reached)[1]
-                        - places(previous.plan, at: at, reached: reached)[1])
+                    (places(change.plan, at: at, reached: reached, in: timeline)[1]
+                        - places(previous.plan, at: at, reached: reached, in: timeline)[1])
                     * 1_000
                 let speed = change.plan.stretch?.speed ?? previous.plan.stretch?.speed ?? LabEstimator.defaultSpeed
                 let length = min(
@@ -563,8 +625,8 @@
                 guard share < 1 else { continue }
                 settled = false
                 let eased = share * share * (3 - 2 * share)
-                let before = places(previous.plan, at: date, reached: reached)
-                let after = places(change.plan, at: date, reached: reached)
+                let before = places(previous.plan, at: date, reached: reached, in: timeline)
+                let after = places(change.plan, at: date, reached: reached, in: timeline)
                 for quantile in shown.indices { shown[quantile] += (1 - eased) * (before[quantile] - after[quantile]) }
             }
             if done, settled {
@@ -588,6 +650,37 @@
                     certainty: timed ? 1 : max(0, 1 - elapsed / stretch.skiing), overdue: overdue),
                 band: timed ? nil : min(shown[0], shown[2])...max(shown[0], shown[2]),
                 next: timed ? nil : stretch.next(at: date))
+        }
+
+        /// On the range a moment ago, as the feed's range entrance tells, but the dot still behind it:
+        /// it glides there rather than jumping, off no faster than a correction catches up, slowing to
+        /// a stop as the athlete does; `nil` once there.
+        private func glideOntoRange(
+            of athlete: LiveRace.Athlete, run index: Int, in timeline: LabTrueTimeline, at date: Date
+        ) -> LabPlacement? {
+            let number = athlete.shootings.count
+            guard let arrival = arrival?(athlete.bib, number) else { return nil }
+            // From where the dot was when the race told the arrival, at the second after it.
+            let told = Date(timeIntervalSince1970: arrival.timeIntervalSince1970.rounded(.up))
+            guard date >= told else { return nil }
+            let before = blendedPlacement(
+                of: athlete, run: index, in: timeline, at: told, done: false, reached: number - 1)
+            let range = course.rangeKm(number)
+            let gap = (range - before.estimate.position.km) * 1_000
+            guard gap > 1, let stretch = plan(of: index, in: timeline, by: Int(told.timeIntervalSince1970)).stretch
+            else { return nil }
+            // Off at the most a correction catches up by, slowing to a stop at the range, as the athlete.
+            let length = min(
+                TimeInterval(LabEstimator.window), max(1, 2 * gap / ((1 + LabEstimator.catchUp) * stretch.speed)))
+            let share = date.timeIntervalSince(told) / length
+            guard share < 1 else { return nil }
+            let eased = 1 - (1 - share) * (1 - share)
+            return LabPlacement(
+                estimate: LabEstimate(
+                    position: LabPosition(
+                        state: .course, km: range - (1 - eased) * gap / 1_000, estimated: true,
+                        leg: course.leg(of: athlete)),
+                    timed: false, certainty: 1))
         }
 
         /// In a replay, from the passing before `date` to the next, which the finished race knows,
@@ -616,18 +709,19 @@
             let toKm = full.checkpoints[passed]
             let stretch: Stretch
             if run.skied.indices.contains(passed) {
+                // Skied under the rule the whole race tells.
                 stretch = Stretch(
                     index: passed, from: from, fromKm: fromKm, toKm: toKm, skiing: run.skied[passed], scale: 0,
-                    shooting: full.shootings[passed])
+                    shooting: full.shootings[passed], rule: ruleVersion(in: full, by: .distantFuture))
             } else {
                 // Guessed as they set off on it, so that it never moves.
                 let guess = predicted(of: index, stretch: passed, in: full, by: from)
                 stretch = Stretch(
                     index: passed, from: from, fromKm: fromKm, toKm: toKm, skiing: guess.time,
                     scale: scale(of: index, stretch: passed, in: full, by: from, source: guess.source) * guess.time,
-                    shooting: full.shootings[passed])
+                    shooting: full.shootings[passed], rule: ruleVersion(in: full, by: from))
             }
-            let shown = places(.stretch(stretch), at: date, reached: athlete.shootings.count)
+            let shown = places(.stretch(stretch), at: date, reached: athlete.shootings.count, in: full)
             let elapsed = date.timeIntervalSince(from)
             let timed = elapsed < LabTrackDot.timedFor
             return LabPlacement(
