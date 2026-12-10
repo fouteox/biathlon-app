@@ -134,7 +134,8 @@ public struct LiveRace: Decodable, Hashable, Sendable {
         }
     }
 
-    /// Encodable too, for the Live Activity that shows one (`RaceLiveState.RangeExit`).
+    /// Encodable too, for the Live Activity that shows one (`RaceLiveState.RangeExit`), whose
+    /// `content-state` the server sends without the times on the range.
     public struct Shooting: Codable, Hashable, Sendable {
         public let lane: Int?
         /// Each shot, spare rounds included, in order: `true` for a hit. `nil` when only the totals are known.
@@ -147,10 +148,14 @@ public struct LiveRace: Decodable, Hashable, Sendable {
         public let spares: Int?
         /// Whether the athlete has left the range.
         public let done: Bool
+        /// When the athlete reached the range, if the IBU's live feed tells: the results don't.
+        public let arrival: Date?
+        /// When the athlete left the range, if the IBU's live feed tells: `nil` until then.
+        public let departure: Date?
 
         init(
             lane: Int? = nil, shots: [Bool]? = nil, targets: [Bool]? = nil, penalties: Int, spares: Int? = nil,
-            done: Bool
+            done: Bool, arrival: Date? = nil, departure: Date? = nil
         ) {
             self.lane = lane
             self.shots = shots
@@ -158,6 +163,38 @@ public struct LiveRace: Decodable, Hashable, Sendable {
             self.penalties = penalties
             self.spares = spares
             self.done = done
+            self.arrival = arrival
+            self.departure = departure
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case lane, shots, targets, penalties, spares, done, arrival, departure
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            lane = try c.decodeIfPresent(Int.self, forKey: .lane)
+            shots = try c.decodeIfPresent([Bool].self, forKey: .shots)
+            targets = try c.decodeIfPresent([Bool].self, forKey: .targets)
+            penalties = try c.decode(Int.self, forKey: .penalties)
+            spares = try c.decodeIfPresent(Int.self, forKey: .spares)
+            done = try c.decode(Bool.self, forKey: .done)
+            arrival = try c.decodeIfPresent(Int64.self, forKey: .arrival).map(Date.init(millisecondsSince1970:))
+            departure = try c.decodeIfPresent(Int64.self, forKey: .departure).map(Date.init(millisecondsSince1970:))
+        }
+
+        /// As the server writes it, the times in milliseconds since 1970, for `init(from:)` to read
+        /// back whatever the coder's date strategy, as ActivityKit's.
+        public func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encodeIfPresent(lane, forKey: .lane)
+            try c.encodeIfPresent(shots, forKey: .shots)
+            try c.encodeIfPresent(targets, forKey: .targets)
+            try c.encode(penalties, forKey: .penalties)
+            try c.encodeIfPresent(spares, forKey: .spares)
+            try c.encode(done, forKey: .done)
+            try c.encodeIfPresent(arrival?.millisecondsSince1970, forKey: .arrival)
+            try c.encodeIfPresent(departure?.millisecondsSince1970, forKey: .departure)
         }
     }
 }
@@ -215,5 +252,10 @@ extension Date {
     /// A time the server gives in milliseconds since 1970, like JavaScript's `Date.now()`.
     init(millisecondsSince1970 milliseconds: Int64) {
         self.init(timeIntervalSince1970: TimeInterval(milliseconds) / 1_000)
+    }
+
+    /// The time as the server gives it, to the nearest millisecond.
+    var millisecondsSince1970: Int64 {
+        Int64((timeIntervalSince1970 * 1_000).rounded())
     }
 }
