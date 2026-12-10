@@ -118,7 +118,7 @@
     }
 
     /// The latest point anyone has passed, past the one the standings hold, and how many are timed there.
-    private struct LabPointOffer {
+    struct LabPointOffer {
         let point: LiveRace.Point
         let count: Int
 
@@ -133,7 +133,7 @@
     }
 
     /// The offer of a later point, in glass: its name, its count of times, and what a tap does.
-    private struct LabOfferPill: View {
+    struct LabOfferPill: View {
         let offer: LabPointOffer
         let race: LiveRace
         let action: () -> Void

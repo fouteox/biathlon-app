@@ -25,6 +25,8 @@
         // The mockups put together.
         case combinaisonA = "combinaison-a"
         case combinaisonB = "combinaison-b"
+        case combinaisonC = "combinaison-c"
+        case combinaisonD = "combinaison-d"
         // Spare rounds, relay teams, a crowded range, the individual's minutes.
         case piocheEmplacements = "pioche-emplacements"
         case piocheMarquees = "pioche-marquees"
@@ -57,7 +59,7 @@
             case .pisteLineaire, .boucle, .tours: .piste
             case .fluideAllure, .fluidePeloton, .fluideApproche, .fluideReplay: .pisteFluide
             case .lecteurBarre, .lecteurCompact, .lecteurChapitres: .lecteur
-            case .combinaisonA, .combinaisonB: .combinaison
+            case .combinaisonA, .combinaisonB, .combinaisonC, .combinaisonD: .combinaison
             case .piocheEmplacements, .piocheMarquees, .piocheSequence, .relaisEquipes, .relaisRelayeurs, .relaisBande,
                 .pasDeTirDense, .individuelMinute:
                 .tirs
@@ -82,6 +84,8 @@
             case .lecteurChapitres: LabLecteurChapitres()
             case .combinaisonA: LabCombinaisonA()
             case .combinaisonB: LabCombinaisonB()
+            case .combinaisonC: LabCombinaisonC()
+            case .combinaisonD: LabCombinaisonD()
             case .piocheEmplacements: LabRelayList(rows: .slot, style: .slots, plate: true)
             case .piocheMarquees: LabRelayList(rows: .slot, style: .marked, plate: true)
             case .piocheSequence: LabRelayList(rows: .slot, style: .sequence, plate: true)

@@ -223,6 +223,8 @@
     struct LabFluidSection<Drawing: LabTrackDrawing>: View {
         let estimation: LabEstimation
         let drawing: Drawing
+        /// Whether its header pauses the track: not in a replay, whose player pauses the race.
+        var pausable = true
         @Environment(LabModel.self) private var model
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         /// The race as it was when the reader paused the track, `nil` while it moves.
@@ -259,27 +261,29 @@
                 HStack {
                     Text(verbatim: "Sur la piste")
                     Spacer()
-                    Button {
-                        frozen =
-                            frozen == nil
-                            ? LabTrackSnapshot(model: model, estimator: estimator, at: raceDate(at: .now)) : nil
-                    } label: {
-                        if frozen == nil {
-                            Label {
-                                Text(verbatim: "Pause")
-                            } icon: {
-                                Image(systemName: "pause.fill")
-                            }
-                        } else {
-                            Label {
-                                Text(verbatim: "Reprendre")
-                            } icon: {
-                                Image(systemName: "play.fill")
+                    if pausable {
+                        Button {
+                            frozen =
+                                frozen == nil
+                                ? LabTrackSnapshot(model: model, estimator: estimator, at: raceDate(at: .now)) : nil
+                        } label: {
+                            if frozen == nil {
+                                Label {
+                                    Text(verbatim: "Pause")
+                                } icon: {
+                                    Image(systemName: "pause.fill")
+                                }
+                            } else {
+                                Label {
+                                    Text(verbatim: "Reprendre")
+                                } icon: {
+                                    Image(systemName: "play.fill")
+                                }
                             }
                         }
+                        .font(.subheadline)
+                        .textCase(nil)
                     }
-                    .font(.subheadline)
-                    .textCase(nil)
                 }
             }
             .onAppear {

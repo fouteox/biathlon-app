@@ -372,9 +372,11 @@
 
     /// The moments' player around any list, for the combinations; with `scrubs`, a finger also drags
     /// along the moments' lines to seek within each.
-    struct LabChaptersPlayer<Content: View>: View {
+    struct LabChaptersPlayer<Content: View, Accessory: View>: View {
         var scrubs = false
         @ViewBuilder let content: () -> Content
+        /// Above the moments, in the same bar: an offer the list makes, say.
+        @ViewBuilder var accessory: () -> Accessory
         @Environment(LabModel.self) private var model
         @State private var moments: [LabMoment] = []
         /// The speed the reader chose: slowing at the range plays slower for a while, and never changes it.
@@ -395,15 +397,24 @@
                 content()
             }
             .safeAreaBar(edge: .bottom) {
-                LabMomentsBar(
-                    moments: moments, chosenRate: Binding(get: { chosen }, set: { chosenRate = $0 }),
-                    slowsAtRange: $slowsAtRange, slowing: slowing, scrubs: scrubs)
+                VStack(spacing: 8) {
+                    accessory()
+                    LabMomentsBar(
+                        moments: moments, chosenRate: Binding(get: { chosen }, set: { chosenRate = $0 }),
+                        slowsAtRange: $slowsAtRange, slowing: slowing, scrubs: scrubs)
+                }
             }
             .labReplay(model, moments: $moments)
             .onAppear { chosenRate = chosenRate ?? model.clock.rate }
             .onChange(of: rate, initial: true) { _, rate in
                 if model.clock.rate != rate { model.clock.setRate(rate) }
             }
+        }
+    }
+
+    extension LabChaptersPlayer where Accessory == EmptyView {
+        init(scrubs: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+            self.init(scrubs: scrubs, content: content, accessory: { EmptyView() })
         }
     }
 

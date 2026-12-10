@@ -64,8 +64,10 @@
 
         /// The format under the place: "Sprint 10 km · 3 tours, 2 tirs".
         var formatSummary: String {
+            // As the IBU names the race: the laps' 9,9 km make a sprint of 10.
             func km(_ km: Double) -> String {
-                km.formatted(.number.precision(.fractionLength(0...1)).locale(LabText.locale)) + " km"
+                ((km * 2).rounded() / 2).formatted(.number.precision(.fractionLength(0...1)).locale(LabText.locale))
+                    + " km"
             }
             let laps = "\(course.laps) tours, \(course.shootingsPerLeg) tirs"
             switch run.format {
