@@ -5,7 +5,8 @@
 
     /// How the lab was launched: `--live-lab [variant]`, with `--sample-speed <rate>`, `--lab-at
     /// <seconds into the race>`, `--lab-format <sprint|poursuite|mass-start|individuel|relais>` and
-    /// `--lab-field <athletes, or relay teams>`. Without a variant, the gallery.
+    /// `--lab-field <athletes, or relay teams>`, and `--lab-more-outs` for a few more out of the race.
+    /// Without a variant, the gallery.
     struct LiveLabLaunch {
         let variant: LabVariant?
         let speed: Double
@@ -14,6 +15,8 @@
         let format: SampleRaceRun.Format
         /// The format's World Cup field unless asked.
         let fieldSize: Int?
+        /// A relay team and a leader out of the race besides any day's.
+        var moreOuts = false
 
         init?(arguments: [String]) {
             guard let flag = arguments.firstIndex(of: "--live-lab") else { return nil }
@@ -25,6 +28,7 @@
             raceSeconds = value(after: "--lab-at").flatMap(TimeInterval.init) ?? 19 * 60
             format = value(after: "--lab-format").flatMap(SampleRaceRun.Format.init(rawValue:)) ?? .sprint
             fieldSize = value(after: "--lab-field").flatMap(Int.init).map { min(max($0, 2), 120) }
+            moreOuts = arguments.contains("--lab-more-outs")
         }
     }
 
@@ -42,7 +46,8 @@
         init(launch: LiveLabLaunch) {
             let now = Date.now
             let start = now - launch.raceSeconds
-            run = SampleRaceRun(start: start, format: launch.format, fieldSize: launch.fieldSize)
+            run = SampleRaceRun(
+                start: start, format: launch.format, fieldSize: launch.fieldSize, moreOuts: launch.moreOuts)
             clock = LabClock(bounds: start...run.end, at: now, rate: launch.speed)
             race = run.race(at: now)
             course = LabCourse(run: run)

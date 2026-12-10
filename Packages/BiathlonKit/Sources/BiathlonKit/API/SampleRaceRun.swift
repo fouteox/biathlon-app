@@ -85,15 +85,20 @@
         private let runnerIndex: [String: Int]
 
         /// A race of `format` whose first start is `start`, with `fieldSize` athletes, or relay teams;
-        /// by default as many as a World Cup's.
-        public init(start: Date, format: Format = .sprint, category: RaceCategory = .men, fieldSize: Int? = nil) {
+        /// by default as many as a World Cup's. `moreOuts` adds a few out of the race to any day's: in
+        /// a relay a team mid-field that gives up, elsewhere an athlete of the leading group, late.
+        public init(
+            start: Date, format: Format = .sprint, category: RaceCategory = .men, fieldSize: Int? = nil,
+            moreOuts: Bool = false
+        ) {
             self.format = format
             self.category = category
             self.start = start
             let course = Self.course(of: format, category: category)
             self.course = course
             points = Self.points(of: course)
-            var maker = Maker(start: start, format: format, category: category, course: course, points: points)
+            var maker = Maker(
+                start: start, format: format, category: category, course: course, points: points, moreOuts: moreOuts)
             let runners = maker.runners(fieldSize: fieldSize ?? Self.fieldSize(of: format))
             self.runners = runners
             runnerIndex = Dictionary(uniqueKeysWithValues: runners.enumerated().map { ($1.bib, $0) })
@@ -368,6 +373,8 @@
             let category: RaceCategory
             let course: Course
             let points: [LiveRace.Point]
+            /// A few more out of the race than any day's.
+            var moreOuts = false
 
             /// The course's profile, the same each lap: from each fraction of the lap to the next, the
             /// pace's factor, below 1 on a climb, above on a descent.
@@ -442,6 +449,10 @@
                         runners[giveUp].stop("DNF", at: date, toldAfter: 90)
                     }
                 }
+                // With more, one of the leading group gives up past the third shooting.
+                if moreOuts, runners.count > 7, let date = runners[3].date(atKm: 3.45 * course.lapKm) {
+                    runners[3].stop("DNF", at: date, toldAfter: 60)
+                }
                 if format == .pursuit { lap(&runners, teams: runners.indices.map { [$0] }) }
                 return runners
             }
@@ -480,6 +491,15 @@
                         runners.append(runner)
                     }
                     teamsRunners.append(legs)
+                }
+                // With more, a team mid-field gives up on its second leg's second lap: the legs to come
+                // never set off.
+                if moreOuts, teamsRunners.count > 10,
+                    let date = runners[teamsRunners[8][1]].date(atKm: 1.55 * course.lapKm)
+                {
+                    for index in teamsRunners[8].dropFirst() {
+                        runners[index].stop("DNF", at: date, toldAfter: 90)
+                    }
                 }
                 lap(&runners, teams: teamsRunners)
                 return runners

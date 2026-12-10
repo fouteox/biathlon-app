@@ -45,6 +45,12 @@
         case croisementsCascade = "croisements-cascade"
         case croisementsMarques = "croisements-marques"
         case croisementsFenetre = "croisements-fenetre"
+        // Head to head, those who leave the race; then what each rule does on whole races.
+        case horsCourseGlisse = "hors-course-glisse"
+        case horsCourseRepli = "hors-course-repli"
+        case horsCourseDistance = "hors-course-distance"
+        case horsCourseBandeau = "hors-course-bandeau"
+        case horsCourseMesures = "hors-course-mesures"
 
         var id: String { rawValue }
 
@@ -57,6 +63,7 @@
             case tirs = "Tirs et relais"
             case stable = "Classement stable"
             case croisements = "Croisements"
+            case horsCourse = "Hors course"
         }
 
         var family: Family {
@@ -71,6 +78,8 @@
                 .tirs
             case .classementVirtuel, .pointTenu, .basculeDouce: .stable
             case .croisementsEnsemble, .croisementsCascade, .croisementsMarques, .croisementsFenetre: .croisements
+            case .horsCourseGlisse, .horsCourseRepli, .horsCourseDistance, .horsCourseBandeau, .horsCourseMesures:
+                .horsCourse
             }
         }
 
@@ -108,6 +117,11 @@
             case .croisementsCascade: LabCrossings(style: .cascade)
             case .croisementsMarques: LabCrossings(style: .marked)
             case .croisementsFenetre: LabCrossings(style: .window)
+            case .horsCourseGlisse: LabHorsCourse(rule: .slide)
+            case .horsCourseRepli: LabHorsCourse(rule: .fold)
+            case .horsCourseDistance: LabHorsCourse(rule: .distance)
+            case .horsCourseBandeau: LabHorsCourse(rule: .banner)
+            case .horsCourseMesures: LabHorsCourseMesures()
             }
         }
     }
