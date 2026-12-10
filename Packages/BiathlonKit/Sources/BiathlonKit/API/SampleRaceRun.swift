@@ -595,7 +595,13 @@
                 var places = Dictionary(uniqueKeysWithValues: members.enumerated().map { ($1, $0) })
                 for index in members { runners[index].knots = [Runner.Knot(date: clocks[index], km: 0)] }
                 for lap in 1...course.lapsPerLeg {
-                    let alone = members.map { parts(forms[$0], lap: lap) }
+                    // Where each sets off on the lap, from 0 for the first to 1 for the last.
+                    let order = members.sorted { clocks[$0] < clocks[$1] }
+                    let standing = Dictionary(
+                        uniqueKeysWithValues: order.enumerated().map {
+                            ($1, Double($0) / Double(max(order.count - 1, 1)))
+                        })
+                    let alone = members.map { parts(forms[$0], lap: lap, place: standing[$0] ?? 0.5) }
                     for (number, stretch) in stretches.enumerated() {
                         let skiers = members.enumerated().map { skier, index in
                             Skier(
@@ -635,20 +641,30 @@
 
             /// How long each part of lap `lap` takes `form` alone, `partMetres` at a time over the
             /// terrain (`times(of:lap:pace:)`): a little slower each lap, the weaker slower still as the
-            /// race goes on, and never quite the same on two.
-            private func parts(_ form: Form, lap: Int) -> [TimeInterval] {
+            /// race goes on, and never quite the same on two. `place`, where they set off on the lap
+            /// among those skiing it, from 0 for the first to 1 for the last.
+            private func parts(_ form: Form, lap: Int, place: Double = 0.5) -> [TimeInterval] {
                 // How far into the race the lap sets off, from 0 on the first to 1 on the last, the
                 // fade telling most on the last laps: a relay's legs count as one race, its field
-                // stringing out leg after leg, its first legs hardly tiring.
+                // stringing out leg after leg, its first legs hardly tiring. A pursuit's field holds
+                // the order it set off in until late, its weaker tiring on the last laps only, so that
+                // its leader laps no more of them than at the Games.
                 let laps = course.legs * course.lapsPerLeg
                 let progress = Double((form.leg - 1) * course.lapsPerLeg + lap - 1) / Double(max(laps - 1, 1))
-                // Head to head, the race's last lap is fought: some find more, others give in.
+                // Head to head, the race's last lap is fought: some find more, others give in. In a
+                // mass start, where all thirty race for the same places from the gun, it goes by the
+                // last range: those it left ahead fight for them, the first some 1 % faster, those it
+                // left behind give in, the last some 1 % slower. So the last lap follows the order of
+                // the last range as at the Games, where the back third skis it 16 to 42 s slower than
+                // the first and it reorders some 40 to 85 % of the field.
                 let fought = course.timesFromFirstStart && form.leg == course.legs && lap == course.lapsPerLeg
+                let massStart = format == .massStart
                 let pace =
                     form.speed * Self.lapFactor(lap, headToHead: course.timesFromFirstStart)
                     * (1 + 0.015 * (Self.unit(form.index, lap, 9) - 0.5))
-                    * (1 - form.fade * pow(progress, 1.5))
-                    * (fought ? 1 + 0.06 * (Self.unit(form.index, form.leg, 31) - 0.5) : 1)
+                    * (1 - form.fade * pow(progress, format == .pursuit ? 4 : 1.5))
+                    * (fought && massStart ? 1 + 0.02 * (0.5 - place) : 1)
+                    * (fought ? 1 + (massStart ? 0.02 : 0.06) * (Self.unit(form.index, form.leg, 31) - 0.5) : 1)
                 return times(of: form.index, lap: lap, pace: pace).enumerated().map { number, seconds in
                     seconds / (1 + 0.03 * (Self.unit(form.index, lap, number, 10) - 0.5))
                 }

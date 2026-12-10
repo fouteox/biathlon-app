@@ -140,6 +140,26 @@
             #expect(back - first >= 12)
         }
 
+        /// A mass start's last lap goes by the last range: it reorders no more of the field than at the
+        /// Games of 2010 to 2026, where it moved some 40 to 87 % of those who finished.
+        @Test(arguments: [RaceCategory.men, .women]) func aMassStartsLastLapKeepsMostPlaces(category: RaceCategory)
+            throws
+        {
+            let run = SampleRaceRun(start: Self.start, format: .massStart, category: category)
+            let race = run.race(at: run.end)
+            let lastRange = try #require(race.points.first { $0.id == "ST\(run.course.positions.count)" })
+            let finish = try #require(race.points.last)
+            let finishers = race.athletes.filter {
+                $0.irm == nil && $0.passing(at: lastRange) != nil && $0.passing(at: finish) != nil
+            }
+            func order(at point: LiveRace.Point) -> [String] {
+                finishers.sorted { $0.passing(at: point)!.time < $1.passing(at: point)!.time }.map(\.bib)
+            }
+            let moved = zip(order(at: lastRange), order(at: finish)).count { $0 != $1 }
+            #expect(moved * 100 <= 87 * finishers.count)
+            #expect(moved * 100 >= 40 * finishers.count)
+        }
+
         /// The truth moves on along the course, stays put on the range, and never passes the leg's end.
         @Test(arguments: SampleRaceRun.Format.allCases) func theTruthMovesOn(format: SampleRaceRun.Format) {
             let run = SampleRaceRun(start: Self.start, format: format)
