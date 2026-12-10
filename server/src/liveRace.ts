@@ -75,6 +75,10 @@ export interface LiveShooting {
   spares?: number;
   /** Whether the athlete has left the range. */
   done: boolean;
+  /** When the athlete reached the range, in milliseconds since 1970, if the source tells. */
+  arrival?: number;
+  /** When the athlete left the range, in milliseconds since 1970, if the source tells: absent until then. */
+  departure?: number;
 }
 
 /**
@@ -280,11 +284,13 @@ function lastRangeExit(race: LiveRaceState): RangeExit | undefined {
           const passing = passingAt(athlete, point);
           const shooting = athlete.shootings[index];
           if (!passing || !shooting || passing.rank > LEADER_COUNT) return [];
+          // Without its times on the range, which the activity doesn't show (`RangeExit`).
+          const { arrival: _arrival, departure: _departure, ...shown } = shooting;
           const exit: RangeExit = {
             number: index + 1,
             name: athlete.shortName ?? athlete.name,
             ...(athlete.nation ? { nation: athlete.nation } : {}),
-            shooting,
+            shooting: shown,
             rank: passing.rank,
             ...(passing.behind > 0 ? { behind: formatRaceGap(passing.behind) } : {}),
           };

@@ -74,7 +74,8 @@ export interface RangeExit {
   number: number;
   name: string;
   nation?: string;
-  shooting: LiveShooting;
+  /** Without its times on the range, which the activity doesn't show: an ActivityKit push carries at most 4 KB. */
+  shooting: Omit<LiveShooting, "arrival" | "departure">;
   /** The rank at the way out of the range. */
   rank: number;
   /** The gap to the first there, as the IBU writes it ("+8.4"); absent for the first. */
