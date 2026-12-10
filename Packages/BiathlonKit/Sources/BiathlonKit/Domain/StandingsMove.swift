@@ -10,9 +10,11 @@ public struct StandingsMove: Hashable, Sendable {
     }
 
     /// The rows taken out of their place and put back elsewhere, from the top of the new order: those
-    /// out of the longest run that keeps its order. A row new to the board is none of them.
+    /// out of the longest run that keeps its order. Of the runs as long, the one that leaves most rows
+    /// where they were, then the one whose rows travel least, so that the rows said to move are those
+    /// that travel. A row new to the board, or at the place it had, is none of them.
     public let moved: [String]
-    /// The places each row moved gained, positive, or lost, negative.
+    /// The places each row moved gained, positive, or lost, negative: one for each.
     public let places: [String: Int]
     /// The places every row whose place changed gained or lost, those passed included.
     public let shifts: [String: Int]
@@ -29,16 +31,16 @@ public struct StandingsMove: Hashable, Sendable {
     public init(from old: [String], to new: [String]) {
         let before = Self.positions(old)
         let after = Self.positions(new)
-        let kept = Self.longestIncreasing(old.compactMap { after[$0] })
+        let kept = Self.longestRun(old.enumerated().compactMap { from, id in after[id].map { (from, $0) } })
         var moved: [String] = []
         var places: [String: Int] = [:]
         var shifts: [String: Int] = [:]
         for (index, id) in new.enumerated() {
-            guard let from = before[id] else { continue }
-            if !kept.contains(index) { moved.append(id) }
-            guard from != index else { continue }
+            guard let from = before[id], from != index else { continue }
             shifts[id] = from - index
-            if !kept.contains(index) { places[id] = from - index }
+            guard !kept.contains(index) else { continue }
+            moved.append(id)
+            places[id] = from - index
         }
         self.moved = moved
         self.places = places
@@ -76,21 +78,28 @@ public struct StandingsMove: Hashable, Sendable {
         Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// The values of a longest increasing run in `values`, the first found.
-    private static func longestIncreasing(_ values: [Int]) -> Set<Int> {
-        guard !values.isEmpty else { return [] }
-        var length = Array(repeating: 1, count: values.count)
-        var previous = Array(repeating: -1, count: values.count)
-        for i in values.indices {
-            for j in 0..<i where values[j] < values[i] && length[j] + 1 > length[i] {
-                length[i] = length[j] + 1
-                previous[i] = j
+    /// The new places of a longest run of `rows`, each its place before and after, that keeps its order:
+    /// of those as long, the one with most rows in place, then the one whose rows travel least.
+    private static func longestRun(_ rows: [(from: Int, to: Int)]) -> Set<Int> {
+        guard !rows.isEmpty else { return [] }
+        // The best run ending at each row, compared as (length, rows in place, -places travelled), and
+        // the row before it there. Each adds up along a run, so the best ends the best before it.
+        var runs = rows.map { (1, $0.from == $0.to ? 1 : 0, -abs($0.from - $0.to)) }
+        var previous = Array(repeating: -1, count: rows.count)
+        for i in rows.indices {
+            let own = runs[i]
+            for j in 0..<i where rows[j].to < rows[i].to {
+                let run = (runs[j].0 + own.0, runs[j].1 + own.1, runs[j].2 + own.2)
+                if run > runs[i] {
+                    runs[i] = run
+                    previous[i] = j
+                }
             }
         }
-        var index = length.indices.max { length[$0] < length[$1] } ?? 0
+        var index = runs.indices.max { runs[$0] < runs[$1] } ?? 0
         var kept: Set<Int> = []
         while index >= 0 {
-            kept.insert(values[index])
+            kept.insert(rows[index].to)
             index = previous[index]
         }
         return kept

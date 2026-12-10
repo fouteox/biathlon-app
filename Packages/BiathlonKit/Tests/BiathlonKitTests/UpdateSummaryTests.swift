@@ -23,6 +23,15 @@ struct UpdateSummaryTests {
         #expect(summary == .reordered(count: 2, point: "range-2", silence: nil, standout: leader))
     }
 
+    @Test func namesALeaderNewToTheBoard() {
+        // X comes in first while H comes up six places.
+        let move = StandingsMove(from: board("ABCDEFGH"), to: board("XHABCDEFG"))
+        #expect(move.isToldInWords)
+        let summary = UpdateSummary(told: move, lastPoints: ["H": "range-1"], favorite: nil, silence: 0)
+        let leader = Standout(id: "X", role: .leader, places: nil)
+        #expect(summary == .reordered(count: 1, point: "range-1", silence: nil, standout: leader))
+    }
+
     @Test func elseNamesWhoGainedMost() {
         // F and G come up, A stays first, H the favourite stays last.
         let move = StandingsMove(from: board("ABCDEFGH"), to: board("AFBGCDEH"))

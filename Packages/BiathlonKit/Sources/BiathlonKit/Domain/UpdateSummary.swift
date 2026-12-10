@@ -28,8 +28,8 @@ public enum UpdateSummary: Hashable, Sendable {
 
         public let id: String
         public let role: Role
-        /// Head to head, the places it gained, positive, or lost. `nil` at a point held, where its
-        /// time says more than the rows it passed on the board.
+        /// Head to head, the places it gained, positive, or lost; `nil` for a leader new to the board.
+        /// `nil` at a point held, where its time says more than the rows it passed on the board.
         public let places: Int?
     }
 
@@ -50,8 +50,8 @@ extension UpdateSummary {
         let standout: Standout? =
             if let favorite, let places = move.shifts[favorite] {
                 Standout(id: favorite, role: .favorite, places: places)
-            } else if let leader = move.leader, let places = move.shifts[leader] {
-                Standout(id: leader, role: .leader, places: places)
+            } else if let leader = move.leader {
+                Standout(id: leader, role: .leader, places: move.shifts[leader])
             } else if let mover {
                 Standout(id: mover.id, role: .mover, places: mover.places)
             } else {

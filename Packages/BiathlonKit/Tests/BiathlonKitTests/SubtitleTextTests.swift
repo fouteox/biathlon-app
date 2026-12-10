@@ -53,7 +53,7 @@ struct SubtitleTextTests {
 }
 
 /// SplitMix64: the same run each time.
-private struct SplitMix: RandomNumberGenerator {
+struct SplitMix: RandomNumberGenerator {
     var state: UInt64
 
     mutating func next() -> UInt64 {

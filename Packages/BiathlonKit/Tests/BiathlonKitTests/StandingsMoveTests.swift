@@ -42,6 +42,36 @@ struct StandingsMoveTests {
         #expect(StandingsMove(from: [], to: board("AB")) == StandingsMove(from: board("AB"), to: board("AB")))
     }
 
+    @Test func aRowInPlaceNeverMoves() {
+        // Reversed: each row alone keeps its order, D the one that stays in place.
+        let move = StandingsMove(from: board("ABCDEFG"), to: board("GFEDCBA"))
+        #expect(move.moved == ["G", "F", "E", "C", "B", "A"])
+        #expect(move.places == ["G": 6, "F": 4, "E": 2, "C": -2, "B": -4, "A": -6])
+        #expect(move.arrivals(timed: ["A"]) == ["A"])
+        var marks = MoveMarks()
+        marks.record(move, at: start)
+        #expect(marks.marks["A"]?.direction == .down)
+        // No row stays: B, which travels least, makes room.
+        let even = StandingsMove(from: board("ABCD"), to: board("DCBA"))
+        #expect(even.moved == ["D", "C", "A"])
+        #expect(even.shifts["B"] == -1)
+    }
+
+    @Test func movedRowsAreThoseThatTravel() {
+        var random = SplitMix(state: 212)
+        for _ in 0..<200 {
+            let old = board(String("ABCDEFGHIJKL".prefix(Int.random(in: 1...12, using: &random))))
+            let new = old.shuffled(using: &random)
+            let move = StandingsMove(from: old, to: new)
+            let still = Set(new.indices.filter { old[$0] == new[$0] }.map { new[$0] })
+            #expect(Set(move.moved) == Set(move.places.keys))
+            #expect(still.isDisjoint(with: move.moved))
+            // The others travel in order.
+            let kept = new.filter { !move.moved.contains($0) && !still.contains($0) }
+            #expect(kept == old.filter(kept.contains))
+        }
+    }
+
     @Test func moreThanThreeRowsMovedAreToldInWords() {
         // Pairs swapped: the second of each passes the first.
         let three = StandingsMove(from: board("ABCDEFGH"), to: board("BADCFEGH"))
