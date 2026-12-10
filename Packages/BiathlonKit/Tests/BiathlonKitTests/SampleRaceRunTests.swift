@@ -170,6 +170,19 @@
             #expect(order.contains(Self.correlation(laps)))
         }
 
+        /// Where each skis alone, the race is won by as much as at the Games of 2010 to 2026, men and
+        /// women together: an individual by 5.5 to 75.7 s, a sprint by 1.3 to 30.9 s.
+        @Test(arguments: [SampleRaceRun.Format.individual, .sprint], [RaceCategory.men, .women])
+        func theWinnerWinsByAsMuchAsAtTheGames(format: SampleRaceRun.Format, category: RaceCategory) throws {
+            let run = SampleRaceRun(start: Self.start, format: format, category: category)
+            let race = run.race(at: run.end)
+            let finish = try #require(race.points.last)
+            let times = race.athletes.compactMap { $0.passing(at: finish)?.time.seconds }.sorted()
+            try #require(times.count >= 2)
+            let margins: ClosedRange<TimeInterval> = format == .individual ? 5.5...75.7 : 1.3...30.9
+            #expect(margins.contains(times[1] - times[0]))
+        }
+
         /// A pursuit's first thirty at the last range barely tire: at the Games of 2010 to 2026 the back
         /// third of them skied the last lap no more than 14.3 s slower than the first third, the lap
         /// following their order by no more than r = .55.

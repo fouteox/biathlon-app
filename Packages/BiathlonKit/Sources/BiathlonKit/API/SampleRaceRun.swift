@@ -575,8 +575,16 @@
                 // to 2026 an individual's course times and misses go together by r = .07 to .43, a
                 // sprint's by -.03 to .36, about .2 in both, and so the last lap follows the order of
                 // the last range by r = .49 to .76. Head to head, shooting stays apart from skiing.
-                let alone = format == .individual || format == .sprint
-                let skill = alone ? 0.07 * (min(strength, 1) - 0.5) : 0
+                // The individual's tie is a little looser, a miss costing a minute there: as tight as
+                // the sprint's, this race's best skier also shoots clean and wins it by a minute and a
+                // half or more, where the Games' individuals were won by 5.5 to 76 s.
+                let tie: Double =
+                    switch format {
+                    case .individual: 0.06
+                    case .sprint: 0.07
+                    default: 0
+                    }
+                let skill = tie * (min(strength, 1) - 0.5)
                 return Form(
                     index: index, leg: leg, strength: strength, speed: speed, fade: fade,
                     prone: accuracy ?? (0.9 - 0.1 * Self.unit(index, 7) - skill),
