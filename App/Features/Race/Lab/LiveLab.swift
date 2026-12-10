@@ -40,6 +40,11 @@
         case classementVirtuel = "classement-virtuel"
         case pointTenu = "point-tenu"
         case basculeDouce = "bascule-douce"
+        // Several rows changing place in the same update, head to head.
+        case croisementsEnsemble = "croisements-ensemble"
+        case croisementsCascade = "croisements-cascade"
+        case croisementsMarques = "croisements-marques"
+        case croisementsFenetre = "croisements-fenetre"
 
         var id: String { rawValue }
 
@@ -51,6 +56,7 @@
             case combinaison = "Combinaisons"
             case tirs = "Tirs et relais"
             case stable = "Classement stable"
+            case croisements = "Croisements"
         }
 
         var family: Family {
@@ -64,6 +70,7 @@
                 .pasDeTirDense, .individuelMinute:
                 .tirs
             case .classementVirtuel, .pointTenu, .basculeDouce: .stable
+            case .croisementsEnsemble, .croisementsCascade, .croisementsMarques, .croisementsFenetre: .croisements
             }
         }
 
@@ -97,6 +104,10 @@
             case .classementVirtuel: LabClassementVirtuel()
             case .pointTenu: LabPointTenu()
             case .basculeDouce: LabBasculeDouce()
+            case .croisementsEnsemble: LabCrossings(style: .together)
+            case .croisementsCascade: LabCrossings(style: .cascade)
+            case .croisementsMarques: LabCrossings(style: .marked)
+            case .croisementsFenetre: LabCrossings(style: .window)
             }
         }
     }
