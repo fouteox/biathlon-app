@@ -217,7 +217,7 @@
                 let point = pointIndex.map { race.points[$0] }
                 let passing = point.flatMap { athlete.passing(at: $0) }
                 let state = live[athlete.bib] ?? .waiting(start: athlete.start)
-                let date = point.flatMap { athlete.date(at: $0) }
+                let date = point.flatMap { model.date(of: athlete, at: $0) }
                 rows[athlete.bib] = Row(
                     athlete: athlete, point: point, passing: passing, live: state,
                     fresh: date.map { now.timeIntervalSince($0) < model.freshness } ?? false)

@@ -4,13 +4,16 @@
     import Observation
 
     /// How the lab was launched: `--live-lab [variant]`, with `--sample-speed <rate>`, `--lab-at
-    /// <seconds into the race>` and `--lab-field <athletes>`. Without a variant, the gallery.
+    /// <seconds into the race>`, `--lab-format <sprint|poursuite|mass-start|individuel|relais>` and
+    /// `--lab-field <athletes, or relay teams>`. Without a variant, the gallery.
     struct LiveLabLaunch {
         let variant: LabVariant?
         let speed: Double
         /// How far into the race the lab opens.
         let raceSeconds: TimeInterval
-        let fieldSize: Int
+        let format: SampleRaceRun.Format
+        /// The format's World Cup field unless asked.
+        let fieldSize: Int?
 
         init?(arguments: [String]) {
             guard let flag = arguments.firstIndex(of: "--live-lab") else { return nil }
@@ -20,7 +23,8 @@
                 arguments.firstIndex(of: name).flatMap { arguments.dropFirst($0 + 1).first }
             }
             raceSeconds = value(after: "--lab-at").flatMap(TimeInterval.init) ?? 19 * 60
-            fieldSize = value(after: "--lab-field").flatMap(Int.init).map { min(max($0, 2), 120) } ?? 40
+            format = value(after: "--lab-format").flatMap(SampleRaceRun.Format.init(rawValue:)) ?? .sprint
+            fieldSize = value(after: "--lab-field").flatMap(Int.init).map { min(max($0, 2), 120) }
         }
     }
 
@@ -38,15 +42,40 @@
         init(launch: LiveLabLaunch) {
             let now = Date.now
             let start = now - launch.raceSeconds
-            run = SampleRaceRun(start: start, fieldSize: launch.fieldSize)
+            run = SampleRaceRun(start: start, format: launch.format, fieldSize: launch.fieldSize)
             clock = LabClock(bounds: start...run.end, at: now, rate: launch.speed)
-            let race = run.race(at: now)
-            self.race = race
-            course = LabCourse(race: race)
+            race = run.race(at: now)
+            course = LabCourse(run: run)
         }
 
         /// When the first athlete reaches each range: the replay's chapters.
         var rangeOpenings: [Date] { run.rangeOpenings }
+
+        /// The race's name in the title: "Sprint hommes".
+        var title: String {
+            switch run.format {
+            case .sprint: "Sprint hommes"
+            case .pursuit: "Poursuite hommes"
+            case .massStart: "Mass start hommes"
+            case .individual: "Individuel hommes"
+            case .relay: "Relais hommes"
+            }
+        }
+
+        /// The format under the place: "Sprint 10 km · 3 tours, 2 tirs".
+        var formatSummary: String {
+            func km(_ km: Double) -> String {
+                km.formatted(.number.precision(.fractionLength(0...1)).locale(LabText.locale)) + " km"
+            }
+            let laps = "\(course.laps) tours, \(course.shootingsPerLeg) tirs"
+            switch run.format {
+            case .sprint: return "Sprint \(km(course.totalKm)) · \(laps)"
+            case .pursuit: return "Poursuite \(km(course.totalKm)) · \(laps)"
+            case .massStart: return "Mass start \(km(course.totalKm)) · \(laps)"
+            case .individual: return "Individuel \(km(course.totalKm)) · \(laps), 1 min par faute"
+            case .relay: return "Relais 4 × \(km(course.totalKm)) · \(laps) par relayeur"
+            }
+        }
 
         /// Keeps `race` at the clock's date, a second of the race at a time, until cancelled, and
         /// pauses the clock at the last finish, as a video player stops at the end.

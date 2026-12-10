@@ -1,0 +1,105 @@
+#if DEBUG
+    import Foundation
+    import Testing
+
+    @testable import BiathlonKit
+
+    /// The design lab's race, in each format.
+    struct SampleRaceRunTests {
+        static let start = date("2026-12-03T12:00:00Z")
+
+        @Test(arguments: SampleRaceRun.Format.allCases) func everyoneStillInTheRaceFinishes(
+            format: SampleRaceRun.Format
+        ) throws {
+            let run = SampleRaceRun(start: Self.start, format: format)
+            let finished = run.race(at: run.end)
+            let finish = try #require(finished.points.last)
+            let racing = finished.athletes.filter { $0.irm == nil }
+            let finishers = racing.filter { $0.passing(at: finish) != nil }
+            if format == .relay {
+                // A team finishes with its last leg.
+                #expect(Set(finishers.map { $0.bib.prefix { $0 != "-" } }).count == finishers.count)
+                #expect(finishers.allSatisfy { $0.bib.hasSuffix("-4") })
+            } else {
+                #expect(finishers.count == racing.count)
+            }
+            #expect(Set(finished.athletes.map(\.bib)).count == finished.athletes.count)
+            #expect(run.race(at: run.firstFinish - 1).athletes.allSatisfy { $0.passing(at: finish) == nil })
+            #expect(run.rangeOpenings == run.rangeOpenings.sorted())
+            #expect(run.rangeOpenings.allSatisfy { $0 > Self.start && $0 < run.end })
+            #expect(run.rangeOpenings.count == run.course.legs * run.course.positions.count)
+        }
+
+        @Test(arguments: SampleRaceRun.Format.allCases) func someLeaveTheRace(format: SampleRaceRun.Format) {
+            let run = SampleRaceRun(start: Self.start, format: format)
+            let out = Set(run.race(at: run.end).athletes.compactMap(\.irm))
+            switch format {
+            case .sprint, .individual, .massStart: #expect(out == ["DNS", "DNF"])
+            case .pursuit: #expect(out == ["DNS", "DNF", "LAP"])
+            case .relay: #expect(out == ["LAP"])
+            }
+        }
+
+        /// Thirty athletes shoot at once at a mass start's first range, each on the lane of their bib.
+        @Test func aMassStartFillsTheRange() throws {
+            let run = SampleRaceRun(start: Self.start, format: .massStart)
+            let opening = try #require(run.rangeOpenings.first)
+            let busiest = stride(from: opening, through: opening + 120, by: 1).map { date in
+                run.race(at: date).athletes.count { $0.shootings.last?.done == false }
+            }
+            #expect(busiest.max() ?? 0 >= 20)
+            let firstShooting = run.race(at: opening + 300).athletes.compactMap { athlete in
+                athlete.shootings.first.map { (bib: athlete.bib, lane: $0.lane) }
+            }
+            #expect(firstShooting.allSatisfy { String($0.lane ?? 0) == $0.bib })
+        }
+
+        /// In a relay, spare rounds follow the magazine's five, and the targets they leave standing
+        /// are the penalties.
+        @Test func relaysUseSpareRounds() {
+            let run = SampleRaceRun(start: Self.start, format: .relay)
+            let shootings = run.race(at: run.end).athletes.flatMap(\.shootings).filter(\.done)
+            #expect(shootings.contains { ($0.spares ?? 0) > 0 })
+            for shooting in shootings {
+                let spares = shooting.spares ?? 0
+                #expect(spares <= 3)
+                #expect(shooting.shots?.count == 5 + spares)
+                #expect(shooting.penalties == shooting.targets?.count { !$0 })
+                // A spare round is loaded only while a target stands.
+                #expect(spares == 0 || shooting.shots?.prefix(5).contains(false) == true)
+            }
+        }
+
+        /// A leg sets off at the tag: the exchange of the leg before, the times counting from the first start.
+        @Test func aRelayLegStartsAtTheTag() throws {
+            let run = SampleRaceRun(start: Self.start, format: .relay)
+            let race = run.race(at: run.end)
+            let exchange = try #require(race.points.first { $0.id == "L1-EX" })
+            let first = try #require(race.athletes.first { $0.bib == "1-1" })
+            let tag = try #require(first.passing(at: exchange))
+            let tagDate = Self.start + tag.time.seconds
+            #expect(run.truth(of: "1-2", at: tagDate - 1).state == .waiting)
+            #expect(run.truth(of: "1-2", at: tagDate + 1).state == .course)
+            #expect(race.points.filter { $0.leg == 2 }.count == race.points.count / 4)
+        }
+
+        /// The truth moves on along the course, stays put on the range, and never passes the leg's end.
+        @Test(arguments: SampleRaceRun.Format.allCases) func theTruthMovesOn(format: SampleRaceRun.Format) {
+            let run = SampleRaceRun(start: Self.start, format: format)
+            let bib = format == .relay ? "1-1" : "1"
+            var last = 0.0
+            for date in stride(from: run.start, through: run.end, by: 10) {
+                let truth = run.truth(of: bib, at: date)
+                #expect(truth.km >= last - 1e-9)
+                #expect(truth.km <= run.course.legKm + 1e-9)
+                last = truth.km
+            }
+        }
+    }
+
+    extension Duration {
+        fileprivate var seconds: TimeInterval {
+            TimeInterval(components.seconds) + TimeInterval(components.attoseconds) / 1e18
+        }
+    }
+#endif

@@ -46,7 +46,7 @@
             let race = model.race
             let leader = race.latestPoint.flatMap { race.standings(at: $0).first?.athlete.bib }
             dots = model.positions(at: date).map { athlete, position in
-                let lastTimed = athlete.passings.last.map { (athlete.start ?? date) + $0.time.seconds } ?? athlete.start
+                let lastTimed = athlete.passings.last.flatMap { model.course.date(of: $0, by: athlete, in: race) }
                 let sinceTimed = lastTimed.map { date.timeIntervalSince($0) } ?? .infinity
                 var timed = !position.estimated
                 var loopProgress: Double?
@@ -54,7 +54,9 @@
                 case .course:
                     timed = sinceTimed < LabTrackDot.timedFor
                 case .penaltyLoop:
-                    loopProgress = max(0, sinceTimed) / LabCourse.penaltyLoopTime
+                    // From the way off the range, which the feed's range exit would tell.
+                    let exit = model.run.rangeVisit(of: athlete.bib, shooting: athlete.shootings.count)?.upperBound
+                    loopProgress = max(0, exit.map { date.timeIntervalSince($0) } ?? 0) / LabCourse.penaltyLoopTime
                 default:
                     break
                 }

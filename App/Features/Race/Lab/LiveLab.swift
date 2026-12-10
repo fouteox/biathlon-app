@@ -69,7 +69,7 @@
             NavigationStack {
                 if let variant = launch.variant {
                     variant.content
-                        .navigationTitle(Text(verbatim: "Sprint hommes"))
+                        .navigationTitle(Text(verbatim: model.title))
                         .navigationBarTitleDisplayMode(.inline)
                 } else {
                     LabGallery()
@@ -82,6 +82,8 @@
 
     /// Every mockup, by family, to try them by hand.
     private struct LabGallery: View {
+        @Environment(LabModel.self) private var model
+
         var body: some View {
             List {
                 ForEach(LabVariant.Family.allCases, id: \.self) { family in
@@ -99,7 +101,7 @@
             .navigationTitle(Text(verbatim: "Labo du direct"))
             .navigationDestination(for: LabVariant.self) { variant in
                 variant.content
-                    .navigationTitle(Text(verbatim: "Sprint hommes"))
+                    .navigationTitle(Text(verbatim: model.title))
                     .navigationBarTitleDisplayMode(.inline)
             }
         }
@@ -109,6 +111,7 @@
     struct LabRaceHeader: View {
         /// "En direct", or "Replay" for a race played again.
         var state = "En direct"
+        @Environment(LabModel.self) private var model
 
         var body: some View {
             LabeledContent {
@@ -119,7 +122,7 @@
                 VStack(alignment: .leading, spacing: 2) {
                     // The flag beside the place: a `Label` here sets its icon above it.
                     Text(verbatim: "🇫🇷 Lac-Blanc")
-                    Text(verbatim: "Sprint 12 km · 3 tours, 2 tirs")
+                    Text(verbatim: model.formatSummary)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }

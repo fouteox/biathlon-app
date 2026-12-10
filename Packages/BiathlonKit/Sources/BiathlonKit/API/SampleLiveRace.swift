@@ -8,7 +8,7 @@
         /// time from `now` on, its clock and `updatedAt` as well, to see it to the finish in a few
         /// minutes. Any other race has nothing to tell, as on the server. `speed` must be positive.
         public static func sample(now: Date, speed: Double = 1) -> LiveRaceSource {
-            let live = SampleCircuits(now: now, liveRace: true).liveRace.map { SampleLiveRace($0) }
+            let live = SampleCircuits(now: now, liveRace: true).liveRace.map(SampleLiveRace.init)
             let clock: @Sendable () -> Date = { now + Date.now.timeIntervalSince(now) * speed }
             // A second of the race at each change, whatever its speed, from a millisecond to 100 s
             // apart, which a `Duration` holds.
@@ -37,33 +37,6 @@
         }
     }
 
-    /// A race of the sample from `start` to its last finish, at any date, for the live screen's design
-    /// lab: run as `--sample-live` runs its race, with the sample's ten athletes, then fictional ones
-    /// up to `fieldSize`.
-    public struct SampleRaceRun: Sendable {
-        public let start: Date
-        /// When the last athlete finishes.
-        public let end: Date
-        /// When the first athlete reaches each range, in order.
-        public let rangeOpenings: [Date]
-        private let live: SampleLiveRace
-
-        public init(start: Date, kind: RaceKind = .menSprint, fieldSize: Int = 10) {
-            let event = SampleCircuits.Event(
-                season: .containing(start), circuit: .worldCup, code: "SWRLCP02", place: "Lac-Blanc",
-                nation: "FRA", start: start)
-            live = SampleLiveRace(
-                SampleCircuits.Race(event: event, kind: kind, start: start, isOver: false, isLive: true),
-                fieldSize: fieldSize)
-            self.start = start
-            end = live.end
-            rangeOpenings = live.rangeOpenings
-        }
-
-        /// The race as it is at `date`.
-        public func race(at date: Date) -> LiveRace { live.race(at: date) }
-    }
-
     /// The sample's live race as it is run, the same on every run: its athletes start 20 seconds
     /// apart, in the order of the standings, for laps of 4 km timed halfway, each athlete a little
     /// slower than the one before; five shots at each shooting, one every four seconds, 30 seconds on
@@ -75,48 +48,11 @@
         let shootings: Int
         let athletes: [SampleCircuits.Athlete]
 
-        /// The sample's ten athletes of the race's category, then fictional ones up to `fieldSize`.
-        init(_ race: SampleCircuits.Race, fieldSize: Int = 10) {
+        init(_ race: SampleCircuits.Race) {
             id = race.id
             start = race.start
             shootings = race.shootings
-            let sample = SampleCircuits.athletes(of: race.category)
-            athletes = Array(
-                (sample + Self.fieldAthletes(of: race.category, count: max(0, fieldSize - sample.count)))
-                    .prefix(fieldSize))
-        }
-
-        /// When the last athlete finishes.
-        var end: Date {
-            athletes.indices.compactMap { run(of: $0).passings.last?.at }.max() ?? start
-        }
-
-        /// When the first athlete reaches each range, in order.
-        var rangeOpenings: [Date] {
-            (0..<shootings).map { number in
-                athletes.indices.map { run(of: $0).shootings[number].arrival }.min() ?? start
-            }
-        }
-
-        /// Fictional athletes past the sample's ten, for a field the size of a World Cup's.
-        static func fieldAthletes(of category: RaceCategory, count: Int) -> [SampleCircuits.Athlete] {
-            let families = [
-                "SKOGLUND", "DUMONT", "WEBER", "NYSTROM", "ROSSETTI", "HAUGEN", "LEBLANC", "KELLER", "LINDGREN",
-                "MARINI", "BAKKEN", "GIRARD", "HOFFMANN", "EKBERG", "CONTI", "SOLBERG", "FAURE", "ZIMMER", "HOLM",
-                "BIANCHI", "VIK", "ROUX", "LANG", "SANDBERG", "GALLO", "MOEN", "PERRIN", "BRAUN", "DAHL", "FERRARO",
-            ]
-            let given =
-                category == .men
-                ? ["Erik", "Louis", "Jonas", "Nils", "Marco", "Sindre", "Paul", "Felix", "Oskar", "Luca"]
-                : ["Ingrid", "Chloé", "Lena", "Elsa", "Giulia", "Marit", "Léa", "Anna", "Maja", "Sara"]
-            let nations = ["NOR", "FRA", "GER", "SWE", "ITA", "AUT", "SUI", "FIN", "CZE", "USA", "CAN", "SLO"]
-            return (0..<count).map { index in
-                let nation = nations[index % nations.count]
-                return SampleCircuits.Athlete(
-                    id: "BT\(nation)\(category.rawValue)\(String(format: "%02d", index + 11))",
-                    givenName: given[index % given.count], familyName: families[index % families.count],
-                    nation: nation, category: category)
-            }
+            athletes = SampleCircuits.athletes(of: race.category)
         }
 
         static let rangeTime: TimeInterval = 30

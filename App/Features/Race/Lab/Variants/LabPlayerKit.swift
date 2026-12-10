@@ -106,19 +106,14 @@
         let date: Date
         var id: Date { date }
 
-        /// Départ, Tir 1, Tir 2, Arrivée: the replay's chapters.
+        /// Départ, Tir 1, Tir 2, Arrivée: the replay's chapters; in a relay, each leg's set-off.
         static func all(of model: LabModel) -> [LabMoment] {
-            let final = model.run.race(at: model.run.end)
-            let finish = final.points.last { $0.kind == .finish }
-            let firstFinish = finish.flatMap { finish in
-                final.athletes.compactMap { athlete in
-                    athlete.start.flatMap { start in athlete.passing(at: finish).map { start + $0.time / .seconds(1) } }
-                }
-                .min()
-            }
-            return [LabMoment(name: "Départ", date: model.run.start)]
-                + model.rangeOpenings.enumerated().map { LabMoment(name: "Tir \($0.offset + 1)", date: $0.element) }
-                + [LabMoment(name: "Arrivée", date: firstFinish ?? model.run.end)]
+            let middle =
+                model.course.isRelay
+                ? model.run.exchanges.enumerated().map { LabMoment(name: "Relais \($0.offset + 2)", date: $0.element) }
+                : model.rangeOpenings.enumerated().map { LabMoment(name: "Tir \($0.offset + 1)", date: $0.element) }
+            return [LabMoment(name: "Départ", date: model.run.start)] + middle
+                + [LabMoment(name: "Arrivée", date: model.run.firstFinish)]
         }
     }
 
@@ -182,7 +177,9 @@
             } else {
                 Section {
                     let date = race.updatedAt ?? .now
-                    let started = race.athletes.count { ($0.start ?? .distantFuture) <= date }
+                    let started = race.athletes.count {
+                        model.course.setOff(of: $0, in: race) ?? .distantFuture <= date
+                    }
                     LabeledContent {
                         Text(verbatim: "\(started) sur \(race.athletes.count)")
                             .monospacedDigit()

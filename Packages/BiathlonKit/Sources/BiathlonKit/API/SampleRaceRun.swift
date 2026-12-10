@@ -1,0 +1,674 @@
+#if DEBUG
+    import Foundation
+
+    /// A race of the sample from its first start to its last finish, at any date, for the live
+    /// screen's design lab: each format the World Cup runs, on a course that climbs and descends, so
+    /// that a pace is never quite right; shots one at a time, spare rounds loaded by hand in a relay;
+    /// and a few athletes out of the race, as on any day: one who doesn't start, one who gives up,
+    /// and in a pursuit or a relay those the leader laps. The same on every run.
+    public struct SampleRaceRun: Sendable {
+        public enum Format: String, CaseIterable, Sendable {
+            case sprint
+            case pursuit = "poursuite"
+            case massStart = "mass-start"
+            case individual = "individuel"
+            case relay = "relais"
+        }
+
+        /// How a format runs, as the IBU rules have it.
+        public struct Course: Sendable, Hashable {
+            public enum Position: Sendable, Hashable {
+                case prone
+                case standing
+            }
+
+            /// Four in a relay, one otherwise.
+            public let legs: Int
+            public let lapsPerLeg: Int
+            public let lapKm: Double
+            /// Where each lap is timed, from 0 to 1 of the lap.
+            public let splits: [Double]
+            /// Each shooting of a leg, in order, at the end of each lap but the last.
+            public let positions: [Position]
+            /// The rounds an athlete may load by hand at each shooting once the magazine's five are
+            /// fired: three in a relay.
+            public let spareRounds: Int
+            /// A minute added to the time for each miss, as in the individual, rather than a penalty loop.
+            public let penaltyMinute: Bool
+            /// Whether race times count from the first start, as in a pursuit, a mass start or a
+            /// relay, rather than from each athlete's own.
+            public let timesFromFirstStart: Bool
+
+            public var legKm: Double { Double(lapsPerLeg) * lapKm }
+
+            /// Where split `number` of `lap` is, from the start of the leg, both from 1: to the 100 m,
+            /// as the IBU gives it.
+            public func splitKm(lap: Int, number: Int) -> Double {
+                ((Double(lap - 1) + splits[number - 1]) * lapKm * 10).rounded() / 10
+            }
+        }
+
+        /// Where an athlete really is, which the live feed never tells: for the lab to set its
+        /// estimates against.
+        public struct Truth: Sendable, Equatable {
+            public enum State: Sendable, Equatable {
+                case waiting
+                case course
+                /// On the range, at the shooting `number` of their leg, from 1.
+                case range(number: Int)
+                case penaltyLoop
+                /// Past the finish, or in a relay past the exchange.
+                case finished
+                case out
+            }
+
+            public let state: State
+            /// From the start of the athlete's leg.
+            public let km: Double
+        }
+
+        public let format: Format
+        public let category: RaceCategory
+        public let course: Course
+        /// The first start.
+        public let start: Date
+        /// When the last athlete finishes, or the last one out of the race is told.
+        public let end: Date
+        /// When the first athlete reaches each range, in the order of the whole race.
+        public let rangeOpenings: [Date]
+        /// When the first athlete, or relay team, finishes.
+        public let firstFinish: Date
+        /// When the first team reaches each exchange, in a relay.
+        public let exchanges: [Date]
+        private let points: [LiveRace.Point]
+        private let runners: [Runner]
+        private let runnerIndex: [String: Int]
+
+        /// A race of `format` whose first start is `start`, with `fieldSize` athletes, or relay teams;
+        /// by default as many as a World Cup's.
+        public init(start: Date, format: Format = .sprint, category: RaceCategory = .men, fieldSize: Int? = nil) {
+            self.format = format
+            self.category = category
+            self.start = start
+            let course = Self.course(of: format, category: category)
+            self.course = course
+            points = Self.points(of: course)
+            var maker = Maker(start: start, format: format, category: category, course: course, points: points)
+            let runners = maker.runners(fieldSize: fieldSize ?? Self.fieldSize(of: format))
+            self.runners = runners
+            runnerIndex = Dictionary(uniqueKeysWithValues: runners.enumerated().map { ($1.bib, $0) })
+            let finishes = runners.compactMap { $0.passings.last { $0.point == "finish" }?.at }
+            end =
+                (finishes + runners.compactMap { $0.out?.told } + runners.flatMap { $0.passings.map(\.at) }).max()
+                ?? start
+            firstFinish = finishes.min() ?? end
+            let shootings = course.legs * course.positions.count
+            rangeOpenings = (1...shootings).map { number in
+                runners.flatMap(\.shootings).filter { $0.raceNumber == number }.map(\.arrival).min() ?? start
+            }
+            exchanges = (1..<course.legs).map { leg in
+                runners.compactMap { $0.passings.first { $0.point == "L\(leg)-EX" }?.at }.min() ?? start
+            }
+        }
+
+        /// The race as the live feed tells it at `date`.
+        public func race(at date: Date) -> LiveRace {
+            // Each point's race times so far, fastest first, which rank its passings.
+            var times: [String: [Int64]] = [:]
+            for runner in runners {
+                for passing in runner.passings where passing.at <= date {
+                    times[passing.point, default: []].append(milliseconds(of: passing, by: runner))
+                }
+            }
+            for point in times.keys { times[point]?.sort() }
+            let athletes = runners.map { runner in
+                LiveRace.Athlete(
+                    bib: runner.bib, athleteID: runner.athlete.id, name: runner.athlete.name,
+                    shortName: runner.athlete.shortName, nation: runner.athlete.nation, start: runner.reportedStart,
+                    irm: runner.out.flatMap { $0.told <= date ? $0.irm : nil },
+                    passings: runner.passings.filter { $0.at <= date }.map { passing in
+                        let time = milliseconds(of: passing, by: runner)
+                        let fastest = times[passing.point] ?? [time]
+                        return LiveRace.Passing(
+                            point: passing.point, time: .milliseconds(time),
+                            rank: (fastest.firstIndex(of: time) ?? 0) + 1, behind: .milliseconds(time - fastest[0]))
+                    },
+                    shootings: runner.shootings.filter { $0.arrival <= date }.map {
+                        $0.state(at: date, spareRounds: course.spareRounds)
+                    })
+            }
+            return LiveRace(points: points, athletes: athletes, updatedAt: date)
+        }
+
+        /// Where the athlete of `bib` really is at `date`.
+        public func truth(of bib: String, at date: Date) -> Truth {
+            guard let index = runnerIndex[bib] else { return Truth(state: .waiting, km: 0) }
+            let runner = runners[index]
+            if let out = runner.out, date >= out.stop {
+                return Truth(state: .out, km: runner.km(at: out.stop))
+            }
+            guard date >= runner.setOff else { return Truth(state: .waiting, km: 0) }
+            if let last = runner.passings.last, last.point == runner.legEnd, date >= last.at {
+                return Truth(state: .finished, km: course.legKm)
+            }
+            if let shooting = runner.shootings.first(where: { $0.arrival <= date && date < $0.leave }) {
+                return Truth(state: .range(number: shooting.number), km: runner.km(at: date))
+            }
+            if runner.loops.contains(where: { $0.lowerBound <= date && date < $0.upperBound }) {
+                return Truth(state: .penaltyLoop, km: runner.km(at: date))
+            }
+            return Truth(state: .course, km: runner.km(at: date))
+        }
+
+        /// When the athlete of `bib` arrives on the range, and leaves it, at shooting `number` of
+        /// their leg: what the feed's range entrance and exit tell, which the server doesn't pass on yet.
+        public func rangeVisit(of bib: String, shooting number: Int) -> ClosedRange<Date>? {
+            guard let index = runnerIndex[bib] else { return nil }
+            return runners[index].shootings.first { $0.number == number }.map { $0.arrival...$0.leave }
+        }
+
+        /// A race time as the feed gives it: from the first start or the athlete's own, the minutes
+        /// of an individual's misses included.
+        private func milliseconds(of passing: Runner.Passing, by runner: Runner) -> Int64 {
+            let origin = course.timesFromFirstStart ? start : runner.setOff
+            return Int64(((passing.at.timeIntervalSince(origin) + passing.penaltyTime) * 1_000).rounded())
+        }
+
+        // MARK: - Formats
+
+        static func course(of format: Format, category: RaceCategory) -> Course {
+            let men = category != .women
+            let prone = Course.Position.prone
+            let standing = Course.Position.standing
+            let splits = [0.35, 0.7]
+            switch format {
+            case .sprint:
+                return Course(
+                    legs: 1, lapsPerLeg: 3, lapKm: men ? 3.3 : 2.5, splits: splits, positions: [prone, standing],
+                    spareRounds: 0, penaltyMinute: false, timesFromFirstStart: false)
+            case .pursuit:
+                return Course(
+                    legs: 1, lapsPerLeg: 5, lapKm: men ? 2.5 : 2, splits: splits,
+                    positions: [prone, prone, standing, standing], spareRounds: 0, penaltyMinute: false,
+                    timesFromFirstStart: true)
+            case .massStart:
+                return Course(
+                    legs: 1, lapsPerLeg: 5, lapKm: men ? 3 : 2.5, splits: splits,
+                    positions: [prone, prone, standing, standing], spareRounds: 0, penaltyMinute: false,
+                    timesFromFirstStart: true)
+            case .individual:
+                return Course(
+                    legs: 1, lapsPerLeg: 5, lapKm: men ? 4 : 3, splits: splits,
+                    positions: [prone, standing, prone, standing], spareRounds: 0, penaltyMinute: true,
+                    timesFromFirstStart: false)
+            case .relay:
+                return Course(
+                    legs: 4, lapsPerLeg: 3, lapKm: men ? 2.5 : 2, splits: splits, positions: [prone, standing],
+                    spareRounds: 3, penaltyMinute: false, timesFromFirstStart: true)
+            }
+        }
+
+        /// A World Cup's: about 100 in a sprint or an individual, the best 60 in a pursuit, 30 in a
+        /// mass start, some twenty teams in a relay. The lab keeps the sprint and the individual to 40.
+        static func fieldSize(of format: Format) -> Int {
+            switch format {
+            case .sprint, .individual: 40
+            case .pursuit: 60
+            case .massStart: 30
+            case .relay: 22
+            }
+        }
+
+        /// Each leg's splits, the way out of each shooting past its penalty loop, then the exchange,
+        /// or the finish: the points a relay's leg has carry the leg.
+        static func points(of course: Course) -> [LiveRace.Point] {
+            (1...course.legs).flatMap { leg in
+                let prefix = course.legs > 1 ? "L\(leg)-" : ""
+                let relayLeg = course.legs > 1 ? leg : nil
+                let laps = (1...course.lapsPerLeg).flatMap { lap in
+                    course.splits.indices.map { index in
+                        LiveRace.Point(
+                            id: "\(prefix)I\(lap).\(index + 1)", kind: .split,
+                            km: course.splitKm(lap: lap, number: index + 1), leg: relayLeg)
+                    }
+                        + (lap <= course.positions.count
+                            ? [LiveRace.Point(id: "\(prefix)ST\(lap)", kind: .shooting, leg: relayLeg)] : [])
+                }
+                let end =
+                    leg < course.legs
+                    ? LiveRace.Point(id: "\(prefix)EX", kind: .split, km: course.legKm, leg: relayLeg)
+                    : LiveRace.Point(id: "finish", kind: .finish, leg: relayLeg)
+                return laps + [end]
+            }
+        }
+    }
+
+    // MARK: - Runners
+
+    extension SampleRaceRun {
+        /// An athlete's race, or a relay leg's: where they are along the course at each date, when
+        /// they pass each point, and their shootings.
+        fileprivate struct Runner: Sendable {
+            struct Passing: Sendable {
+                let point: String
+                let at: Date
+                /// The minutes of an individual's misses so far, which its race times count.
+                let penaltyTime: TimeInterval
+            }
+
+            /// Along the course, at a date: between two, the athlete skis at an even pace.
+            struct Knot: Sendable {
+                let date: Date
+                let km: Double
+            }
+
+            struct Out: Sendable {
+                let irm: String
+                /// When the athlete stops.
+                let stop: Date
+                /// When the feed tells it.
+                let told: Date
+            }
+
+            let bib: String
+            let athlete: SampleCircuits.Athlete
+            /// When the athlete sets off: their own start, the first one, or in a relay the tag.
+            let setOff: Date
+            /// The start the feed gives: an interval start's, or a pursuit's.
+            let reportedStart: Date?
+            /// The leg's last point: the exchange, or the finish.
+            let legEnd: String
+            var knots: [Knot] = []
+            var passings: [Passing] = []
+            var shootings: [ShootingRun] = []
+            var loops: [ClosedRange<Date>] = []
+            var out: Out?
+
+            /// From the start of the leg, at `date`.
+            func km(at date: Date) -> Double {
+                guard let first = knots.first, date > first.date else { return knots.first?.km ?? 0 }
+                guard let next = knots.firstIndex(where: { $0.date >= date }) else { return knots.last?.km ?? 0 }
+                let from = knots[next - 1]
+                let to = knots[next]
+                let span = to.date.timeIntervalSince(from.date)
+                return span > 0 ? from.km + (to.km - from.km) * date.timeIntervalSince(from.date) / span : to.km
+            }
+
+            /// When the athlete reaches `km` of the leg.
+            func date(atKm km: Double) -> Date? {
+                guard let next = knots.firstIndex(where: { $0.km >= km }) else { return nil }
+                guard next > 0 else { return knots[next].date }
+                let from = knots[next - 1]
+                let to = knots[next]
+                return from.date + to.date.timeIntervalSince(from.date) * (km - from.km) / (to.km - from.km)
+            }
+
+            /// Stopped at `date`: what they would pass or shoot after it is gone.
+            mutating func stop(_ irm: String, at date: Date, toldAfter delay: TimeInterval) {
+                let km = km(at: date)
+                knots = knots.filter { $0.date < date } + [Knot(date: date, km: km)]
+                passings = passings.filter { $0.at <= date }
+                shootings = shootings.filter { $0.arrival <= date }
+                loops = loops.filter { $0.lowerBound <= date }
+                out = Out(irm: irm, stop: date, told: date + delay)
+            }
+        }
+
+        /// A shooting as it is fired: the five rounds of the magazine, then the spare rounds loaded by
+        /// hand at the targets still standing, in a relay.
+        fileprivate struct ShootingRun: Sendable {
+            struct Shot: Sendable {
+                let at: Date
+                let hit: Bool
+            }
+
+            /// In the athlete's leg, from 1.
+            let number: Int
+            /// In the whole race, from 1.
+            let raceNumber: Int
+            let arrival: Date
+            let shots: [Shot]
+            let leave: Date
+            var lane: Int?
+
+            /// The targets standing once every round is fired.
+            var penalties: Int { 5 - targets(after: shots.count).count { $0 } }
+
+            /// The five targets after the first `count` rounds: the magazine's aim at each target in
+            /// turn, from the left, a spare round at the first one still standing.
+            func targets(after count: Int) -> [Bool] {
+                var targets = Array(repeating: false, count: 5)
+                for (index, shot) in shots.prefix(count).enumerated() where shot.hit {
+                    if index < 5 {
+                        targets[index] = true
+                    } else if let standing = targets.firstIndex(of: false) {
+                        targets[standing] = true
+                    }
+                }
+                return targets
+            }
+
+            /// As the feed tells it at `date`: the rounds fired, the targets they hit, the misses so far
+            /// until the athlete leaves, then the penalties.
+            func state(at date: Date, spareRounds: Int) -> LiveRace.Shooting {
+                let fired = shots.count { $0.at <= date }
+                let targets = targets(after: fired)
+                let done = leave <= date
+                return LiveRace.Shooting(
+                    lane: lane, shots: shots.prefix(fired).map(\.hit), targets: targets,
+                    penalties: done ? 5 - targets.count { $0 } : (0..<min(fired, 5)).count { !targets[$0] },
+                    spares: spareRounds > 0 ? max(0, fired - 5) : nil, done: done)
+            }
+        }
+
+        /// Builds the runners of a race, the same on every run.
+        fileprivate struct Maker {
+            let start: Date
+            let format: Format
+            let category: RaceCategory
+            let course: Course
+            let points: [LiveRace.Point]
+
+            /// The course's profile, the same each lap: from each fraction of the lap to the next, the
+            /// pace's factor, below 1 on a climb, above on a descent.
+            static let profile: [(from: Double, to: Double, factor: Double)] = [
+                (0, 0.1, 1.05), (0.1, 0.25, 0.78), (0.25, 0.33, 1.3), (0.33, 0.48, 0.82), (0.48, 0.6, 1.25),
+                (0.6, 0.72, 0.95), (0.72, 0.85, 0.8), (0.85, 1, 1.22),
+            ]
+
+            mutating func runners(fieldSize: Int) -> [Runner] {
+                var runners =
+                    format == .relay
+                    ? relayRunners(teams: max(fieldSize, 2)) : individualRunners(count: max(fieldSize, 2))
+                assignLanes(&runners)
+                return runners
+            }
+
+            // MARK: Individual formats
+
+            /// One athlete per bib: the sample's ten, then fictional ones, each with their strength on
+            /// skis and on the range.
+            private func individualRunners(count: Int) -> [Runner] {
+                let sample = SampleCircuits.athletes(of: category)
+                let athletes = Array(
+                    (sample + Self.fieldAthletes(of: category, count: max(0, count - sample.count))).prefix(count))
+                // The sample's athletes the strongest; the others drawn, the same on every run.
+                let strengths = athletes.indices.map { index in
+                    index < sample.count ? 0.03 * Double(index) : 0.25 + 0.75 * Self.unit(index, 1)
+                }
+                let order: [Int]
+                var starts: [Date]
+                switch format {
+                case .massStart:
+                    // Bib 1 the best of the standings, everyone off together.
+                    order = athletes.indices.sorted { strengths[$0] < strengths[$1] }
+                    starts = order.map { _ in start }
+                case .pursuit:
+                    // In the order of the sprint, each behind the one before by the gap there.
+                    order = athletes.indices.sorted {
+                        strengths[$0] + 0.2 * Self.unit($0, 2) < strengths[$1] + 0.2 * Self.unit($1, 2)
+                    }
+                    var gap = 0.0
+                    starts = order.indices.map { place in
+                        defer { gap += 1 + 4 * Self.unit(place, 3) + (place > order.count - 4 ? 25 : 0) }
+                        return start + gap
+                    }
+                default:
+                    // Thirty seconds apart, the strong ones spread through the field.
+                    order = athletes.indices.sorted { Self.unit($0, 4) < Self.unit($1, 4) }
+                    starts = order.indices.map { start + 30 * TimeInterval($0) }
+                }
+                var runners = order.enumerated().map { place, index in
+                    var runner = Runner(
+                        bib: String(place + 1), athlete: athletes[index], setOff: starts[place],
+                        reportedStart: format == .massStart ? nil : starts[place], legEnd: "finish")
+                    // The last starters of a pursuit, behind already, shoot and ski worst: the leader laps them.
+                    let weak = format == .pursuit && place >= order.count - 2
+                    run(
+                        &runner, index: index, leg: 1, strength: weak ? 1.4 : strengths[index],
+                        shooting: weak ? 0.55 : nil)
+                    return runner
+                }
+                // One athlete doesn't start, one gives up on the second lap.
+                if runners.count > 12 {
+                    runners[11].stop("DNS", at: runners[11].setOff, toldAfter: 0)
+                }
+                if runners.count > 7 {
+                    let giveUp = runners.count > 17 ? 16 : 6
+                    let km = (1 + 0.55) * course.lapKm
+                    if let date = runners[giveUp].date(atKm: km) {
+                        runners[giveUp].stop("DNF", at: date, toldAfter: 90)
+                    }
+                }
+                if format == .pursuit { lap(&runners, teams: runners.indices.map { [$0] }) }
+                return runners
+            }
+
+            // MARK: Relay
+
+            /// Teams by bib, the strongest first, each of four legs: the first off together, each
+            /// next one at the tag.
+            private func relayRunners(teams: Int) -> [Runner] {
+                let nations = [
+                    "NOR", "FRA", "GER", "SWE", "ITA", "AUT", "SUI", "FIN", "CZE", "USA", "CAN", "SLO", "UKR", "POL",
+                    "SVK", "EST", "LAT", "BUL", "KAZ", "JPN", "CHN", "BEL", "LTU", "ROU", "KOR",
+                ]
+                let sample = SampleCircuits.athletes(of: category)
+                var runners: [Runner] = []
+                var teamsRunners: [[Int]] = []
+                for team in 0..<min(teams, nations.count) {
+                    let nation = nations[team]
+                    let own = sample.filter { $0.nation == nation }
+                    // The weakest team, last, is lapped.
+                    let weak = team == teams - 1 && teams > 4
+                    var setOff = start
+                    var legs: [Int] = []
+                    for leg in 1...course.legs {
+                        let athlete =
+                            leg - 1 < own.count
+                            ? own[leg - 1]
+                            : Self.relayAthlete(nation: nation, category: category, team: team, leg: leg)
+                        var runner = Runner(
+                            bib: "\(team + 1)-\(leg)", athlete: athlete, setOff: setOff, reportedStart: nil,
+                            legEnd: leg < course.legs ? "L\(leg)-EX" : "finish")
+                        let strength = weak ? 1.5 : 0.04 * Double(team) + 0.3 * Self.unit(team, leg, 5)
+                        run(&runner, index: team * 4 + leg, leg: leg, strength: strength, shooting: weak ? 0.6 : nil)
+                        setOff = runner.passings.last?.at ?? setOff
+                        legs.append(runners.count)
+                        runners.append(runner)
+                    }
+                    teamsRunners.append(legs)
+                }
+                lap(&runners, teams: teamsRunners)
+                return runners
+            }
+
+            // MARK: Skiing and shooting
+
+            /// The runner's leg from their set-off: each lap at their pace over the profile, the
+            /// splits, and at the end of each lap but the last a shooting, its penalty loop, and the
+            /// way out past it.
+            private func run(
+                _ runner: inout Runner, index: Int, leg: Int, strength: Double, shooting accuracy: Double?
+            ) {
+                let men = category != .women
+                // Metres a second on the flat: about 7.3 for the best man, 6.5 for the best woman.
+                let speed = (men ? 7.3 : 6.5) * (1 - 0.07 * strength) * (1 + 0.01 * (Self.unit(index, 6) - 0.5))
+                let prone = accuracy ?? (0.95 - 0.08 * Self.unit(index, 7))
+                let standing = accuracy ?? (0.88 - 0.12 * Self.unit(index, 8))
+                var clock = runner.setOff
+                var penaltyTime = 0.0
+                runner.knots = [Runner.Knot(date: clock, km: 0)]
+                let prefix = course.legs > 1 ? "L\(leg)-" : ""
+                for lap in 1...course.lapsPerLeg {
+                    // A little slower each lap, and never quite the same on two.
+                    let lapPace = speed * (1 - 0.008 * Double(lap - 1)) * (1 + 0.015 * (Self.unit(index, lap, 9) - 0.5))
+                    for (number, segment) in Self.profile.enumerated() {
+                        let metres = (segment.to - segment.from) * course.lapKm * 1_000
+                        let pace = lapPace * segment.factor * (1 + 0.03 * (Self.unit(index, lap, number, 10) - 0.5))
+                        clock += metres / pace
+                        runner.knots.append(
+                            Runner.Knot(date: clock, km: (Double(lap - 1) + segment.to) * course.lapKm))
+                    }
+                    for number in course.splits.indices {
+                        if let date = runner.date(atKm: course.splitKm(lap: lap, number: number + 1)) {
+                            runner.passings.append(
+                                Runner.Passing(
+                                    point: "\(prefix)I\(lap).\(number + 1)", at: date, penaltyTime: penaltyTime))
+                        }
+                    }
+                    guard lap <= course.positions.count else { break }
+                    let position = course.positions[lap - 1]
+                    let shots = fire(
+                        index: index, number: lap, from: clock, accuracy: position == .prone ? prone : standing,
+                        position: position)
+                    let km = Double(lap) * course.lapKm
+                    let leave = (shots.last?.at ?? clock) + 4 + 2 * Self.unit(index, lap, 11)
+                    let shooting = ShootingRun(
+                        number: lap, raceNumber: (leg - 1) * course.positions.count + lap, arrival: clock,
+                        shots: shots, leave: leave)
+                    runner.shootings.append(shooting)
+                    runner.knots.append(Runner.Knot(date: leave, km: km))
+                    clock = leave
+                    if course.penaltyMinute {
+                        penaltyTime += 60 * TimeInterval(shooting.penalties)
+                    } else if shooting.penalties > 0 {
+                        // 150 m a loop, a little slower than on the flat.
+                        let loops = 150 * Double(shooting.penalties) / (speed * 0.92)
+                        runner.loops.append(clock...(clock + loops))
+                        clock += loops
+                        runner.knots.append(Runner.Knot(date: clock, km: km))
+                    }
+                    runner.passings.append(
+                        Runner.Passing(point: "\(prefix)ST\(lap)", at: clock, penaltyTime: penaltyTime))
+                }
+                runner.passings.append(Runner.Passing(point: runner.legEnd, at: clock, penaltyTime: penaltyTime))
+            }
+
+            /// The rounds of a shooting from the arrival on the range: the first after the athlete
+            /// settles, then one every few seconds; in a relay, each spare round loaded by hand while
+            /// a target stands.
+            private func fire(
+                index: Int, number: Int, from arrival: Date, accuracy: Double, position: Course.Position
+            ) -> [ShootingRun.Shot] {
+                var at = arrival + (position == .prone ? 9 : 8) + 3 * Self.unit(index, number, 12)
+                var shots: [ShootingRun.Shot] = []
+                var standing = 5
+                for shot in 0..<(5 + course.spareRounds) {
+                    guard shot < 5 || standing > 0 else { break }
+                    // Loading a spare round by hand takes a few seconds.
+                    if shot >= 5 { at += 5 + 2 * Self.unit(index, number, shot, 13) }
+                    let hit = Self.unit(index, number, shot, 14) < accuracy
+                    if hit { standing -= 1 }
+                    shots.append(ShootingRun.Shot(at: at, hit: hit))
+                    at += (position == .prone ? 2.8 : 3.4) + 0.8 * Self.unit(index, number, shot, 15)
+                }
+                return shots
+            }
+
+            /// Each shooting's lanes: the first shooting of a mass start or a relay's first leg by bib,
+            /// every other in the order of arrival, from lane 1.
+            private func assignLanes(_ runners: inout [Runner]) {
+                let shootings = course.legs * course.positions.count
+                for number in 1...shootings {
+                    var arrivals: [(runner: Int, shooting: Int, arrival: Date)] = []
+                    for (runnerIndex, runner) in runners.enumerated() {
+                        for (shootingIndex, shooting) in runner.shootings.enumerated()
+                        where shooting.raceNumber == number {
+                            arrivals.append((runnerIndex, shootingIndex, shooting.arrival))
+                        }
+                    }
+                    let byBib = number == 1 && (format == .massStart || format == .relay)
+                    arrivals.sort { $0.arrival < $1.arrival }
+                    for (order, arrival) in arrivals.enumerated() {
+                        let bib = Int(runners[arrival.runner].bib.prefix { $0 != "-" }) ?? order + 1
+                        runners[arrival.runner].shootings[arrival.shooting].lane = (byBib ? bib - 1 : order) % 30 + 1
+                    }
+                }
+            }
+
+            /// Those the leader is about to lap leave the race, LAP, as in a pursuit or a relay: once
+            /// the leader is within 300 m of them on the course. `teams` are the runners of each team,
+            /// by leg, or each athlete alone.
+            private func lap(_ runners: inout [Runner], teams: [[Int]]) {
+                func along(_ team: [Int], at date: Date) -> Double {
+                    for (leg, index) in team.enumerated().reversed() where date >= runners[index].setOff {
+                        return Double(leg) * course.legKm + runners[index].km(at: date)
+                    }
+                    return 0
+                }
+                let finishes = teams.map { team in
+                    team.last.flatMap { runners[$0].passings.last { $0.point == "finish" }?.at } ?? .distantFuture
+                }
+                guard let leader = finishes.indices.min(by: { finishes[$0] < finishes[$1] }) else { return }
+                for (number, team) in teams.enumerated() where number != leader {
+                    var date = start
+                    while date < finishes[leader] {
+                        date += 5
+                        let gap = along(teams[leader], at: date) - along(team, at: date)
+                        guard gap >= course.lapKm - 0.3 else { continue }
+                        // The legs already relayed keep their race; the one under way and those to come leave it.
+                        for index in team
+                        where runners[index].out == nil
+                            && runners[index].passings.last?.at ?? .distantFuture > date
+                        {
+                            runners[index].stop("LAP", at: date, toldAfter: 20)
+                        }
+                        break
+                    }
+                }
+            }
+
+            // MARK: Names and draws
+
+            /// Fictional athletes past the sample's ten, for a field the size of a World Cup's.
+            static func fieldAthletes(of category: RaceCategory, count: Int) -> [SampleCircuits.Athlete] {
+                let nations = ["NOR", "FRA", "GER", "SWE", "ITA", "AUT", "SUI", "FIN", "CZE", "USA", "CAN", "SLO"]
+                return (0..<count).map { index in
+                    let nation = nations[index % nations.count]
+                    return SampleCircuits.Athlete(
+                        id: "BT\(nation)\(category.rawValue)\(String(format: "%02d", index + 11))",
+                        givenName: given(category)[index % 10], familyName: families[index % families.count],
+                        nation: nation, category: category)
+                }
+            }
+
+            /// A relay leg of a nation the sample has no athlete of, or too few.
+            static func relayAthlete(nation: String, category: RaceCategory, team: Int, leg: Int)
+                -> SampleCircuits.Athlete
+            {
+                SampleCircuits.Athlete(
+                    id: "BT\(nation)\(category.rawValue)R\(leg)", givenName: given(category)[(team + leg * 3) % 10],
+                    familyName: families[(team * 4 + leg * 7) % families.count], nation: nation, category: category)
+            }
+
+            private static let families = [
+                "SKOGLUND", "DUMONT", "WEBER", "NYSTROM", "ROSSETTI", "HAUGEN", "LEBLANC", "KELLER", "LINDGREN",
+                "MARINI", "BAKKEN", "GIRARD", "HOFFMANN", "EKBERG", "CONTI", "SOLBERG", "FAURE", "ZIMMER", "HOLM",
+                "BIANCHI", "VIK", "ROUX", "LANG", "SANDBERG", "GALLO", "MOEN", "PERRIN", "BRAUN", "DAHL", "FERRARO",
+                "KOVAC", "NOVAK", "TAMM", "BERZINS", "PETROV", "SATO", "WANG", "MAES", "JONAITIS", "POPA", "KIM",
+            ]
+
+            private static func given(_ category: RaceCategory) -> [String] {
+                category == .women
+                    ? ["Ingrid", "Chloé", "Lena", "Elsa", "Giulia", "Marit", "Léa", "Anna", "Maja", "Sara"]
+                    : ["Erik", "Louis", "Jonas", "Nils", "Marco", "Sindre", "Paul", "Felix", "Oskar", "Luca"]
+            }
+
+            /// A draw from 0 to 1, the same for the same numbers on every run.
+            static func unit(_ numbers: Int...) -> Double {
+                var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+                for number in numbers { state = mix(state ^ UInt64(bitPattern: Int64(number))) }
+                return Double(state >> 11) / Double(UInt64(1) << 53)
+            }
+
+            /// SplitMix64's finaliser.
+            private static func mix(_ value: UInt64) -> UInt64 {
+                var z = value &+ 0x9E37_79B9_7F4A_7C15
+                z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+                z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+                return z ^ (z >> 31)
+            }
+        }
+    }
+#endif

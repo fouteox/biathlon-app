@@ -226,11 +226,10 @@
         var freshness: TimeInterval { 2 * max(1, clock.rate) }
     }
 
-    extension LiveRace.Athlete {
-        /// When the athlete passed `point`, `nil` before.
-        func date(at point: LiveRace.Point) -> Date? {
-            guard let start, let passing = passing(at: point) else { return nil }
-            return start + passing.time.seconds
+    extension LabModel {
+        /// When `athlete` passed `point`, `nil` before.
+        func date(of athlete: LiveRace.Athlete, at point: LiveRace.Point) -> Date? {
+            athlete.passing(at: point).flatMap { course.date(of: $0, by: athlete, in: race) }
         }
     }
 
@@ -300,7 +299,7 @@
             var rows: [String: Row] = [:]
             for athlete in race.athletes {
                 let passing = point.flatMap { athlete.passing(at: $0) }
-                let date = point.flatMap { athlete.date(at: $0) }
+                let date = point.flatMap { model.date(of: athlete, at: $0) }
                 rows[athlete.bib] = Row(
                     athlete: athlete, passing: passing,
                     shootings: point.flatMap { race.shootingSummary(of: athlete, at: $0) },
