@@ -176,7 +176,7 @@
                         LabRangeOverview(teams: shooting, style: .marked)
                             .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
                     } header: {
-                        Text(verbatim: "Pas de tir · \(labCount(shooting.count, "au tir", "au tir"))")
+                        Text(verbatim: LabRangeToggle.title(shooting.count))
                     }
                 }
                 Section {
@@ -224,7 +224,7 @@
         private func board(_ ids: [String], in order: LabFinalOrder, ghost: Bool = false) -> some View {
             LabBoard(
                 ids: ids, shape: order.shape(expanded: expanded), dissolves: true, animatesHeight: !ghost,
-                fresh: order.fresh.contains
+                folds: Set(ids.filter(order.folded)), fresh: order.fresh.contains
             ) { id in
                 if LabRangeBlocks.isBlock(id) {
                     block(id, in: order, ghost: ghost)
@@ -376,24 +376,7 @@
                 Text(verbatim: "Ordre de course")
                     .labProbed(LabShiftProbe.header)
                 Spacer()
-                Button {
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { rangeOpen.toggle() }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "scope")
-                        Text(
-                            verbatim: dynamicTypeSize.isAccessibilitySize
-                                ? "\(shooting.count)" : "\(shooting.count) au tir"
-                        )
-                        .monospacedDigit()
-                        Image(systemName: rangeOpen ? "chevron.up" : "chevron.down")
-                            .imageScale(.small)
-                    }
-                }
-                .font(.subheadline)
-                .textCase(nil)
-                .accessibilityLabel(Text(verbatim: rangeOpen ? "Masquer le pas de tir" : "Afficher le pas de tir"))
-                .accessibilityValue(Text(verbatim: labCount(shooting.count, "au tir", "au tir")))
+                LabRangeToggle(count: shooting.count, open: $rangeOpen)
             }
         }
 
