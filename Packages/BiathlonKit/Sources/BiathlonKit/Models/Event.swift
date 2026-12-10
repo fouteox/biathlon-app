@@ -9,6 +9,9 @@ public struct BiathlonEvent: Decodable, Identifiable, Hashable, Sendable {
     public let nation: String?
     /// The circuit whose calendar lists it, by its `Level`; `nil` for another level.
     public let circuit: Circuit?
+    /// The venue, as the IBU names it: "Hochfilzen", "Oestersund". The server finds the venue's
+    /// course by it (`server/src/courses.ts`).
+    public let organizer: String?
 
     enum CodingKeys: String, CodingKey {
         case id = "EventId"
@@ -17,6 +20,7 @@ public struct BiathlonEvent: Decodable, Identifiable, Hashable, Sendable {
         case endDate = "EndDate"
         case nation = "Nat"
         case level = "Level"
+        case organizer = "Organizer"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -27,6 +31,7 @@ public struct BiathlonEvent: Decodable, Identifiable, Hashable, Sendable {
         endDate = try c.decode(Date.self, forKey: .endDate)
         nation = try c.decodeIfPresent(String.self, forKey: .nation)
         circuit = try c.decodeLooseString(forKey: .level).flatMap(Circuit.init(level:))
+        organizer = try c.decodeLooseString(forKey: .organizer)
     }
 
     /// World Championships IDs end in `SWRLCH__` (`BT2425SWRLCH__`), World Cup

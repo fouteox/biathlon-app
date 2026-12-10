@@ -15,6 +15,17 @@ public struct Competition: Decodable, Identifiable, Hashable, Sendable {
     public let hasAnalysis: Bool
     /// Shootings of each athlete, or of each leg of a relay.
     public let shootingCount: Int?
+    /// The race's distance in kilometres, as the IBU writes it: "20", "7.5", a relay's "4x7.5";
+    /// empty for a single mixed relay.
+    public let km: String?
+    /// How the athletes set off: "I" one at a time, "P" in a pursuit, "M" all together.
+    public let startMode: String?
+    /// Each shooting of an athlete, or of a relay leg, prone or standing: "PS", "PPSS", "PSPS".
+    public let shootingPositions: String?
+    /// The rounds loaded by hand at each shooting once the magazine's five are fired: 3 in a relay.
+    public let spareRounds: Int?
+    /// The seconds a miss adds to the time, 60 in an individual; 0 where it costs a penalty loop.
+    public let penaltySeconds: Int?
 
     enum CodingKeys: String, CodingKey {
         case id = "RaceId"
@@ -28,6 +39,11 @@ public struct Competition: Decodable, Identifiable, Hashable, Sendable {
         case legCount = "NrLegs"
         case hasAnalysis = "HasAnalysis"
         case shootingCount = "NrShootings"
+        case km
+        case startMode = "StartMode"
+        case shootingPositions = "ShootingPositions"
+        case spareRounds = "NrSpareRounds"
+        case penaltySeconds = "PenaltySeconds"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -43,6 +59,11 @@ public struct Competition: Decodable, Identifiable, Hashable, Sendable {
         legCount = try c.decodeLooseInt(forKey: .legCount)
         hasAnalysis = try c.decodeIfPresent(Bool.self, forKey: .hasAnalysis) ?? false
         shootingCount = try c.decodeLooseInt(forKey: .shootingCount)
+        km = try c.decodeLooseString(forKey: .km)
+        startMode = try c.decodeLooseString(forKey: .startMode)
+        shootingPositions = try c.decodeLooseString(forKey: .shootingPositions)
+        spareRounds = try c.decodeLooseInt(forKey: .spareRounds)
+        penaltySeconds = try c.decodeLooseInt(forKey: .penaltySeconds)
     }
 
     /// Same rules as the server (`server/src/ibu.ts`), checked against the

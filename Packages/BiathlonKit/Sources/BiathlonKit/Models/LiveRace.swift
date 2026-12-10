@@ -23,14 +23,16 @@ public struct LiveRace: Decodable, Hashable, Sendable {
         case points, athletes
     }
 
-    /// The server also tells a point's shooting and relay leg: the app names shootings by their
-    /// order in the whole race instead (`LiveRace.number(of:)`).
+    /// The server also tells a point's shooting: the app names shootings by their order in the
+    /// whole race instead (`LiveRace.number(of:)`).
     public struct Point: Decodable, Hashable, Sendable, Identifiable {
         /// Its code in the source that times the race, unique in the race.
         public let id: String
         public let kind: Kind
-        /// Its distance from the start, in kilometres.
+        /// Its distance from the start, in kilometres: in a relay, from the start of its leg.
         public let km: Double?
+        /// The relay leg it belongs to, from 1; `nil` outside a relay.
+        public var leg: Int? = nil
 
         public enum Kind: String, Codable, Sendable {
             /// An intermediate on the course.
@@ -40,10 +42,11 @@ public struct LiveRace: Decodable, Hashable, Sendable {
             case finish
         }
 
-        init(id: String, kind: Kind, km: Double? = nil) {
+        init(id: String, kind: Kind, km: Double? = nil, leg: Int? = nil) {
             self.id = id
             self.kind = kind
             self.km = km
+            self.leg = leg
         }
     }
 
