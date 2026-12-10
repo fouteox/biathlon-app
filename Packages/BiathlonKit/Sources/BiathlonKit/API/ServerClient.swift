@@ -41,6 +41,24 @@ public struct ServerClient: Sendable {
         return try Self.decode(route) { try JSONDecoder().decode(AthleteIndexBody.self, from: data) }.athletes
     }
 
+    // MARK: Courses
+
+    /// The relief of a venue's loops, by our key for the venue or by its events' `Organizer`
+    /// (`BiathlonEvent.organizer`); `nil` for a venue the server has no data for, whose course is
+    /// taken as flat. The server lets a course be kept a day, which the default transport's HTTP
+    /// cache, `URLSession.shared`'s, does.
+    public func course(venue: String) async throws -> CourseRelief? {
+        let route = "v1/courses/\(venue)"
+        // One path component, whatever the name holds: "Le%20Grand%20Bornand", "%C3%96stersund".
+        let url = baseURL.appending(path: "v1/courses").appending(component: venue)
+        let (status, data) = try await perform(URLRequest(url: url))
+        switch status {
+        case 200: return try Self.decode(route) { try JSONDecoder().decode(CourseRelief.self, from: data) }
+        case 404: return nil
+        default: throw ServerError(status: status, body: data)
+        }
+    }
+
     // MARK: Live races
 
     /// The race's messages as it is run, over a WebSocket (`LiveRace` in server/src/liveRace.ts): the
