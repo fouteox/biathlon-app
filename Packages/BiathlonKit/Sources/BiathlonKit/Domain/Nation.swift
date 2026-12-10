@@ -4,7 +4,7 @@ public enum Nation {
     /// IOC codes (used by the IBU) to ISO 3166 codes, for flags: the 206 National Olympic
     /// Committees, with Kosovo's `XK` (not an ISO code, but a Unicode flag emoji), and
     /// Greenland, which the IBU names `GRL` though it has no Olympic committee.
-    private static let iso: [String: String] = [
+    static let iso: [String: String] = [
         "AFG": "AF", "ALB": "AL", "ALG": "DZ", "AND": "AD", "ANG": "AO", "ANT": "AG", "ARG": "AR", "ARM": "AM",
         "ARU": "AW", "ASA": "AS", "AUS": "AU", "AUT": "AT", "AZE": "AZ", "BAH": "BS", "BAN": "BD", "BAR": "BB",
         "BDI": "BI", "BEL": "BE", "BEN": "BJ", "BER": "BM", "BHU": "BT", "BIH": "BA", "BIZ": "BZ", "BLR": "BY",
@@ -46,10 +46,24 @@ public enum Nation {
         return String(String.UnicodeScalarView(letters.compactMap { Unicode.Scalar(127_397 + $0.value) }))
     }
 
-    /// The nation's name in the locale's language, from its ISO code, or the IOC code when
-    /// it has none (`AIN`, Individual Neutral Athletes).
+    /// CLDR's names, in the app's languages, for the regions Apple's data names otherwise: on iOS,
+    /// macOS and Linux alike, `CN` is "China mainland", « Chine continentale » in French and
+    /// "China, Festland" in German, where CLDR 48 has "China", « Chine » and "China". Every other
+    /// nation keeps the system's name, which is CLDR's: Taiwan and the United Kingdom, not the
+    /// IOC's "Chinese Taipei" and "Great Britain".
+    static let names: [String: [String: String]] = [
+        "CHN": ["en": "China", "fr": "Chine", "de": "China"]
+    ]
+
+    /// The nation's name in the locale's language: the country's when the system names its region
+    /// otherwise, else its region's from its ISO code, or the IOC code when it has none (`AIN`,
+    /// Individual Neutral Athletes).
     public static func localizedName(_ code: String, locale: Locale = .current) -> String {
-        iso[code.uppercased()].flatMap { locale.localizedString(forRegionCode: $0) } ?? code
+        let ioc = code.uppercased()
+        if let language = locale.language.languageCode?.identifier, let name = names[ioc]?[language] {
+            return name
+        }
+        return iso[ioc].flatMap { locale.localizedString(forRegionCode: $0) } ?? code
     }
 
     /// The nation's localized name preceded by its flag.
