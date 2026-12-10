@@ -117,6 +117,29 @@
             #expect(race.points.filter { $0.leg == 2 }.count == race.points.count / 4)
         }
 
+        /// Late in the race the weaker tire: by the order of the last range, the back third of those
+        /// who finish skis the last lap well slower than the first third, as at the Games of 2010 to
+        /// 2026, where it loses some 10 to 50 s in every format.
+        @Test(arguments: SampleRaceRun.Format.allCases, [RaceCategory.men, .women])
+        func theLastLapSpreadsTheField(format: SampleRaceRun.Format, category: RaceCategory) throws {
+            let run = SampleRaceRun(start: Self.start, format: format, category: category)
+            let race = run.race(at: run.end)
+            let leg = run.course.legs > 1 ? "L\(run.course.legs)-" : ""
+            let lastRange = try #require(race.points.first { $0.id == "\(leg)ST\(run.course.positions.count)" })
+            let finish = try #require(race.points.last)
+            let laps = race.athletes.compactMap { athlete -> (out: Duration, lap: TimeInterval)? in
+                guard athlete.irm == nil, let out = athlete.passing(at: lastRange),
+                    let end = athlete.passing(at: finish)
+                else { return nil }
+                return (out.time, (end.time - out.time).seconds)
+            }
+            .sorted { $0.out < $1.out }.map(\.lap)
+            let third = laps.count / 3
+            let first = laps.prefix(third).reduce(0, +) / Double(third)
+            let back = laps.suffix(third).reduce(0, +) / Double(third)
+            #expect(back - first >= 12)
+        }
+
         /// The truth moves on along the course, stays put on the range, and never passes the leg's end.
         @Test(arguments: SampleRaceRun.Format.allCases) func theTruthMovesOn(format: SampleRaceRun.Format) {
             let run = SampleRaceRun(start: Self.start, format: format)

@@ -532,6 +532,8 @@
                 let strength: Double
                 /// Metres a second on rolling terrain, the pace `times(of:lap:pace:)` skis the terrain at.
                 let speed: Double
+                /// How much of that pace they have lost by the race's last lap, tiring as it goes on.
+                let fade: Double
                 /// The chance each round hits, prone and standing.
                 let prone: Double
                 let standing: Double
@@ -547,12 +549,19 @@
                 let speed =
                     (men ? 7.45 : 6.4) * (1 - Self.spread(of: format, category: category) * strength)
                     * (1 + 0.01 * (Self.unit(index, 6) - 0.5))
+                // The weaker tire as the race goes on, the best quarter of the field not at all: by its
+                // last lap the weakest man has lost some 5 % of his pace, the weakest woman 6 %. So the
+                // last lap spreads a field as at the Games of 2010 to 2026, where the back third by the
+                // order of the last range skis it some 25 to 40 s slower than the first third in a
+                // sprint, 10 to 40 in a pursuit or a mass start, 20 to 50 in an individual. Those set
+                // apart to be lapped, who shoot worse than any, keep their pace.
+                let fade = accuracy == nil ? (men ? 0.05 : 0.06) * max(0, min(strength, 1) - 0.25) / 0.75 : 0
                 // Some 85 % of rounds hit prone and 77 % standing, as in the World Cup's pursuits
                 // and the Games' mass starts and pursuits of 2022 and 2026: about 3.7 misses a race,
                 // half the field clean at the first shooting; a mass start's thirty, side by side on
                 // the range, miss more standing (Heinrich et al. 2022), some 1.5 times a shooting.
                 return Form(
-                    index: index, leg: leg, strength: strength, speed: speed,
+                    index: index, leg: leg, strength: strength, speed: speed, fade: fade,
                     prone: accuracy ?? (0.9 - 0.1 * Self.unit(index, 7)),
                     standing: accuracy ?? (0.84 - 0.14 * Self.unit(index, 8) - (format == .massStart ? 0.06 : 0)))
             }
@@ -625,11 +634,21 @@
             }
 
             /// How long each part of lap `lap` takes `form` alone, `partMetres` at a time over the
-            /// terrain (`times(of:lap:pace:)`): a little slower each lap, and never quite the same on two.
+            /// terrain (`times(of:lap:pace:)`): a little slower each lap, the weaker slower still as the
+            /// race goes on, and never quite the same on two.
             private func parts(_ form: Form, lap: Int) -> [TimeInterval] {
+                // How far into the race the lap sets off, from 0 on the first to 1 on the last, the
+                // fade telling most on the last laps: a relay's legs count as one race, its field
+                // stringing out leg after leg, its first legs hardly tiring.
+                let laps = course.legs * course.lapsPerLeg
+                let progress = Double((form.leg - 1) * course.lapsPerLeg + lap - 1) / Double(max(laps - 1, 1))
+                // Head to head, the race's last lap is fought: some find more, others give in.
+                let fought = course.timesFromFirstStart && form.leg == course.legs && lap == course.lapsPerLeg
                 let pace =
                     form.speed * Self.lapFactor(lap, headToHead: course.timesFromFirstStart)
                     * (1 + 0.015 * (Self.unit(form.index, lap, 9) - 0.5))
+                    * (1 - form.fade * pow(progress, 1.5))
+                    * (fought ? 1 + 0.06 * (Self.unit(form.index, form.leg, 31) - 0.5) : 1)
                 return times(of: form.index, lap: lap, pace: pace).enumerated().map { number, seconds in
                     seconds / (1 + 0.03 * (Self.unit(form.index, lap, number, 10) - 0.5))
                 }
@@ -800,15 +819,17 @@
 
             /// How much slower on rolling terrain than the best the weakest of the field skis, which a
             /// climb nearly doubles: a mass start's thirty are the best, the closest, a pursuit's
-            /// sixty the sprint's best, a relay's nations closer than a sprint's whole field. The best
+            /// sixty the sprint's best, a relay's men closer than a sprint's whole field. The best
             /// men ski closer than the best women: in the World Cup's pursuits, the 10th and the 20th
             /// fastest of the first thirty on the course lose some 1.7 and 2.7 % to the fastest man,
-            /// 3.3 and 5.2 % to the fastest woman (the data of Luchsinger et al. 2020).
+            /// 3.3 and 5.2 % to the fastest woman (the data of Luchsinger et al. 2020). The women's
+            /// relays are the furthest apart: at the Games of 2010 to 2022 their anchors' last laps
+            /// spread some 17 to 21 s about their mean, the men's 10 to 24 s.
             static func spread(of format: Format, category: RaceCategory) -> Double {
                 let women = category == .women
                 return switch format {
                 case .massStart: women ? 0.045 : 0.03
-                case .relay: women ? 0.065 : 0.055
+                case .relay: women ? 0.09 : 0.055
                 case .pursuit: women ? 0.07 : 0.045
                 default: 0.07
                 }
