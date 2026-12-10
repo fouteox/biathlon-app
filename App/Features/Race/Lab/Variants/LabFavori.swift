@@ -311,15 +311,17 @@
                     .frame(width: rankWidth, alignment: .leading)
                 NationMark(code: favorite.nation)
                 VStack(alignment: .leading, spacing: 1) {
+                    // On one line, the athlete giving way, then the name: as wide as they would be,
+                    // they pushed the pin past the screen's edges at the accessibility sizes.
                     HStack(spacing: 6) {
                         RowName(name: favorite.name, highlighted: true)
-                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(1)
                         if let athlete = favorite.athlete {
                             Text(verbatim: "· \(athlete)")
                                 .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: true, vertical: false)
                         }
                     }
+                    .lineLimit(1)
                     HStack(spacing: 6) {
                         if !targetsBeside, let targets = favorite.targets {
                             LabTargets(targets: targets, shooting: favorite.shooting, font: .caption)
