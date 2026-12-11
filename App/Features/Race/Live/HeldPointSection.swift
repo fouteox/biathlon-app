@@ -397,23 +397,26 @@ struct HeldPointLine: View {
 
 extension LiveRace {
     /// A point's name in words, as `Text(timingPoint:number:km:)` shows it: "Shooting 2", "7.5 km",
-    /// "Finish".
-    func name(of point: Point) -> String {
+    /// "Finish". In `locale`'s language.
+    func name(of point: Point, locale: Locale = .current) -> String {
+        var name: LocalizedStringResource
         switch point.kind {
         case .split:
             if let km = point.km {
-                Measurement(value: km, unit: UnitLength.kilometers).formatted(
+                return Measurement(value: km, unit: UnitLength.kilometers).formatted(
                     .measurement(
                         width: .abbreviated, usage: .asProvided,
-                        numberFormatStyle: .number.precision(.fractionLength(0...1))))
-            } else {
-                String(localized: "Split \(number(of: point))")
+                        numberFormatStyle: .number.precision(.fractionLength(0...1))
+                    ).locale(locale))
             }
+            name = LocalizedStringResource("Split \(number(of: point))")
         case .shooting:
-            String(localized: "Shooting \(number(of: point))")
+            name = LocalizedStringResource("Shooting \(number(of: point))")
         case .finish:
-            String(localized: "Finish")
+            name = LocalizedStringResource("Finish")
         }
+        name.locale = locale
+        return String(localized: name)
     }
 }
 

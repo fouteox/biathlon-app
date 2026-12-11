@@ -3,15 +3,18 @@ import SwiftUI
 
 /// What the navigation bar's subtitle says of a race being run. When the race last changed, "Updated at
 /// 2:31 PM"; for a minute after an update a board fades into rather than slides through, as it moves
-/// more than the eye follows (`StandingsMove.isToldInWords`), what that update did: "Shooting 1: 10
-/// moved · MARTEL H. ▼10". Always there while the race is live, so that the bar never changes height,
-/// and in sight whatever the scroll, over no row. Nothing ticks: the subtitle changes only as the race
-/// does, and once the minute is over.
+/// more than the eye follows (`StandingsMove.isToldInWords`), what that update did, the athlete first:
+/// "MARTEL H. ▼10 · Shooting 1". Always there while the race is live, so that the bar never changes
+/// height, and in sight whatever the scroll, over no row. Nothing ticks: the subtitle changes only as
+/// the race does, and once the minute is over.
 ///
+/// The system's subtitle cannot measure its room, so the words are made to fit it: 231 points at the
+/// default text size on the narrowest iPhone, 375 points wide, in each language, a long name such as
+/// "LUNDQVIST E." included (`Words.room`). At larger sizes the tail gives way first, never the athlete.
 /// The words say what the update did, never a rank, which a later update may change while the rows
-/// show it as it is. VoiceOver hears the whole phrase once, after whatever it is saying, no more than
-/// once every eight seconds: the subtitle keeps it for whoever looks for it, read as shown, since the
-/// system's subtitle takes no label of its own.
+/// show it as it is. VoiceOver hears the whole phrase in full once, after whatever it is saying, no
+/// more than once every eight seconds: the subtitle keeps the short one for whoever looks for it, read
+/// as shown, since the system's subtitle takes no label of its own.
 ///
 /// The system's subtitle, with one guard: under iOS 27.2 a subtitle set to a text as long as the one it
 /// shows grows past the bar (`SubtitleText`).
@@ -76,11 +79,19 @@ import SwiftUI
 extension LiveSubtitle {
     /// An update told in words: short for the subtitle, whole for VoiceOver.
     struct Words: Equatable {
-        /// "Shooting 1: 10 moved · MARTEL H. ▼10", "Finish: 4 new times in 43 sec · incl. MARTEL H.".
+        /// The athlete first, then where: "MARTEL H. ▼10 · Shooting 1", "STRAND O. leads · 10 km +1".
         let text: String
-        /// "Shooting 1: 10 moved. MARTEL H., loses 10 places", "Finish: 4 new times in 43 seconds.
+        /// "Shooting 1: 10 moved. MARTEL H., loses 10 places", "10 km: 4 new times in 43 seconds.
         /// MARTEL H., rank 7".
         let spoken: String
+
+        /// The subtitle's room at the default text size on the narrowest iPhone, 375 points wide: the
+        /// bar's width but 72 points each side, for its buttons, measured under iOS 27.2. The words
+        /// are made to fit it.
+        static let room: CGFloat = 231
+        /// From this silence of the feed on, the subtitle says how long it was rather than where: the
+        /// update then tells what the reader missed. Shorter, the feed only paused.
+        static let longSilence: TimeInterval = 60
 
         /// `summary` in words, in `locale`'s language: the rows its ids name as `names` has them, at the
         /// point held at the ranks of `ranks`. `nil` for rows out of the race and a later point with
@@ -89,54 +100,78 @@ extension LiveSubtitle {
             _ summary: UpdateSummary, in race: LiveRace, names: [String: String], ranks: [String: Int] = [:],
             locale: Locale = .current
         ) {
-            func point(_ id: String?) -> String? { race.points.first { $0.id == id }.map(race.name(of:)) }
+            func point(_ id: String?) -> String? {
+                race.points.first { $0.id == id }.map { race.name(of: $0, locale: locale) }
+            }
             func duration(_ silence: TimeInterval, _ width: Duration.UnitsFormatStyle.UnitWidth) -> String {
                 Duration.seconds(silence.rounded()).formatted(
                     .units(allowed: [.hours, .minutes, .seconds], width: width).locale(locale))
             }
+            /// A long silence of the feed, in minutes: "2 min".
+            func long(_ silence: TimeInterval?) -> String? {
+                guard let silence, silence >= Self.longSilence else { return nil }
+                return Duration.seconds(silence).formatted(
+                    .units(allowed: [.hours, .minutes], width: .abbreviated, maximumUnitCount: 1).locale(locale))
+            }
             switch summary {
             case .reordered(let count, let id, let silence, let standout):
                 guard count > 0 else { return nil }
-                let what = { (width: Duration.UnitsFormatStyle.UnitWidth) in
-                    String(
-                        localized: .moved(
-                            count, at: point(id), after: silence.map { duration($0, width) }, locale: locale))
-                }
+                let point = point(id)
                 let who = standout.flatMap { standout in names[standout.id].map { (standout, $0) } }
-                self.init(
-                    what(.abbreviated), what(.wide),
-                    who: who.map { Self.moved($1, $0.role, places: $0.places, spoken: false, locale: locale) },
-                    spoken: who.map { Self.moved($1, $0.role, places: $0.places, spoken: true, locale: locale) })
+                let spoken = String(
+                    localized: .moved(count, at: point, after: silence.map { duration($0, .wide) }, locale: locale))
+                let spokenWho = who.map { Self.moved($1, $0.role, places: $0.places, spoken: true, locale: locale) }
+                // The athlete and their move, then where, or how long the feed said nothing; without
+                // one, how many moved.
+                let text: String
+                if let who {
+                    let when = long(silence).map { String(localized: .during($0, locale: locale)) }
+                    text = Self.joined(
+                        Self.moved(who.1, who.0.role, places: who.0.places, spoken: false, locale: locale),
+                        when ?? point)
+                } else {
+                    text = String(localized: .moved(count, at: point, after: long(silence), locale: locale))
+                }
+                self.init(text: text, spoken: Self.sentences(spoken, spokenWho))
             case .timed(let count, let id, let silence, let standout):
                 guard count > 0, let point = point(id) else { return nil }
-                let what = { (width: Duration.UnitsFormatStyle.UnitWidth) in
-                    String(
-                        localized: .newTimes(
-                            count, at: point, after: silence, width: width, locale: locale))
-                }
                 let name = standout.flatMap { names[$0.id] }
-                // Who leads at the point, or the favourite among the new times; aloud, their rank there,
-                // said at once.
+                // Who leads at the point, or the favourite among the new times; the best placed of the
+                // others only aloud. Then the point and how many new times, or how long the feed said
+                // nothing, the point held being on screen.
                 let who: String? =
                     switch standout?.role {
-                    case .favorite: name.map { String(localized: .including($0, locale: locale)) }
+                    case .favorite: name
                     case .leader: name.map { String(localized: .leads($0, locale: locale)) }
                     case .mover, nil: nil
                     }
+                let what = String(localized: .briefNewTimes(count, at: point, after: long(silence), locale: locale))
+                let spoken = String(
+                    localized: .newTimes(count, at: point, after: silence, width: .wide, locale: locale))
+                // Aloud, their rank there, said at once.
                 let rank = standout.flatMap { ranks[$0.id] }
-                let spoken = name.flatMap { name in
+                let spokenWho = name.flatMap { name in
                     rank.map { String(localized: .ranked(name, rank: $0, locale: locale)) }
                 }
-                self.init(what(.abbreviated), what(.wide), who: who, spoken: spoken)
+                self.init(text: Self.joined(who, what), spoken: Self.sentences(spoken, spokenWho))
             case .out, .newPoint:
                 return nil
             }
         }
 
-        /// What, then who.
-        private init(_ text: String, _ spoken: String, who: String?, spoken whoSpoken: String?) {
-            self.text = who.map { "\(text) · \($0)" } ?? text
-            self.spoken = whoSpoken.map { "\(spoken). \($0)" } ?? spoken
+        private init(text: String, spoken: String) {
+            self.text = text
+            self.spoken = spoken
+        }
+
+        /// "MARTEL H. ▼10 · Shooting 1".
+        private static func joined(_ parts: String?...) -> String {
+            parts.compactMap(\.self).joined(separator: " · ")
+        }
+
+        /// "Shooting 1: 10 moved. MARTEL H., loses 10 places".
+        private static func sentences(_ what: String, _ who: String?) -> String {
+            who.map { "\(what). \($0)" } ?? what
         }
 
         /// Head to head, who an update moved: "MARTEL H. ▼10", aloud "MARTEL H., loses 10 places"; a
@@ -235,14 +270,38 @@ extension LocalizedStringResource {
         return resource
     }
 
-    /// The reader's favourite among new times told in words, in the navigation bar's subtitle:
-    /// "incl. MARTEL H.". In `locale`'s language.
-    static func including(_ name: String, locale: Locale = .current) -> LocalizedStringResource {
+    /// When the feed said nothing a long while, how long, in place of a point in the navigation bar's
+    /// subtitle: "MARTEL H. ▼10 · in 2 min". In `locale`'s language.
+    static func during(_ silence: String, locale: Locale = .current) -> LocalizedStringResource {
         var resource = LocalizedStringResource(
-            "incl. \(name)",
+            "subtitle.during", defaultValue: "in \(silence)",
             comment:
-                "In the navigation bar's subtitle of an interval start being run, after new times told in words: the reader's favourite is among them. Short. The argument is the athlete."
+                "In the navigation bar's subtitle of a race being run, head to head, after an athlete and their move, as an update after the feed said nothing a long while moves more rows than the eye follows. Short. The argument is how long the feed said nothing: 2 min."
         )
+        resource.locale = locale
+        return resource
+    }
+
+    /// New times at the point held told in words, in the navigation bar's subtitle: the point and how
+    /// many, "10 km +4"; after the feed said nothing a long while, how long rather than the point, on
+    /// screen already, "+4 in 2 min". In `locale`'s language.
+    static func briefNewTimes(_ count: Int, at point: String, after silence: String?, locale: Locale = .current)
+        -> LocalizedStringResource
+    {
+        var resource =
+            if let silence {
+                LocalizedStringResource(
+                    "subtitle.newTimesAfterSilence", defaultValue: "+\(count) in \(silence)",
+                    comment:
+                        "In the navigation bar's subtitle of an interval start being run, as new times at the point held move more rows than the eye follows, after the feed said nothing a long while. Short. The arguments are how many new times and how long the feed said nothing: +4 in 2 min."
+                )
+            } else {
+                LocalizedStringResource(
+                    "subtitle.newTimes", defaultValue: "\(point) +\(count)",
+                    comment:
+                        "In the navigation bar's subtitle of an interval start being run, as new times at the point held move more rows than the eye follows. Short. The arguments are the point and how many new times: 10 km +4."
+                )
+            }
         resource.locale = locale
         return resource
     }

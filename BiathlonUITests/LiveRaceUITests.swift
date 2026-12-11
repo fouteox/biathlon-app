@@ -244,30 +244,70 @@ final class LiveRaceUITests: XCTestCase {
     }
 
     /// The navigation bar's subtitle says when the race last changed, and for a minute what an update
-    /// the standings fade into rather than slide through did.
+    /// the standings fade into rather than slide through did, whole at the default text size.
     @MainActor func testTheSubtitleTellsAnUpdateTheStandingsFadeInto() throws {
-        // Ten times faster (`--sample-speed`): holding the third split, at 10 km, the fastest athlete
-        // comes first there at about 48 s from eight rows down, after the feed said nothing 43 s: too far
-        // to slide, the standings fade (`SampleLiveRace`).
         let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live", "--sample-speed", "10"])
         let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
         XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
         accessory.tap()
-        let subtitle = app.liveSubtitle(beginning: "Updated at ")
-        XCTAssertTrue(subtitle.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        XCTAssertTrue(app.liveSubtitle(beginning: "Updated at ").waitForExistence(timeout: XCUIApplication.dataTimeout))
 
-        let point = app.buttons["timing-point"]
-        XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        point.tap()
-        app.buttons["10 km"].tap()
-        XCTAssertTrue(app.heldPoint("10 km").waitForExistence(timeout: 5))
-        let told = app.liveSubtitle(beginning: "10 km: ")
-        XCTAssertTrue(told.waitForExistence(timeout: 90), "Never told in the subtitle")
-        let words = told.label.replacingOccurrences(of: Self.zeroWidthSpace, with: "")
-        XCTAssertNotNil(words.wholeMatch(of: /10 km: \d+ new times? in \d+ sec · .+ leads/), words)
+        let words = try toldHoldingTenKilometres(in: app)
+        XCTAssertNotNil(words.wholeMatch(of: /.+ leads · 10 km \+\d+/), words)
         keepScreenshot(of: app, named: "Live race, an update told in the subtitle")
 
         try app.performAccessibilityAudit(for: Self.auditTypes)
+    }
+
+    /// In French and in German, the update told fits the subtitle as well.
+    @MainActor func testTheSubtitleTellsAnUpdateInFrenchAndGerman() throws {
+        for (language, region, leads) in [("fr", "fr_FR", "en tête"), ("de", "de_DE", "führt")] {
+            let app = XCUIApplication()
+            app.launchArguments += [
+                "-AppleLanguages", "(\(language))", "-AppleLocale", region, "--sample-data", "--sample-live",
+                "--sample-speed", "10",
+            ]
+            app.launch()
+            let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+            XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+            accessory.tap()
+
+            let words = try toldHoldingTenKilometres(in: app)
+            XCTAssertTrue(words.contains(" \(leads) · 10 km +"), words)
+            keepScreenshot(of: app, named: "Live race, an update told in the subtitle (\(language))")
+            app.terminate()
+        }
+    }
+
+    /// Holds the third split, at 10 km, until the subtitle tells an update, whole, and returns its words,
+    /// spaces as plain spaces.
+    @MainActor private func toldHoldingTenKilometres(in app: XCUIApplication) throws -> String {
+        // Ten times faster (`--sample-speed`): the fastest athlete comes first at 10 km at about 48 s
+        // from eight rows down, after the feed said nothing 43 s: too far to slide, the standings fade
+        // (`SampleLiveRace`).
+        let point = app.buttons["timing-point"]
+        XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        point.tap()
+        let tenKilometres = NSPredicate(format: "label MATCHES %@", "10.km")
+        app.buttons.matching(tenKilometres).firstMatch.tap()
+        let held = app.buttons.matching(identifier: "timing-point").matching(
+            NSPredicate(format: "value MATCHES %@", "10.km"))
+        XCTAssertTrue(held.firstMatch.waitForExistence(timeout: 5))
+        let told = app.navigationBars.staticTexts.matching(NSPredicate(format: "label MATCHES %@", ".+ · 10.km \\+.*"))
+            .firstMatch
+        XCTAssertTrue(told.waitForExistence(timeout: 90), "Never told in the subtitle")
+        let words = told.label.replacingOccurrences(of: Self.zeroWidthSpace, with: "")
+            .replacing(/[\u{00A0}\u{202F}]/, with: " ")
+
+        // Whole: the system's subtitle, cut, takes all the room between the bar's buttons but 16 points
+        // each side.
+        let buttons = app.navigationBars.firstMatch.buttons.allElementsBoundByIndex.map(\.frame)
+            .sorted { $0.minX < $1.minX }
+        let first = try XCTUnwrap(buttons.first)
+        let last = try XCTUnwrap(buttons.last)
+        let room = last.minX - first.maxX - 32
+        XCTAssertLessThan(told.frame.width, room, "\(words) is cut")
+        return words
     }
 
     /// At the largest text size, the subtitle keeps its size from one text to the next as long, "Updated

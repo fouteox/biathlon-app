@@ -1486,23 +1486,6 @@
         }
       }
     },
-    "incl. %@": {
-      "comment": "In the navigation bar's subtitle of an interval start being run, after new times told in words: the reader's favourite is among them. Short. The argument is the athlete.",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "darunter %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "dont %@"
-          }
-        }
-      }
-    },
     "Individual": {
       "localizations": {
         "de": {
@@ -3043,6 +3026,75 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "subtitle.during": {
+      "comment": "In the navigation bar's subtitle of a race being run, head to head, after an athlete and their move, as an update after the feed said nothing a long while moves more rows than the eye follows. Short. The argument is how long the feed said nothing: 2 min.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "in %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "in %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "en %@"
+          }
+        }
+      }
+    },
+    "subtitle.newTimes": {
+      "comment": "In the navigation bar's subtitle of an interval start being run, as new times at the point held move more rows than the eye follows. Short. The arguments are the point and how many new times: 10 km +4.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ +%2$lld"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ +%2$lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ +%2$lld"
+          }
+        }
+      }
+    },
+    "subtitle.newTimesAfterSilence": {
+      "comment": "In the navigation bar's subtitle of an interval start being run, as new times at the point held move more rows than the eye follows, after the feed said nothing a long while. Short. The arguments are how many new times and how long the feed said nothing: +4 in 2 min.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%1$lld in %2$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%1$lld in %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%1$lld en %2$@"
           }
         }
       }
