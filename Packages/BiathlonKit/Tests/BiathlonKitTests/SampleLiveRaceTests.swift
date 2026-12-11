@@ -70,16 +70,35 @@
             #expect(live.athletes.allSatisfy { $0.shootings.count == race.shootings })
         }
 
-        /// One at a time too, each split halfway round its lap as the race's format has the laps, so
-        /// that the track places the athletes on the race's course: none past the finish.
-        @Test(arguments: [RaceKind.menSprint, .womenSprint, .menPursuit, .womenPursuit])
+        /// One at a time too, a split halfway round each lap as the race's format has the laps, so
+        /// that the track places the athletes on the race's course: none past the finish, nor a lap
+        /// short of it, a mass start 60's six laps for four shootings.
+        @Test(arguments: [RaceKind.menSprint, .womenSprint, .menPursuit, .womenPursuit, .menMassStart60])
         func eachSplitIsHalfwayRoundItsLap(kind: RaceKind) throws {
             let race = Self.race(kind)
             let format = try #require(Self.circuitsRace(kind).raceFormat)
             let lapKm = try #require(format.lapKm)
+            let laps = try #require(format.laps.first)
             let splits = race.race(at: race.start).points.filter { $0.kind == .split }.compactMap(\.km)
-            #expect(splits == (1...race.shootings + 1).map { (Double($0) - 0.5) * lapKm })
-            #expect(splits.allSatisfy { $0 < Double(format.laps.first ?? 0) * lapKm })
+            #expect(splits == (1...laps).map { (Double($0) - 0.5) * lapKm })
+            #expect(splits.allSatisfy { $0 < Double(laps) * lapKm })
+        }
+
+        /// One at a time, a mass start 60 runs its six laps, its first range after the second for the
+        /// sample's bibs, as the track has them: each athlete passes the points in the order the track
+        /// lays them along the course, the finish last, after the sixth lap's split.
+        @Test(arguments: [RaceKind.menMassStart60, .womenMassStart60])
+        func aMassStart60RunsTheLapsTheTrackHas(kind: RaceKind) throws {
+            let race = Self.race(kind)
+            let course = try #require(Self.circuitsRace(kind).raceFormat.flatMap(TrackCourse.init(format:)))
+            #expect(course.laps == 6)
+            let live = race.race(at: race.start + 3 * 3_600)
+            for athlete in live.athletes {
+                let passed = athlete.passings.sorted { $0.time < $1.time }.map(\.point)
+                #expect(passed == course.route(of: athlete.bib, in: live).map(\.point), "\(athlete.bib)")
+                #expect(passed.suffix(2) == ["I6", "finish"], "\(athlete.bib)")
+                #expect(athlete.shootings.count == 4)
+            }
         }
 
         /// The live race's connection starts with the race as it is; any other race has nothing to tell.
