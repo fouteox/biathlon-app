@@ -222,10 +222,12 @@ public final class TrackEstimator {
 
     // MARK: Plans
 
-    /// What the race told of the athlete of `bib` by `second`.
+    /// What the race told of the athlete of `bib` by `second`, kept for the updates after; past the
+    /// update's second, which a later update may tell more of, drawn afresh each time.
     private func plan(of run: Run, _ bib: String, by second: Int) -> Plan {
         let key = Key(bib: bib, value: second)
-        if let plan = plans[key] { return plan }
+        let kept = race.updatedAt.map { second <= Int($0.timeIntervalSince1970.rounded(.down)) } ?? true
+        if kept, let plan = plans[key] { return plan }
         let cutoff = Date(timeIntervalSince1970: TimeInterval(second))
         let passed = run.passedCount(by: cutoff)
         let plan: Plan
@@ -242,7 +244,7 @@ public final class TrackEstimator {
         } else {
             plan = .waiting
         }
-        plans[key] = plan
+        if kept { plans[key] = plan }
         return plan
     }
 
@@ -503,9 +505,18 @@ public final class TrackEstimator {
     /// or sooner. It never moves back but for a correction too large to catch up so, or of a plan
     /// that nears a point the athlete is late at, and then slowly.
     private func blended(_ bib: String, run: Run, at date: Date, done: Bool, reached: Int) -> TrackPlacement {
-        let latest = Int(min(date, race.updatedAt ?? date).timeIntervalSince1970.rounded(.down))
+        let updated = Int(min(date, race.updatedAt ?? date).timeIntervalSince1970.rounded(.down))
+        // A plan counts the passings by its whole second: one the update tells within its last second,
+        // or for after it, the clocks apart, counts from the next, and the plans run on to the latest
+        // such second `date` has reached, the dot moving on from where it was. Else the race's last
+        // finish, which no update follows, leaves the dot short of the line.
+        var latest = updated
+        for passing in run.passed {
+            let second = Int(passing.timeIntervalSince1970.rounded(.up))
+            if second > latest, TimeInterval(second) <= date.timeIntervalSince1970 { latest = second }
+        }
         var changes: [(second: Int, plan: Plan)] = []
-        for second in (latest - 2 * Self.window)...latest {
+        for second in (updated - 2 * Self.window)...latest {
             let plan = plan(of: run, bib, by: second)
             if changes.last?.plan != plan { changes.append((second, plan)) }
         }
