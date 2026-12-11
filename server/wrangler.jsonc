@@ -47,7 +47,7 @@
   ],
   // Requests per minute and client IP address, counted in each Cloudflare location (src/index.ts):
   // the reads of the IBU archive the cache can't answer, the App Attest challenges, and the
-  // connections to a live race.
+  // connections to a live race with the reads of a stored race the cache can't answer.
   "ratelimits": [
     { "name": "ARCHIVE_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } },
     { "name": "CHALLENGE_RATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },

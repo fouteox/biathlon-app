@@ -46,6 +46,12 @@ export interface LiveAthlete {
   start?: number;
   /** Why the athlete is out of the race: DNF, DNS, DSQ, LAP… */
   irm?: string;
+  /**
+   * When the race's object first knew the athlete out of the race (`irm`), in milliseconds since
+   * 1970: no source dates it. It never changes after, whether `irm` changes or a ruling clears
+   * it: without `irm`, it means nothing.
+   */
+  outAt?: number;
   /** The points passed, in race order. */
   passings: LivePassing[];
   /** The shootings begun, in order: the last one is still under way unless `done`. */
@@ -96,9 +102,10 @@ export interface LiveUpdate {
  * only the athletes that changed, each whole. `updatedAt` is the time of the last change, in
  * milliseconds since 1970, absent before the first.
  */
-export type LiveMessage =
-  | { type: "race"; race: LiveRaceState; updatedAt?: number }
-  | { type: "athletes"; athletes: LiveAthlete[]; updatedAt: number };
+export type LiveMessage = RaceMessage | { type: "athletes"; athletes: LiveAthlete[]; updatedAt: number };
+
+/** The whole race: also what `GET /v1/races/:raceId/race` serves (src/index.ts). */
+export type RaceMessage = { type: "race"; race: LiveRaceState; updatedAt?: number };
 
 /** The finish, the only point the results tell of. */
 const FINISH: LivePoint = { id: "finish", kind: "finish" };
@@ -320,8 +327,9 @@ const FED_AT_STEP_MS = 30_000;
 export type LiveSource = "feed" | "results";
 
 /**
- * The results tell less than the feed: they don't replace a race the feed handed anything this
- * recently, which it does each cron run while it follows the race. Once it stops, they do again.
+ * The results tell less than the feed: they tell nothing of a race the feed handed anything this
+ * recently, which it does each cron run while it follows the race. Once it stops, they tell a
+ * race the feed built only who is out and the ranks and gaps at the finish (`resultsOnFeedRace`).
  */
 export const FEED_FRESH_MS = 3 * 60_000;
 
@@ -330,10 +338,12 @@ export const FEED_FRESH_MS = 3 * 60_000;
  * tell it (`update`), and sends each change to the app's WebSockets, which it accepts with the
  * Hibernation API: between two changes the object leaves memory, and the connections bill no
  * duration (https://developers.cloudflare.com/durable-objects/best-practices/websockets/).
- * The race outlives the object in its storage, for a new connection to start from. Its sources are
- * the IBU's live feed while it follows the race (src/liveFeed.ts), and otherwise the race's
- * results, which the Live Activity hands on (src/raceActivity.ts). Each change of what the race's
- * Live Activity shows of it (`activityOf`) goes to the activity at once.
+ * The race outlives the object in its storage, for a new connection to start from, and outlives
+ * the race itself, for the app to replay it (`race`): nothing deletes it, as a race takes some
+ * 0.2 MB at most of the Free plan's 5 GB. Its sources are the IBU's live feed while it follows the race
+ * (src/liveFeed.ts), and otherwise the race's results, which the Live Activity hands on
+ * (src/raceActivity.ts), and which never replace a race the feed built. Each change of what the
+ * race's Live Activity shows of it (`activityOf`) goes to the activity at once.
  */
 export class LiveRace extends DurableObject<Env> {
   /** Accepts the app's WebSocket, which the Worker checked is one, and sends it the race. */
@@ -346,20 +356,29 @@ export class LiveRace extends DurableObject<Env> {
 
   /**
    * Records what a source tells of the race, and sends what changed to the app and its Live
-   * Activity: the results only once the feed no longer follows the race (`FEED_FRESH_MS`).
+   * Activity: the results only once the feed no longer follows the race (`FEED_FRESH_MS`), and of
+   * a race the feed built, only who is out and the ranks and gaps at the finish.
    */
   async update(update: LiveUpdate, source: LiveSource = "results"): Promise<void> {
+    const storage = this.ctx.storage;
     const now = Date.now();
-    const fedAt = this.ctx.storage.kv.get<number>(FED_AT_KEY) ?? -Infinity;
+    const fedAt = storage.kv.get<number>(FED_AT_KEY);
+    const followed = fedAt !== undefined && now - fedAt < FEED_FRESH_MS;
     if (source === "feed") {
-      if (now - fedAt >= FED_AT_STEP_MS) this.ctx.storage.kv.put(FED_AT_KEY, now);
-    } else if (now - fedAt < FEED_FRESH_MS) return;
-    const message = applyUpdate(this.ctx.storage, update, now);
-    if (!message) return;
-    const text = JSON.stringify(message);
-    // A connection the object closed stays listed until the app answers its Close frame.
-    for (const socket of this.ctx.getWebSockets()) if (socket.readyState === WebSocket.OPEN) socket.send(text);
-    await this.showActivity();
+      if (fedAt === undefined || now - fedAt >= FED_AT_STEP_MS) storage.kv.put(FED_AT_KEY, now);
+    } else if (followed) return;
+    const stored = storedRace(storage);
+    const onFeedRace = source === "results" && fedAt !== undefined;
+    const message = applyUpdate(storage, onFeedRace ? resultsOnFeedRace(stored, update) : update, now, stored);
+    if (message) {
+      const text = JSON.stringify(message);
+      // A connection the object closed stays listed until the app answers its Close frame.
+      for (const socket of this.ctx.getWebSockets()) if (socket.readyState === WebSocket.OPEN) socket.send(text);
+    }
+    // Once the results tell a race the feed built, the activity shows their leaders, which it reads
+    // itself, as when they replaced the race: nothing of the race as it is run, until the feed is back.
+    if (onFeedRace) await this.showActivity(undefined);
+    else if (message || (source === "feed" && !followed)) await this.showActivity(activityOf(storedRace(storage)));
   }
 
   /** What the race's Live Activity shows of the race as it is run (`activityOf`), for the cron runs. */
@@ -367,12 +386,17 @@ export class LiveRace extends DurableObject<Env> {
     return this.ctx.storage.kv.get<LiveContent>(ACTIVITY_KEY);
   }
 
+  /** The race as stored, live or over, for the app's `GET` of it (src/index.ts); none before anything is known of it. */
+  race(): RaceMessage | undefined {
+    const message = raceMessage(this.ctx.storage);
+    return message.updatedAt === undefined ? undefined : message;
+  }
+
   /**
    * Hands the race's Live Activity (`RaceActivity.showLive`) what it shows of the race, when that
    * changed. A failure is logged: the next cron run shows it.
    */
-  private async showActivity(): Promise<void> {
-    const activity = activityOf(storedRace(this.ctx.storage));
+  private async showActivity(activity: LiveContent | undefined): Promise<void> {
     if (same(activity, this.activity())) return;
     if (!activity) {
       this.ctx.storage.kv.delete(ACTIVITY_KEY);
@@ -413,24 +437,29 @@ function storedRace(storage: DurableObjectStorage): StoredRace {
 }
 
 /** The whole race, as stored. */
-function raceMessage(storage: DurableObjectStorage): LiveMessage {
+function raceMessage(storage: DurableObjectStorage): RaceMessage {
   const { updatedAt, ...race } = storedRace(storage);
   return { type: "race", race, ...(updatedAt === undefined ? {} : { updatedAt }) };
 }
 
 /**
- * Stores what changed in `update` at `now`, and returns the message that tells the app: the
- * whole race when its points changed, otherwise the athletes that did; none when nothing did.
- * The athletes keep the order they came in.
+ * Stores what changed in `update` at `now` over the race `stored`, and returns the message that
+ * tells the app: the whole race when its points changed, otherwise the athletes that did; none
+ * when nothing did. The athletes keep the order they came in.
  */
-export function applyUpdate(storage: DurableObjectStorage, update: LiveUpdate, now: number): LiveMessage | undefined {
-  const stored = storedRace(storage);
+export function applyUpdate(
+  storage: DurableObjectStorage,
+  update: LiveUpdate,
+  now: number,
+  stored: StoredRace = storedRace(storage),
+): LiveMessage | undefined {
   const pointsChanged = update.points !== undefined && !same(update.points, stored.points);
   const athletes = [...stored.athletes];
   const index = new Map(athletes.map((athlete, position) => [athlete.bib, position]));
   const changed: LiveAthlete[] = [];
-  for (const athlete of update.athletes) {
-    const position = index.get(athlete.bib);
+  for (const told of update.athletes) {
+    const position = index.get(told.bib);
+    const athlete = withOutAt(told, position === undefined ? undefined : athletes[position], now);
     if (position !== undefined && same(athlete, athletes[position])) continue;
     changed.push(athlete);
     if (position === undefined) index.set(athlete.bib, athletes.push(athlete) - 1);
@@ -443,6 +472,52 @@ export function applyUpdate(storage: DurableObjectStorage, update: LiveUpdate, n
   return pointsChanged
     ? { type: "race", race, updatedAt: now }
     : { type: "athletes", athletes: changed, updatedAt: now };
+}
+
+/**
+ * The athlete a source tells, as stored: out of the race since the first update that told so
+ * (`outAt`), whatever the sources tell after it, which date nothing. The fields keep the order
+ * the sources write them in, `outAt` after `irm`, for `same` to compare them.
+ */
+function withOutAt(athlete: LiveAthlete, stored: LiveAthlete | undefined, now: number): LiveAthlete {
+  const { irm, outAt: told, passings, shootings, ...identity } = athlete;
+  const outAt = stored?.outAt ?? told ?? (irm ? now : undefined);
+  return {
+    ...identity,
+    ...(irm ? { irm } : {}),
+    ...(outAt === undefined ? {} : { outAt }),
+    passings,
+    shootings,
+  };
+}
+
+/**
+ * What the results tell of a race the feed built, which they don't replace: that would lose every
+ * point but the finish, and every shot. Of each athlete the feed knows, they tell their final word
+ * on whether the athlete is out (`irm`), and the rank and the gap at the finish: the times stay
+ * the feed's. An athlete the feed saw no finish of, as a feed lost before the end can miss, takes the
+ * results' finish whole. The feed's start list stands: the athletes it doesn't know are left out.
+ */
+function resultsOnFeedRace(race: LiveRaceState, results: LiveUpdate): LiveUpdate {
+  const finish = race.points.findLast((point) => point.kind === "finish");
+  const told = new Map(results.athletes.map((athlete) => [athlete.bib, athlete]));
+  return {
+    athletes: race.athletes.flatMap((athlete) => {
+      const result = told.get(athlete.bib);
+      if (!result) return [];
+      const ranked = result.passings.find((passing) => passing.point === FINISH.id);
+      const passings =
+        finish && ranked ? withFinish(athlete.passings, { ...ranked, point: finish.id }) : athlete.passings;
+      return [{ ...athlete, irm: result.irm, passings }];
+    }),
+  };
+}
+
+/** `passings` with the results' `finish`: its rank and gap in place of the feed's, the feed's time kept. */
+function withFinish(passings: LivePassing[], finish: LivePassing): LivePassing[] {
+  const at = passings.findIndex((passing) => passing.point === finish.point);
+  if (at === -1) return [...passings, finish];
+  return passings.with(at, { ...passings[at]!, rank: finish.rank, behind: finish.behind });
 }
 
 /** Whether two values hold the same JSON: the sources build theirs in the same order every time. */

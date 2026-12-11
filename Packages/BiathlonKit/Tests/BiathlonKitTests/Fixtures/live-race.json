@@ -111,7 +111,7 @@
         "shootings": []
       },
       {
-        "bib": "4", "ibuId": "BTSWE00000000014", "name": "LUND Elin", "shortName": "LUND E.", "nation": "SWE", "start": 1796908590000, "irm": "DNF",
+        "bib": "4", "ibuId": "BTSWE00000000014", "name": "LUND Elin", "shortName": "LUND E.", "nation": "SWE", "start": 1796908590000, "irm": "DNF", "outAt": 1796909190000,
         "passings": [{ "point": "I1", "time": 425400, "rank": 4, "behind": 30000 }],
         "shootings": [
           { "lane": 4, "shots": [false, true, false, true, false], "targets": [false, true, true, false, false], "penalties": 3, "done": true, "arrival": 1796909042100, "departure": 1796909079600 }
