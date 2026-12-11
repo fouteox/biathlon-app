@@ -506,14 +506,13 @@ public final class TrackEstimator {
     private func blended(_ bib: String, run: Run, at date: Date, done: Bool, reached: Int) -> TrackPlacement {
         let updated = Int(min(date, race.updatedAt ?? date).timeIntervalSince1970.rounded(.down))
         // A plan counts the passings by its whole second: one the update tells within its last second,
-        // or for after it, the clocks apart, counts from the next, and the plans run on to it once
-        // `date` is there, the dot moving on from where it was. Else the race's last finish, which no
-        // update follows, leaves the dot short of the line.
+        // or for after it, the clocks apart, counts from the next, and the plans run on to the latest
+        // such second `date` has reached, the dot moving on from where it was. Else the race's last
+        // finish, which no update follows, leaves the dot short of the line.
         var latest = updated
-        if let passed = run.passed.max().map({ Int($0.timeIntervalSince1970.rounded(.up)) }), passed > latest,
-            date.timeIntervalSince1970 >= TimeInterval(passed)
-        {
-            latest = passed
+        for passing in run.passed {
+            let second = Int(passing.timeIntervalSince1970.rounded(.up))
+            if second > latest, TimeInterval(second) <= date.timeIntervalSince1970 { latest = second }
         }
         var changes: [(second: Int, plan: Plan)] = []
         for second in (updated - 2 * Self.window)...latest {

@@ -325,6 +325,24 @@ struct TrackEstimatorTests {
         }
     }
 
+    /// Passings the feed tells for after its update, the clocks apart, each count once the date
+    /// reaches them: between two, the athlete is past the first and short of the second.
+    @Test func countsEachPassingToldForAfterTheUpdateAsTheDateReachesIt() throws {
+        let start = GeneratedRace.scheduled
+        let passings: [(point: String, seconds: Double)] = [
+            ("I1", 150), ("R1", 340), ("S1", 400), ("I2", 560.4), ("R2", 740.4),
+        ]
+        let athlete = Self.athlete("1", start: start, passings, shootings: [.init(penalties: 0, done: true)])
+        let estimator = try #require(TrackEstimator(format: Self.sprint, scheduledStart: start))
+        estimator.update(
+            LiveRace(points: GeneratedRace.points(of: Self.sprint), athletes: [athlete], updatedAt: start + 555))
+        // I2 at 3.5 km, R2 at 4.87.
+        let between = try #require(estimator.placement(of: "1", at: start + 650))
+        #expect(between.state == .course && between.km > 3.5 && between.km <= 4.87)
+        let past = try #require(estimator.placement(of: "1", at: start + 760))
+        #expect(past.state == .course && past.km > 4.87)
+    }
+
     /// A shooting whose way out the feed didn't time still counts: in an individual, its penalty
     /// minutes come off every passing after it, and the athlete is past it, on the course.
     @Test func countsAShootingWhoseWayOutWentUntimed() throws {
