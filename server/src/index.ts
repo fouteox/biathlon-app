@@ -239,7 +239,10 @@ async function followLive(request: Request, env: Env, raceId: string): Promise<R
 
 /** How long a race is cached while it is run, or may still change: as long as its results are (`/ibu/Results`). */
 const RACE_LIVE_SECONDS = 15;
-/** How long once it is over, unchanged for `RACE_SETTLED_MS`: nothing tells it anything more. */
+/**
+ * How long once it is finished, unchanged for `RACE_SETTLED_MS`: nothing tells it anything more. Not
+ * a cancelled race, which the calendar can reinstate (`RaceActivity`): it stays on `RACE_LIVE_SECONDS`.
+ */
 const RACE_SETTLED_SECONDS = 3600;
 /**
  * The live feed can hand a race its last change sets for 3 minutes after the calendar ends it
@@ -252,7 +255,7 @@ const RACE_SETTLED_MS = 10 * 60_000;
  * A race of the calendar as its object (src/liveRace.ts) stores it, live or over, as the first
  * message of its WebSocket: for the app to replay it. Only the races the server watches, as for
  * the WebSocket, and a 404 until anything is known of the race, neither cached. Cached for
- * `RACE_LIVE_SECONDS` while it can change, then for `RACE_SETTLED_SECONDS`, whatever the query:
+ * `RACE_LIVE_SECONDS` while it can change, then once finished for `RACE_SETTLED_SECONDS`, whatever the query:
  * a request the cache can't answer reads the race whole from its object, a Durable Object request
  * of the Free plan's 100,000 a day, so it counts against the limiter of the connections to a race.
  */
@@ -283,8 +286,7 @@ async function storedRace(
   if (!known) return json({ error: "no such race" }, 404, NO_STORE);
   const message = await env.LIVE_RACE.getByName(raceId).race();
   if (!message) return json({ error: "nothing known of this race yet" }, 404, NO_STORE);
-  const over = known.status === "finished" || known.status === "cancelled";
-  const settled = over && Date.now() - (message.updatedAt ?? 0) >= RACE_SETTLED_MS;
+  const settled = known.status === "finished" && Date.now() - (message.updatedAt ?? 0) >= RACE_SETTLED_MS;
   const response = json(message, 200, {
     "cache-control": `public, max-age=${settled ? RACE_SETTLED_SECONDS : RACE_LIVE_SECONDS}`,
   });

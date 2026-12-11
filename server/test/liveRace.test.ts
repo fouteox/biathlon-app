@@ -547,6 +547,20 @@ describe("GET /v1/races/:raceId/race", () => {
     }
   });
 
+  it("keeps a cancelled race on 15 seconds however long unchanged: the calendar can reinstate it", async () => {
+    await watch();
+    await env.DB.prepare("UPDATE races SET status = 'cancelled' WHERE id = ?1").bind(RACE_ID).run();
+    await liveRace().update(fed, "feed");
+    await runInDurableObject(liveRace(), (_, state) => {
+      const stored = state.storage.kv.get<object>("race");
+      state.storage.kv.put("race", { ...stored, updatedAt: Date.now() - 60 * 60_000 });
+    });
+    const response = await get();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=15");
+    await response.text();
+  });
+
   it("answers 404, uncached, for a race the server doesn't watch, and for one nothing is known of yet", async () => {
     for (const raceId of ["BT2627SWRLCP03SWXX", RACE_ID, "%E0"]) {
       if (raceId === RACE_ID) await watch();
