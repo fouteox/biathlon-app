@@ -89,6 +89,15 @@ struct AppDelegateTests {
         }
     }
 
+    /// The track finds the sample's venues' relief without the server, and any other on the server.
+    @Test func findsTheReliefOnTheServerOrInTheSample() async throws {
+        let sample = try #require(AppDelegate.courses(sampleData: true, server: nil))
+        #expect(try await sample.course(venue: "Lac-Blanc")?.name == "Lac-Blanc")
+        let server = ServerClient(baseURL: URL(string: "https://example.invalid")!)
+        #expect(AppDelegate.courses(sampleData: false, server: server) != nil)
+        #expect(AppDelegate.courses(sampleData: false, server: nil) == nil)
+    }
+
     /// The race screen follows the sample's live race shot by shot, and any other on the server.
     @Test func followsLiveRacesOnTheServerOrInTheSample() async throws {
         let (ibu, _) = AppDelegate.clients(sampleData: true, liveRace: true)

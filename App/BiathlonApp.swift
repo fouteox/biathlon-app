@@ -18,6 +18,7 @@ struct BiathlonApp: App {
                 .environment(\.ibu, appDelegate.client)
                 .environment(\.server, appDelegate.server)
                 .environment(\.liveRaces, appDelegate.liveRaces)
+                .environment(\.courses, appDelegate.courses)
                 .environment(\.athletes, appDelegate.athletes)
                 .environment(\.wikidata, appDelegate.wikidata)
                 .environment(\.news, appDelegate.news)
@@ -43,6 +44,8 @@ extension EnvironmentValues {
     @Entry var server: ServerClient? = nil
     /// Where a race being run is followed shot by shot, `nil` for a build without a server.
     @Entry var liveRaces: LiveRaceSource? = nil
+    /// Where the track finds a venue's relief, `nil` for a build without a server.
+    @Entry var courses: CourseSource? = nil
     /// The athletes the search finds, `nil` for a build without a server.
     @Entry var athletes: AthleteDirectory? = nil
     /// Finds the athletes' Wikipedia articles.

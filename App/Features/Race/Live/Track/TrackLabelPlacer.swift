@@ -37,27 +37,35 @@ struct TrackLabelPlacer {
     /// Which of its candidates each name taken so far went to.
     private(set) var choices: [Int] = []
 
-    /// The names of `labelled`, each placed among `dots` within `bounds`: the lowest dot's first,
-    /// nearest its dot, in every other order should a tie cross a name, the fewest crossings then the
-    /// least cost kept. With `memory`, each name keeps the place it had until another is clearly
-    /// better, never over another name.
+    /// The names of `labelled`, each placed among `dots` within `bounds`, clear of `markers` as of a
+    /// dot: the lowest dot's first, nearest its dot, in every other order should a tie cross a name,
+    /// the fewest crossings then the least cost kept. With `memory`, each name keeps the place it had
+    /// until another is clearly better, never over another name. `stack` tells, for a dot, the heights
+    /// of the dots its name stacks over, those of its lap's line on the unfolded track, all of them
+    /// without; `below`, where a name may go under the dot's line, none without.
     static func labels(
         for labelled: [(dot: TrackDot, text: TrackLabelText)], among dots: [TrackDot], in bounds: CGRect,
-        memory: TrackLabelMemory, measure: (TrackLabelText) -> CGSize
+        avoiding markers: [CGRect] = [], memory: TrackLabelMemory,
+        stack: (TrackDot) -> ClosedRange<CGFloat>? = { _ in nil }, below: (TrackDot) -> CGFloat? = { _ in nil },
+        measure: (TrackLabelText) -> CGSize
     ) -> [TrackLabel] {
         let ordered = labelled.sorted { $0.dot.point.y > $1.dot.point.y }
-        let candidates = ordered.map { candidatesFor($0.dot, size: measure($0.text), among: dots) }
-        let obstacles = dots.map { dot in
-            let radius = TrackGeometry.radius
-            let rect = CGRect(x: dot.point.x - radius, y: dot.point.y - radius, width: 2 * radius, height: 2 * radius)
-            return (rect: rect, weight: CGFloat(dot.highlighted ? 30 : 1))
+        let candidates = ordered.map {
+            candidatesFor($0.dot, size: measure($0.text), among: dots, stack: stack($0.dot), below: below($0.dot))
         }
+        let obstacles =
+            dots.map { dot in
+                let radius = dot.radius
+                let rect = CGRect(
+                    x: dot.point.x - radius, y: dot.point.y - radius, width: 2 * radius, height: 2 * radius)
+                return (rect: rect, weight: CGFloat(dot.highlighted ? 30 : 1))
+            } + markers.map { (rect: $0, weight: CGFloat(1)) }
         func arrange(_ order: [Int], remembering: Bool) -> (placer: TrackLabelPlacer, frames: [(Int, CGRect)]) {
             var placer = TrackLabelPlacer(bounds: bounds, obstacles: obstacles)
             let frames = order.map { index in
                 let slot = memory.slots[ordered[index].dot.id]
                 let keeping = remembering && slot?.count == candidates[index].count ? slot?.index : nil
-                return (index, placer.place(candidates[index], for: ordered[index].dot.point, keeping: keeping))
+                return (index, placer.place(candidates[index], for: ordered[index].dot, keeping: keeping))
             }
             return (placer, frames)
         }
@@ -86,7 +94,8 @@ struct TrackLabelPlacer {
         // Whether a name's tie crosses another name.
         func tangled(_ frames: [(Int, CGRect)]) -> Bool {
             frames.contains { index, frame in
-                guard let tie = tie(from: ordered[index].dot.point, radius: TrackGeometry.radius, to: frame)
+                let dot = ordered[index].dot
+                guard let tie = tie(from: dot.point, radius: dot.radius, to: frame)
                 else { return false }
                 return frames.contains { $0.0 != index && segment(tie, crosses: $0.1) }
             }
@@ -100,10 +109,10 @@ struct TrackLabelPlacer {
             for position in frames.indices {
                 var placer = TrackLabelPlacer(bounds: bounds, obstacles: obstacles)
                 for other in frames.indices where other != position {
-                    placer.take(frames[other].1, tiedTo: ordered[frames[other].0].dot.point)
+                    placer.take(frames[other].1, tiedTo: ordered[frames[other].0].dot)
                 }
                 let index = frames[position].0
-                frames[position].1 = placer.place(candidates[index], for: ordered[index].dot.point, keeping: nil)
+                frames[position].1 = placer.place(candidates[index], for: ordered[index].dot, keeping: nil)
                 choices[position] = placer.choices.last ?? choices[position]
             }
         }
@@ -117,14 +126,20 @@ struct TrackLabelPlacer {
         }
     }
 
-    /// Where a name of `size` may go, the likeliest first: over the highest dot beneath it, centred on
-    /// its dot or to either side; beside the dot; then one or two names higher.
-    private static func candidatesFor(_ dot: TrackDot, size: CGSize, among dots: [TrackDot]) -> [CGRect] {
-        let radius = TrackGeometry.radius
+    /// Where a name of `size` may go, the likeliest first: over the highest dot beneath it within
+    /// `stack`, centred on its dot or to either side; under the line from `below`; beside the dot; then
+    /// one or two names higher.
+    private static func candidatesFor(
+        _ dot: TrackDot, size: CGSize, among dots: [TrackDot], stack: ClosedRange<CGFloat>?, below: CGFloat?
+    ) -> [CGRect] {
+        let radius = dot.radius
         let point = dot.point
         func top(from minX: CGFloat) -> CGFloat {
-            let under = dots.filter { $0.point.x > minX - radius && $0.point.x < minX + size.width + radius }
-            return min(under.map { $0.point.y - radius }.min() ?? point.y, point.y - radius)
+            let under = dots.filter { other in
+                other.point.x > minX - other.radius && other.point.x < minX + size.width + other.radius
+                    && stack?.contains(other.point.y) ?? true
+            }
+            return min(under.map { $0.point.y - $0.radius }.min() ?? point.y, point.y - radius)
         }
         let sides = [point.x - size.width / 2, point.x - 8, point.x + 8 - size.width]
         func above(raise: Int) -> [CGRect] {
@@ -136,20 +151,21 @@ struct TrackLabelPlacer {
         let beside = [point.x + radius + 3, point.x - radius - 3 - size.width].map {
             CGRect(x: $0, y: point.y - size.height / 2, width: size.width, height: size.height)
         }
-        return above(raise: 0) + beside + above(raise: 1) + above(raise: 2)
+        let under = below.map { top in sides.map { CGRect(x: $0, y: top, width: size.width, height: size.height) } }
+        return above(raise: 0) + (under ?? []) + beside + above(raise: 1) + above(raise: 2)
     }
 
     /// The best of `candidates`, each kept within the bounds, now taken, with its tie to `dot`. The
     /// candidate `keeping` is the one the name had before: it costs `kept` less while clear of the
     /// other names, `gap` away.
-    mutating func place(_ candidates: [CGRect], for dot: CGPoint, keeping: Int?) -> CGRect {
+    mutating func place(_ candidates: [CGRect], for dot: TrackDot, keeping: Int?) -> CGRect {
         let inside = candidates.map { frame in
             var frame = frame
             frame.origin.x = min(max(frame.minX, bounds.minX), bounds.maxX - frame.width)
             frame.origin.y = min(max(frame.minY, bounds.minY), bounds.maxY - frame.height)
             return frame
         }
-        let ties = inside.map { Self.tie(from: dot, radius: TrackGeometry.radius, to: $0) }
+        let ties = inside.map { Self.tie(from: dot.point, radius: dot.radius, to: $0) }
         let costs = inside.indices.map { index in
             let clear = !frames.contains { Self.crowds(inside[index], $0) }
             return cost(inside[index], preference: index, tie: ties[index])
@@ -164,10 +180,10 @@ struct TrackLabelPlacer {
         return inside[best]
     }
 
-    /// A name already in `frame`, tied to its dot at `dot`: what the next names are weighed against.
-    mutating func take(_ frame: CGRect, tiedTo dot: CGPoint) {
+    /// A name already in `frame`, tied to `dot`: what the next names are weighed against.
+    mutating func take(_ frame: CGRect, tiedTo dot: TrackDot) {
         frames.append(frame)
-        if let tie = Self.tie(from: dot, radius: TrackGeometry.radius, to: frame) { ties.append(tie) }
+        if let tie = Self.tie(from: dot.point, radius: dot.radius, to: frame) { ties.append(tie) }
     }
 
     private func cost(_ frame: CGRect, preference: Int, tie: (from: CGPoint, to: CGPoint)?) -> CGFloat {

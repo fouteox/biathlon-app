@@ -2,17 +2,24 @@ import BiathlonKit
 import SwiftUI
 
 /// What the track keeps from one frame to the next: the estimator, given each race the screen gets,
-/// and the estimates it last drew, to glide from one to the next. The athletes are placed anew twice
-/// a second, not at each frame, and at once on each race; in between, the frames glide from the
-/// estimate before to the latest.
+/// and the estimates each form of the card last drew, to glide from one to the next. The athletes are
+/// placed anew twice a second, not at each frame, and at once on each race; in between, the frames
+/// glide from the estimate before to the latest.
 final class TrackModel {
     /// How long between two estimates.
     static let interval: TimeInterval = 0.5
 
     let estimator: TrackEstimator
+    /// The leg's laps and a lap's length, in kilometres.
+    let laps: Int
+    let lapKm: Double
     /// The leg's length, in kilometres, and where its ranges are along it.
     let totalKm: Double
     let ranges: [Double]
+    /// Whether a miss costs a penalty loop, rather than time.
+    let penaltyLoops: Bool
+    /// Where the race's splits are within a lap, in kilometres, each once.
+    private(set) var splits: [Double] = []
     /// The shooting each range is for, by its place along the leg: in a mass start 60, the first at
     /// either of the first two, one for each half of the field.
     let shootings: [Double: Int]
@@ -33,23 +40,32 @@ final class TrackModel {
     /// When the screen made it: `nil` once the race changed since, for whoever asks next to place them
     /// anew.
     private var placed: Date?
-    private var previous: TrackFrame?
-    private(set) var current: TrackFrame?
-    /// The frame last drawn, where a tap finds the dot under it: on its way from the estimate before
-    /// while it glides, those a pill stands for in it too.
-    private(set) var drawn: TrackFrame?
-    /// When the latest estimate was drawn, and for what.
-    private var estimate: (date: Date, width: CGFloat, selection: String?)?
-    private let memory = TrackLabelMemory()
+    /// What each form last drew.
+    private let drawings: [TrackForm: Drawing] = [.folded: Drawing(), .unfolded: Drawing()]
+
+    /// What a form of the card last drew: the estimate before, to glide from, the latest, and the
+    /// frame drawn, where a tap finds the dot under it; when the latest was drawn, and for what.
+    private final class Drawing {
+        var previous: TrackFrame?
+        var current: TrackFrame?
+        var drawn: TrackFrame?
+        var estimate: (date: Date, width: CGFloat, lead: CGFloat, selection: String?)?
+        let memory = TrackLabelMemory()
+    }
 
     /// `nil` for a relay, or a race whose lap's length the format doesn't tell. `scheduledStart` is the
-    /// race's start in the calendar, which a race head to head is timed from.
-    init?(format: RaceFormat?, scheduledStart: Date?) {
+    /// race's start in the calendar, which a race head to head is timed from. `relief` is the loop the
+    /// race skis (`CourseRelief.verifiedLoop(for:)`): without it the course is taken as flat, and the
+    /// margin told is wider.
+    init?(format: RaceFormat?, scheduledStart: Date?, relief: CourseRelief.Loop? = nil) {
         guard let format, let laps = format.laps.first, let lapKm = format.lapKm,
-            let estimator = TrackEstimator(format: format, scheduledStart: scheduledStart)
+            let estimator = TrackEstimator(format: format, scheduledStart: scheduledStart, relief: relief)
         else { return nil }
         self.estimator = estimator
+        self.laps = laps
+        self.lapKm = lapKm
         totalKm = Double(laps) * lapKm
+        if case .loop = format.penalty { penaltyLoops = true } else { penaltyLoops = false }
         // A mass start 60's ranges for either half of its field, each lap's the same shooting for both.
         var shootings: [Int: Int] = [:]
         for rangeLaps in [format.rangeLaps(), format.rangeLaps(skippingFirstRange: true)] {
@@ -66,6 +82,13 @@ final class TrackModel {
         guard race != self.race else { return }
         let first = self.race.athletes.isEmpty
         estimator.update(race)
+        if race.points != self.race.points {
+            // To the metre, once each: a split halfway round every lap is one mark across each line.
+            let inLap = race.points.filter { $0.kind == .split }.compactMap(\.km).map { km in
+                ((km - (km / lapKm).rounded(.down) * lapKm) * 1_000).rounded() / 1_000
+            }
+            splits = Set(inLap.filter { $0 > 0.01 && $0 < lapKm - 0.01 }).sorted()
+        }
         self.race = race
         leader = race.latestPoint.flatMap { race.standings(at: $0).first?.athlete.bib }
         let finish = race.points.last { $0.kind == .finish }
@@ -79,7 +102,24 @@ final class TrackModel {
         placed = nil
         // The first race the screen gets is drawn at the next frame, not the next estimate; so is the
         // race once over, which the track then stands still on.
-        if first || isOver { estimate = nil }
+        if first || isOver {
+            for drawing in drawings.values { drawing.estimate = nil }
+        }
+    }
+
+    /// The lap each range ends, from 1.
+    var rangeLaps: [Int] { ranges.map { Int(($0 / lapKm).rounded()) } }
+
+    /// The latest estimate `form` drew, as it will be once its dots are there.
+    func current(_ form: TrackForm) -> TrackFrame? { drawings[form]?.current }
+
+    /// The frame `form` last drew, where a tap finds the dot under it: on its way from the estimate
+    /// before while it glides, those a pill stands for in it too.
+    func drawn(_ form: TrackForm) -> TrackFrame? { drawings[form]?.drawn }
+
+    /// The unfolded track for a width, `lead` before its lines for the laps' names.
+    func lapsGeometry(width: CGFloat, lead: CGFloat) -> TrackLapsGeometry {
+        TrackLapsGeometry(width: width, lead: lead, laps: laps, lapKm: lapKm)
     }
 
     /// The race's time at `now`: as long since its latest update as the screen has had it, or the
@@ -105,6 +145,16 @@ final class TrackModel {
                 let range = ranges.min(by: { abs($0 - placement.km) < abs($1 - placement.km) })
             else { continue }
             counts[range, default: 0] += 1
+        }
+        return counts
+    }
+
+    /// How many race on each lap in `placements`, by lap from 1: on its line, on the range that ends it
+    /// or on its penalty loop, as the unfolded track draws them.
+    func racing(byLap placements: [String: TrackPlacement]) -> [Int] {
+        var counts = Array(repeating: 0, count: laps)
+        for (bib, placement) in placements where placement.isRacing && !through.contains(bib) {
+            counts[min(max(placement.lap, 1), laps) - 1] += 1
         }
         return counts
     }
@@ -156,20 +206,24 @@ final class TrackModel {
         placed = now
     }
 
-    /// The frame to draw at `now` for a track `width` wide: the athletes placed anew once the latest
-    /// estimate is `interval` old, or drawn for another width or another athlete tapped; when it
-    /// `glides`, on their way from the estimate before. Those out of sight in it are left to the
-    /// drawing, which skips them, and to a tap, which finds one a pill stands for.
+    /// The frame `form` draws at `now` for a track `width` wide, `lead` before its lines unfolded: the
+    /// athletes placed anew once the latest estimate is `interval` old, or drawn for another width or
+    /// another athlete tapped; when it `glides`, on their way from the estimate before. Those out of
+    /// sight in it are left to the drawing, which skips them, and to a tap, which finds one a pill
+    /// stands for.
     func frame(
-        at now: Date, width: CGFloat, selection: String?, glides: Bool, measure: (TrackLabelText) -> CGSize
+        _ form: TrackForm = .folded, at now: Date, width: CGFloat, lead: CGFloat = 0, selection: String?,
+        glides: Bool, measure: (TrackLabelText) -> CGSize
     ) -> TrackFrame {
-        let due = estimate.map { estimate in
+        guard let drawing = drawings[form] else { return TrackFrame() }
+        let due = drawing.estimate.map { estimate in
             !(0..<Self.interval).contains(now.timeIntervalSince(estimate.date)) || estimate.width != width
-                || estimate.selection != selection
+                || estimate.lead != lead || estimate.selection != selection
         }
         if due ?? true {
-            // From where the dots are drawn, unless the width changed under them.
-            previous = estimate?.width == width ? shown(at: now, glides: glides) : nil
+            // From where the dots are drawn, unless the track changed under them.
+            let same = drawing.estimate.map { $0.width == width && $0.lead == lead } ?? false
+            drawing.previous = same ? shown(drawing, at: now, glides: glides) : nil
             place(at: now)
             let onTrack = placements.filter { !through.contains($0.key) }
             let leader = leader.flatMap { onTrack[$0]?.isRacing == true ? $0 : nil }
@@ -177,24 +231,31 @@ final class TrackModel {
             let labelled = [leader, favorite, selection].compactMap(\.self).reduce(into: [String]()) { names, bib in
                 if !names.contains(bib) { names.append(bib) }
             }
-            current = TrackFrame(
-                placements: onTrack,
-                names: Dictionary(race.athletes.map { ($0.bib, $0.shortName ?? $0.name) }) { first, _ in first },
-                favorites: favorites, leader: leader, labelled: labelled, selection: selection,
-                geometry: TrackGeometry(width: width, totalKm: totalKm), previous: current, memory: memory,
-                measure: measure)
-            estimate = (now, width, selection)
+            let names = Dictionary(race.athletes.map { ($0.bib, $0.shortName ?? $0.name) }) { first, _ in first }
+            switch form {
+            case .folded:
+                drawing.current = TrackFrame(
+                    placements: onTrack, names: names, favorites: favorites, leader: leader, labelled: labelled,
+                    selection: selection, geometry: TrackGeometry(width: width, totalKm: totalKm),
+                    previous: drawing.current, memory: drawing.memory, measure: measure)
+            case .unfolded:
+                drawing.current = TrackFrame(
+                    laps: onTrack, names: names, favorites: favorites, leader: leader, labelled: labelled,
+                    selection: selection, geometry: lapsGeometry(width: width, lead: lead),
+                    previous: drawing.current, memory: drawing.memory, measure: measure)
+            }
+            drawing.estimate = (now, width, lead, selection)
         }
-        let frame = shown(at: now, glides: glides, trimmed: false) ?? TrackFrame()
-        drawn = frame
+        let frame = shown(drawing, at: now, glides: glides, trimmed: false) ?? TrackFrame()
+        drawing.drawn = frame
         return frame
     }
 
-    /// The latest estimate as drawn at `now`, on its way from the one before when it `glides`, without
-    /// what is out of sight once `trimmed`, as a frame to glide from.
-    private func shown(at now: Date, glides: Bool, trimmed: Bool = true) -> TrackFrame? {
-        guard let current else { return nil }
-        guard glides, let previous, let estimate else { return current }
+    /// The latest estimate of `drawing` as drawn at `now`, on its way from the one before when it
+    /// `glides`, without what is out of sight once `trimmed`, as a frame to glide from.
+    private func shown(_ drawing: Drawing, at now: Date, glides: Bool, trimmed: Bool = true) -> TrackFrame? {
+        guard let current = drawing.current else { return nil }
+        guard glides, let previous = drawing.previous, let estimate = drawing.estimate else { return current }
         var frame = current.glided(from: previous, share: now.timeIntervalSince(estimate.date) / Self.interval)
         if trimmed {
             frame.dots.removeAll { $0.opacity < 0.01 }

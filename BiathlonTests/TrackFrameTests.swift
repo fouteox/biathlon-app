@@ -3,8 +3,9 @@ import Testing
 
 @testable import Biathlon
 
-/// The folded track's layout: dots stacked three rows high at most, packs in numbered pills, names that
-/// never cover nor touch one another, and the glide from one estimate to the next.
+/// The track's layout: folded, dots stacked three rows high at most, packs in numbered pills; unfolded, a
+/// line for each lap, its own packs; names that never cover nor touch one another, and the glide from one
+/// estimate to the next.
 struct TrackFrameTests {
     static func dot(_ id: String, x: CGFloat, row: Int = 0, favorite: Bool = false) -> TrackDot {
         TrackDot(
@@ -154,6 +155,134 @@ struct TrackFrameTests {
             among: [leader, favorite], in: geometry.labelBounds, memory: TrackLabelMemory()
         ) { _ in CGSize(width: 80, height: 14) }
         Self.expectClear(labels, tiedTo: [leader, favorite])
+    }
+
+    /// Unfolded, a dot that changes lap fades out of the one line and into the other, rather than glide
+    /// back across the card; along its line, it glides.
+    @Test func fadesADotOntoTheNextLapRatherThanGlideAcross() {
+        let geometry = TrackLapsGeometry(width: 330, lead: 40, laps: 3, lapKm: 3.3)
+        func dot(_ id: String, km: Double, lap: Int) -> TrackDot {
+            TrackDot(
+                id: id, point: CGPoint(x: geometry.x(inLap: km), y: geometry.baseline(lap)), favorite: false,
+                leader: false, estimated: true, radius: TrackLapsGeometry.radius, line: lap)
+        }
+        var before = TrackFrame()
+        before.dots = [dot("1", km: 3.2, lap: 1), dot("2", km: 1, lap: 2)]
+        var after = TrackFrame()
+        after.dots = [dot("1", km: 0.1, lap: 2), dot("2", km: 1.2, lap: 2)]
+        let halfway = after.glided(from: before, share: 0.5)
+        let one = halfway.dots.filter { $0.id == "1" }
+        #expect(one.count == 2)
+        #expect(one.allSatisfy { $0.opacity == 0.5 })
+        #expect(Set(one.map(\.point)) == Set([before.dots[0].point, after.dots[0].point]))
+        let two = halfway.dots.filter { $0.id == "2" }
+        #expect(two.map(\.point.x) == [(before.dots[1].point.x + after.dots[1].point.x) / 2])
+        #expect(two.map(\.opacity) == [1])
+    }
+
+    /// Unfolded, a pack belongs to its lap's line: the same group a lap on is a new pack there, fading
+    /// in rather than gliding down from the line above, where the one it was fades out.
+    @Test func keepsAPackToItsLapsLine() throws {
+        let geometry = TrackLapsGeometry(width: 330, lead: 40, laps: 3, lapKm: 3.3)
+        func packs(lap: Int, km: Double) -> [TrackPack] {
+            let group = (1...6).map { id in
+                TrackDot(
+                    id: String(id), point: CGPoint(x: geometry.x(inLap: km) + CGFloat(id), y: geometry.baseline(lap)),
+                    favorite: false, leader: false, estimated: true, radius: TrackLapsGeometry.radius, line: lap)
+            }
+            return TrackFrame.packs(of: group, on: geometry.line(lap), selection: nil, previous: [])
+        }
+        var before = TrackFrame()
+        before.packs = packs(lap: 1, km: 3.2)
+        var after = TrackFrame()
+        after.packs = packs(lap: 2, km: 0.1)
+        let was = try #require(before.packs.first)
+        let now = try #require(after.packs.first)
+        #expect(was.line.lap == 1)
+        #expect(now.line.lap == 2)
+        let halfway = after.glided(from: before, share: 0.5)
+        #expect(halfway.packs.count == 2)
+        let coming = try #require(halfway.packs.first { $0.line.lap == 2 })
+        #expect(coming.minX == now.minX)
+        #expect(coming.opacity == 0.5)
+        let going = try #require(halfway.packs.first { $0.line.lap == 1 })
+        #expect(going.minX == was.minX)
+        #expect(going.opacity == 0.5)
+    }
+
+    /// However many shoot on one range, each stands apart in its block, clear of the range's mark, of
+    /// the dots riding its penalty loop beneath, of the lap above's loop or, over the first lap, of the
+    /// count of those yet to start, and within the card: thirty there on a mass start's first range,
+    /// and on a later one, closer to the lap above. A few as large as on the line, a column of three
+    /// where there is room; past what the room holds at the smallest, each still in its own place.
+    @Test func standsEveryShooterApartOnACrowdedRange() {
+        let geometry = TrackLapsGeometry(width: 330, lead: 40, laps: 5, lapKm: 3)
+        func expectWithinTheRoom(_ block: (radius: CGFloat, points: [CGPoint]), at lap: Int) {
+            let extent = block.points.reduce(CGRect.null) { extent, point in
+                extent.union(
+                    CGRect(
+                        x: point.x - block.radius, y: point.y - block.radius, width: 2 * block.radius,
+                        height: 2 * block.radius))
+            }
+            let above = lap > 1 ? geometry.penaltyLoop(lap - 1).maxY : geometry.waitingFrame.maxY
+            #expect(extent.minY >= above + 1, "\(extent)")
+            #expect(extent.maxY <= geometry.penaltyLoop(lap).minY - TrackLapsGeometry.radius, "\(extent)")
+            #expect(extent.minX >= geometry.range(lap).x + 8, "\(extent)")
+            #expect(extent.maxX <= geometry.width, "\(extent)")
+        }
+        for lap in [1, 3] {
+            let block = geometry.block(30, at: lap)
+            #expect(block.points.count == 30)
+            #expect(block.radius >= TrackLapsGeometry.smallest)
+            for (index, point) in block.points.enumerated() {
+                for other in block.points[(index + 1)...] {
+                    #expect(hypot(point.x - other.x, point.y - other.y) >= 2 * block.radius, "\(point) \(other)")
+                }
+            }
+            expectWithinTheRoom(block, at: lap)
+        }
+
+        let few = geometry.block(3, at: 3)
+        #expect(few.radius == TrackLapsGeometry.radius)
+        #expect(Set(few.points.map(\.x)).count == 2)
+        let sprint = TrackLapsGeometry(width: 330, lead: 40, laps: 3, lapKm: 3.3)
+        let column = sprint.block(3, at: 2)
+        #expect(column.radius == TrackLapsGeometry.radius)
+        #expect(column.points.allSatisfy { $0.x == sprint.range(2).x + 14 })
+        #expect(
+            column.points.map(\.y) == [0, 1, 2].map { column.points[0].y - CGFloat($0) * TrackLapsGeometry.rowSpacing })
+
+        let past = geometry.block(60, at: 3)
+        #expect(past.radius == TrackLapsGeometry.smallest)
+        #expect(Set(past.points.map { [$0.x, $0.y] }).count == 60)
+        expectWithinTheRoom(past, at: 3)
+    }
+
+    /// Unfolded, a name stacks over the dots of its own lap's line, not over those of the lap above,
+    /// and stays clear of the course's marks.
+    @Test func namesADotOverItsOwnLapsLine() throws {
+        let geometry = TrackLapsGeometry(width: 330, lead: 40, laps: 3, lapKm: 3.3)
+        let x = geometry.x(inLap: 1.5)
+        let named = TrackDot(
+            id: "1", point: CGPoint(x: x, y: geometry.baseline(2)), favorite: true, leader: false, estimated: true,
+            radius: TrackLapsGeometry.radius, line: 2)
+        let above = (0...3).map { row in
+            TrackDot(
+                id: "\(row + 10)",
+                point: CGPoint(x: x, y: geometry.baseline(1) - CGFloat(row) * TrackLapsGeometry.rowSpacing),
+                favorite: false, leader: false, estimated: true, radius: TrackLapsGeometry.radius, line: 1)
+        }
+        let labels = TrackLabelPlacer.labels(
+            for: [(named, TrackLabelText(name: "MARTEL H.", favorite: true, leader: false))], among: [named] + above,
+            in: CGRect(x: 0, y: 0, width: geometry.width, height: geometry.height), avoiding: geometry.markers,
+            memory: TrackLabelMemory(), stack: { geometry.stack($0.line) },
+            below: { geometry.baseline($0.line) + 7 }, measure: { _ in CGSize(width: 70, height: 14) })
+        let frame = try #require(labels.first).frame
+        #expect(labels.count == 1)
+        // Between the two lines, nearer its own: not above the first lap's stack.
+        #expect(frame.minY > geometry.baseline(1), "\(frame)")
+        #expect(frame.maxY < geometry.baseline(2), "\(frame)")
+        #expect(!geometry.markers.contains { $0.intersects(frame) }, "\(frame)")
     }
 
     /// Two names, apart, neither tied to its dot across the other.

@@ -90,15 +90,8 @@ enum TrackWords {
         let racingWords = String(
             localized: "\(racing) racing", comment: "On the live track, how many athletes are on the course.")
         var parts = racing > 0 ? [racingWords] : []
-        if waiting > 0 {
-            parts.append(
-                String(localized: "\(waiting) yet to start", comment: "On the live track, how many haven't started."))
-        }
-        if finished > 0 {
-            parts.append(
-                String(
-                    localized: "\(finished) finished", comment: "On the live track, how many are through the finish."))
-        }
+        if waiting > 0 { parts.append(yetToStart(waiting)) }
+        if finished > 0 { parts.append(Self.finished(finished)) }
         if out > 0 {
             parts.append(
                 String(
@@ -108,11 +101,23 @@ enum TrackWords {
         return parts.isEmpty ? [racingWords] : parts
     }
 
+    /// "20 yet to start".
+    static func yetToStart(_ count: Int) -> String {
+        String(localized: "\(count) yet to start", comment: "On the live track, how many haven't started.")
+    }
+
+    /// "5 finished".
+    static func finished(_ count: Int) -> String {
+        String(localized: "\(count) finished", comment: "On the live track, how many are through the finish.")
+    }
+
     /// The track for VoiceOver: the athlete picked, the leader and the favourite furthest along, the
     /// names it shows, each where they are and how sure that is, then the race in a line, how many
-    /// shoot at each range and how many ski in each pack: every count the track draws.
+    /// shoot at each range, and folded how many ski in each pack, unfolded how many are on each lap:
+    /// every count the track draws in its `form`.
     static func summary(
-        of model: TrackModel, placements: [String: TrackPlacement], selection: String?, women: Bool
+        of model: TrackModel, placements: [String: TrackPlacement], selection: String?, women: Bool,
+        form: TrackForm = .folded
     ) -> String {
         let athletes = Dictionary(model.race.athletes.map { ($0.bib, $0) }) { first, _ in first }
         func said(_ bib: String) -> String? {
@@ -154,13 +159,24 @@ enum TrackWords {
                     comment: "For VoiceOver, on the live track: how many shoot at a range, the count beside its mark.")
             }
         }
-        // The counts on the pills, from the start, as the latest estimate drew them.
-        let packs = (model.current?.packs ?? []).sorted { $0.minX < $1.minX }.map { pack in
-            String(
-                localized: "\(pack.members.count) in a pack",
-                comment: "For VoiceOver, on the live track: how many ski together, the count on their pill.")
-        }
-        let race = (status(of: placements, in: model) + ranges + packs).joined(separator: ", ")
+        // Folded, the counts on the pills, from the start, as the latest estimate drew them; unfolded,
+        // every lap, those on it.
+        let counts: [String] =
+            switch form {
+            case .folded:
+                (model.current(.folded)?.packs ?? []).sorted { $0.minX < $1.minX }.map { pack in
+                    String(
+                        localized: "\(pack.members.count) in a pack",
+                        comment: "For VoiceOver, on the live track: how many ski together, the count on their pill.")
+                }
+            case .unfolded:
+                model.racing(byLap: placements).enumerated().map { index, count in
+                    String(
+                        localized: "\(count) on lap \(index + 1)",
+                        comment: "For VoiceOver, on the live track unfolded: how many race on a lap, its line.")
+                }
+            }
+        let race = (status(of: placements, in: model) + ranges + counts).joined(separator: ", ")
         return (sentences.map(\.said) + [race]).joined(separator: ". ")
     }
 

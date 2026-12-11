@@ -458,6 +458,23 @@
         }
       }
     },
+    "%lld on lap %lld": {
+      "comment": "For VoiceOver, on the live track unfolded: how many race on a lap, its line.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld in Runde %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld au tour %lld"
+          }
+        }
+      }
+    },
     "%lld out of the race": {
       "comment": "On the live track, how many gave up, were lapped or disqualified.",
       "localizations": {
@@ -1569,6 +1586,23 @@
         }
       }
     },
+    "Estimated": {
+      "comment": "The legend of the live track: a pale ringed dot, a place estimated.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geschätzt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimé"
+          }
+        }
+      }
+    },
     "European Championships": {
       "comment": "Under an event of the IBU Cup calendar: the IBU Open European Championships.",
       "localizations": {
@@ -1598,6 +1632,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Étape"
+          }
+        }
+      }
+    },
+    "Every lap": {
+      "comment": "For VoiceOver, the live track unfolded: a line for each lap.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Runden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tous les tours"
           }
         }
       }
@@ -1702,6 +1753,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Terminée"
+          }
+        }
+      }
+    },
+    "Fold": {
+      "comment": "The button over the live track that folds it to one line.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuklappen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replier"
+          }
+        }
+      }
+    },
+    "Fold the track": {
+      "comment": "For VoiceOver, the button that folds the live track to one line.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strecke zuklappen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replier la piste"
           }
         }
       }
@@ -2774,6 +2859,23 @@
         }
       }
     },
+    "One line": {
+      "comment": "For VoiceOver, the live track folded: the whole race on one line.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf einer Linie"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sur une ligne"
+          }
+        }
+      }
+    },
     "Open Settings": {
       "localizations": {
         "de": {
@@ -3312,6 +3414,23 @@
         }
       }
     },
+    "Solid dot: place timed. Pale dot: place estimated between two timing points. Star: a favorite.": {
+      "comment": "For VoiceOver, the legend of the live track unfolded: what its dots mean.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voller Punkt: gemessene Position. Blasser Punkt: geschätzte Position zwischen zwei Zeitmessungen. Stern: ein Favorit."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Point plein : position chronométrée. Point pâle : position estimée entre deux pointages. Étoile : un favori."
+          }
+        }
+      }
+    },
     "Split %lld": {
       "localizations": {
         "de": {
@@ -3569,6 +3688,23 @@
         }
       }
     },
+    "Tap a dot to see who it is.": {
+      "comment": "The legend of the live track unfolded.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippe auf einen Punkt, um zu sehen, wer es ist."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez un point pour identifier l'athlète."
+          }
+        }
+      }
+    },
     "Tap the star on a biathlete or a team to follow their results from the home screen.": {
       "localizations": {
         "de": {
@@ -3679,6 +3815,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le circuit de la course que montre le widget."
+          }
+        }
+      }
+    },
+    "The dots follow the climbs and descents of the course.": {
+      "comment": "The legend of the live track unfolded, where the relief places the dots.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Punkte folgen den Anstiegen und Abfahrten der Strecke."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les points suivent les montées et les descentes de la piste."
           }
         }
       }
@@ -3812,6 +3965,23 @@
         }
       }
     },
+    "Timed": {
+      "comment": "The legend of the live track: a solid dot, a place the race timed.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemessen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronométré"
+          }
+        }
+      }
+    },
     "Timing point": {
       "localizations": {
         "de": {
@@ -3922,6 +4092,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "En cours"
+          }
+        }
+      }
+    },
+    "Unfold": {
+      "comment": "The button over the live track that unfolds it to every lap.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufklappen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplier"
+          }
+        }
+      }
+    },
+    "Unfold the track": {
+      "comment": "For VoiceOver, the button that unfolds the live track to every lap.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strecke aufklappen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplier la piste"
           }
         }
       }

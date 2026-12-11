@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     let server: ServerClient?
     /// Where a race being run is followed shot by shot, `nil` for a build without a server.
     let liveRaces: LiveRaceSource?
+    /// Where the track finds a venue's relief, `nil` for a build without a server.
+    let courses: CourseSource?
     let push: PushRegistration
     let liveActivities: LiveActivities
     let liveActivityStarts: LiveActivityStarts
@@ -48,6 +50,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         liveRaces = Self.liveRaces(
             sampleData: runsOnSampleData, liveRace: liveRace,
             speed: Self.liveRaceSpeed(arguments: ProcessInfo.processInfo.arguments), start: liveStart, server: server)
+        courses = Self.courses(sampleData: runsOnSampleData, server: server)
         athletes = Self.athletes(sampleData: runsOnSampleData, server: server)
         homeFeed = HomeFeedStore(client: client)
         // Siri's intents read the same data as the screens.
@@ -127,6 +130,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             if sampleData { return liveRace ? .sample(now: .now, speed: speed, start: start) : nil }
         #endif
         return server?.liveRaces
+    }
+
+    /// The server's reliefs, or the sample's venues: the sample's races are run on their loops.
+    static func courses(sampleData: Bool, server: ServerClient?) -> CourseSource? {
+        #if DEBUG
+            if sampleData { return .sample }
+        #endif
+        return server?.courses
     }
 
     /// The server's index of the athletes, kept in the caches for the next launch: the system may
