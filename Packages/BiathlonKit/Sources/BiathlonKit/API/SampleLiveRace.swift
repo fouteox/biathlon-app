@@ -40,7 +40,8 @@
 
     /// The sample's live race as it is run, the same on every run. One at a time, its athletes start
     /// 20 seconds apart, in the order of the standings, for laps of 4 km timed halfway, each athlete a
-    /// little slower than the one before; five shots at each shooting, one every four seconds, 30
+    /// little slower than the one before but the ninth, 20 seconds a lap faster, who comes from afar to
+    /// the head of the standings at the points held; five shots at each shooting, one every four seconds, 30
     /// seconds on the range and 25 seconds of penalty loop for each miss. Ten athletes leave the range
     /// empty at times: these figures keep someone on it as the sample starts, and for the minute
     /// after. Head to head, the race runs as its calendar entry's format has it (`headToHead`).
@@ -151,8 +152,9 @@
 
         private static func run(of index: Int, start: Date, shootings: Int) -> Run {
             var run = Run(start: start + 20 * TimeInterval(index))
-            // Not a whole second apart, so that no two athletes tie.
-            let lap = 9 * 60 + 45 + 1.3 * TimeInterval(index)
+            // Not a whole second apart, so that no two athletes tie. The ninth, faster, lands first at the
+            // points from a row far below.
+            let lap = 9 * 60 + 45 + 1.3 * TimeInterval(index) - (index == 8 ? 20 : 0)
             var clock = run.start
             for number in 1...shootings + 1 {
                 run.passings.append(("I\(number)", clock + lap / 2))

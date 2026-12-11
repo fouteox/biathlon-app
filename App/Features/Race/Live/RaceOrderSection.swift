@@ -77,11 +77,11 @@ struct RaceOrderSection: View {
             } header: {
                 Text(
                     "Out of the race",
-                    comment: "Header of those out of a pursuit or a mass start being run, below the race order.")
+                    comment: "Header of those out of a race being run, below the race order or the standings.")
             } footer: {
                 Text(
                     "Unranked, as in the results.",
-                    comment: "Under those out of a pursuit or a mass start being run: why they have no rank.")
+                    comment: "Under those out of a race being run: why they have no rank.")
             }
         }
     }
@@ -318,13 +318,40 @@ struct RaceOrderLine: View {
 /// An athlete out of the race folded into a single line: the flag and the name, past a rank's room so
 /// that they stay in their column, then the status and the point last passed. The name whole rather
 /// than the point, which only VoiceOver then tells. At the accessibility sizes, the flag at the row's
-/// edge, the name on as many lines as it needs, the status and the point under it.
+/// edge, the name on as many lines as it needs, the status and the point under it. In the race order,
+/// or at an interval start's point held.
 struct RaceOrderFoldedLine: View {
-    let entry: RaceOrderEntry
+    let nation: String?
+    let name: String
+    let highlighted: Bool
+    /// Why the athlete is out of the race, as the IBU codes it: "DNF".
+    let irm: String
+    /// The point last passed, "Shooting 3"; none before the first.
+    let place: Text?
     /// Whether the athlete is a woman, whom a status agrees with in French.
     let women: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .headline) private var rankWidth = 36.0
+
+    init(nation: String?, name: String, highlighted: Bool, irm: String, place: Text?, women: Bool) {
+        self.nation = nation
+        self.name = name
+        self.highlighted = highlighted
+        self.irm = irm
+        self.place = place
+        self.women = women
+    }
+
+    /// A row of the race order.
+    init(entry: RaceOrderEntry, women: Bool) {
+        let point = entry.row.point
+        self.init(
+            nation: entry.nation, name: entry.shortName ?? entry.name, highlighted: entry.highlighted,
+            irm: entry.row.irm ?? "",
+            place: point.flatMap { point in
+                entry.number.map { Text(timingPoint: point.kind, number: $0, km: point.km) }
+            }, women: women)
+    }
 
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize {
@@ -351,16 +378,16 @@ struct RaceOrderFoldedLine: View {
                         .frame(width: rankWidth, height: 1)
                         .accessibilityHidden(true)
                 }
-                NationMark(code: entry.nation)
+                NationMark(code: nation)
                     .opacity(0.45)
-                RowName(name: entry.shortName ?? entry.name, highlighted: entry.highlighted)
+                RowName(name: name, highlighted: highlighted)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(columns == .sideBySide ? 1 : nil)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
-                OutOfRaceBadge(irm: entry.row.irm ?? "", women: women)
+                OutOfRaceBadge(irm: irm, women: women)
                 if shown, let place {
                     place
                         .font(.caption.monospacedDigit())
@@ -370,12 +397,6 @@ struct RaceOrderFoldedLine: View {
             .fixedSize()
         }
         .accessibilityElement(children: .combine)
-    }
-
-    /// The point last passed, "Shooting 3"; none before the first.
-    private var place: Text? {
-        guard let point = entry.row.point, let number = entry.number else { return nil }
-        return Text(timingPoint: point.kind, number: number, km: point.km)
     }
 }
 

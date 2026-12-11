@@ -102,6 +102,57 @@
         }
       }
     },
+    "%@, rank %lld": {
+      "comment": "VoiceOver, after new times told in words: the favourite among them, else the best placed, and their rank at the point.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, Platz %2$lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, rang %2$lld"
+          }
+        }
+      }
+    },
+    "%@: %@": {
+      "comment": "VoiceOver, as new times at the point held move more rows than the eye follows. The arguments are the point and how many new times: Shooting 2, 4 new times.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ : %2$@"
+          }
+        }
+      }
+    },
+    "%@: %@ in %@": {
+      "comment": "VoiceOver, as new times at the point held move more rows than the eye follows, after the feed said nothing a while. The arguments are the point, how many new times, and how long the feed said nothing: Shooting 2, 4 new times, 30 seconds.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$@ in %3$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ : %2$@ en %3$@"
+          }
+        }
+      }
+    },
     "%@: %@ wins, ahead of %@ and %@.": {
       "localizations": {
         "de": {
@@ -186,6 +237,65 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld athlètes hors course"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld new times": {
+      "comment": "VoiceOver, as new times at the point held move more rows than the eye follows: how many.",
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld neue Zeit"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld neue Zeiten"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld new time"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld new times"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld nouveau temps"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld nouveaux temps"
                 }
               }
             }
@@ -364,6 +474,65 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld balles de pioche"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld timed": {
+      "comment": "In the bar under an interval start's standings: how many are timed at a later point than the one held.",
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Zeit"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Zeiten"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld timed"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld timed"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld temps"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld temps"
                 }
               }
             }
@@ -1691,6 +1860,23 @@
         }
       }
     },
+    "New times: %@": {
+      "comment": "VoiceOver, as a point later than the one an interval start's standings hold gets its first times. The argument is the point: Shooting 2, 7.5 km, Finish.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Zeiten: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveaux temps : %@"
+          }
+        }
+      }
+    },
     "News": {
       "comment": "The News tab and its screen, and the section of an athlete's, team's or event's screen that lists the press's articles about them.",
       "localizations": {
@@ -2063,7 +2249,7 @@
       }
     },
     "Out of the race": {
-      "comment": "Header of those out of a pursuit or a mass start being run, below the race order.",
+      "comment": "Header of those out of a race being run, below the race order or the standings.",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -2485,6 +2671,23 @@
         }
       }
     },
+    "Show the standings: %@, %@": {
+      "comment": "VoiceOver, the button under an interval start's standings that holds a later point. The arguments are the point and how many are timed there: Shooting 2, 12 timed.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rangliste zeigen: %1$@, %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher le classement : %1$@, %2$@"
+          }
+        }
+      }
+    },
     "Shows the race on the Lock Screen 30 minutes before the start when a favorite is on the start list.": {
       "localizations": {
         "de": {
@@ -2565,6 +2768,23 @@
         }
       }
     },
+    "Standings · %@": {
+      "comment": "Header of an interval start's standings being run, at the point the reader holds. The argument is the point: Shooting 2, 7.5 km, Finish.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rangliste · %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Classement · %@"
+          }
+        }
+      }
+    },
     "Start %@": {
       "localizations": {
         "de": {
@@ -2609,6 +2829,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Horaire modifié"
+          }
+        }
+      }
+    },
+    "Starts at %@": {
+      "comment": "In an interval start being run, when an athlete not yet started starts.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start um %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Départ à %@"
           }
         }
       }
@@ -3012,7 +3249,7 @@
       }
     },
     "Unranked, as in the results.": {
-      "comment": "Under those out of a pursuit or a mass start being run: why they have no rank.",
+      "comment": "Under those out of a race being run: why they have no rank.",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -3040,6 +3277,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "En hausse"
+          }
+        }
+      }
+    },
+    "Up to date": {
+      "comment": "In the bar under an interval start's standings, while no point later than the one held has times.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktuell"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À jour"
           }
         }
       }

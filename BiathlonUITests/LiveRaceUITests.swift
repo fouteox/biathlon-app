@@ -1,9 +1,9 @@
 import XCTest
 
-/// A race being run, shot by shot: who is on the range, then the standings at the timing point picked,
+/// A race being run, shot by shot: who is on the range, then the standings at the timing point held,
 /// or head to head the race order.
 final class LiveRaceUITests: XCTestCase {
-    @MainActor func testRaceShowsTheRangeAndTheStandingsAtThePointPicked() {
+    @MainActor func testRaceShowsTheRangeAndTheStandingsAtThePointPicked() throws {
         // The sample's race being run (`--sample-live`), with someone on its range as the app starts
         // and within seconds afterwards (`SampleLiveRace`).
         let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live"])
@@ -18,53 +18,76 @@ final class LiveRaceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Range"].exists)
         keepScreenshot(of: app, named: "Live race, range")
 
-        // The standings follow the race until the reader picks a point: everyone has passed the first.
-        let picker = app.buttons["timing-point"]
-        XCTAssertTrue(picker.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        picker.tap()
+        // The standings hold a point, in the bar under the list, until the reader picks another:
+        // everyone has passed the first.
+        let point = app.buttons["timing-point"]
+        XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        point.tap()
         app.buttons["2 km"].tap()
-        let picked = app.buttons.matching(identifier: "timing-point")
-            .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "2 km", "2 km")).firstMatch
-        XCTAssertTrue(picked.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.heldPoint("2 km").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Standings · 2 km"].waitForExistence(timeout: 5))
         keepScreenshot(of: app, named: "Live race, standings at 2 km")
+
+        // A later point has times: the bar offers it, and a tap holds it.
+        let next = app.offeredPoint
+        XCTAssertTrue(next.waitForExistence(timeout: 5), app.buttons["next-point"].label)
+        let offered = try XCTUnwrap(LiveBoard.point(offeredBy: next.label), next.label)
+        XCTAssertNotEqual(offered, "2 km")
+        next.tap()
+        XCTAssertTrue(app.heldPoint(offered).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Standings · \(offered)"].waitForExistence(timeout: 5))
+
+        try app.performAccessibilityAudit(for: Self.auditTypes)
     }
 
-    /// The standings slide a row to its new place without moving the others: a row that keeps its place
-    /// keeps its frame as the order changes elsewhere and as athletes leave the range above, and the
-    /// list holds still. Read from one snapshot of the list at a time, once it stands still: its frames
-    /// are those on screen, a row's on its way while it slides.
+    /// The standings at the point held slide a row to its new place without moving the others, and a
+    /// row newly timed far below its place comes in at it without travelling: a row that keeps its place
+    /// keeps its frame as the order changes elsewhere and as athletes leave the range above, and the list
+    /// holds still. Read from one snapshot of the list at a time, once it stands still: its frames are
+    /// those on screen, a row's on its way while it slides. The race never moves the point held: a later
+    /// point with times is offered in the bar.
     @MainActor func testStandingsRowsKeepTheirPlaceAsTheOrderChangesElsewhere() throws {
-        // Ten times faster (`--sample-speed`): within a minute and a half the range empties, and the
-        // standings, following the race to the finish, rank an athlete who started late five places
-        // ahead of where they were (`SampleLiveRace`).
+        // Ten times faster (`--sample-speed`): within 25 seconds the range empties; the third split, at
+        // 10 km, has its first times at about 35 s, then takes the others as they come, bib 9, the
+        // fastest, from eight rows down at about 50 s; the finish has times at about 65 s
+        // (`SampleLiveRace`).
         let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live", "--sample-speed", "10"])
         let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
         XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
         accessory.tap()
-        XCTAssertTrue(app.buttons["timing-point"].waitForExistence(timeout: XCUIApplication.dataTimeout))
+        let point = app.buttons["timing-point"]
+        XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        point.tap()
+        let held = "10 km"
+        app.buttons[held].tap()
+        XCTAssertTrue(app.heldPoint(held).waitForExistence(timeout: 5))
 
-        let list = app.collectionViews.containing(.button, identifier: "timing-point").firstMatch
+        let list = app.collectionViews.containing(.any, identifier: "held-point").firstMatch
         var last: LiveBoard?
         var still: LiveBoard?
         var reordered = false
+        var arrived = false
         var left = false
         let end = Date.now + 120
-        while Date.now < end, !(reordered && left) {
+        while Date.now < end, !(reordered && arrived && left) {
             let board = try LiveBoard(list.snapshot())
             defer { last = board }
             // Read again until it stands still, and whole: a row brought in at its place reads once
             // its words show.
             guard board == last, board.isWhole else { continue }
             defer { still = board }
+            XCTAssertEqual(board.point, "Standings · \(held)", "The point held changed")
             guard let before = still, board != before else { continue }
             if board.range < before.range { left = true }
             if board.range == before.range {
-                XCTAssertEqual(board.picker, before.picker, "The list moved")
+                XCTAssertEqual(board.header, before.header, "The list moved")
             }
             let order = board.rows.map(\.name)
             let was = before.rows.map(\.name)
-            // At the same point: another point shows its rows at once.
-            if board.point == before.point, Set(order) == Set(was), order != was { reordered = true }
+            if Set(order) == Set(was), order != was { reordered = true }
+            for (place, name) in order.enumerated() {
+                if let from = was.firstIndex(of: name), from - place > 5 { arrived = true }
+            }
             for (place, row) in board.rows.enumerated() where was.indices.contains(place) && was[place] == row.name {
                 XCTAssertEqual(
                     board.offset(of: place), before.offset(of: place), "\(row.name) moved from its place")
@@ -72,7 +95,15 @@ final class LiveRaceUITests: XCTestCase {
         }
         XCTAssertTrue(left, "No athlete left the range")
         XCTAssertTrue(reordered, "The standings never changed order")
-        keepScreenshot(of: app, named: "Live race, standings at the finish")
+        XCTAssertTrue(arrived, "No row came from more than five places down")
+        keepScreenshot(of: app, named: "Live race, standings at the point held")
+
+        // A later point gets times: offered, the point held stays.
+        let later = app.buttons.matching(identifier: "next-point")
+            .matching(NSPredicate(format: "isEnabled == true AND NOT (label CONTAINS %@)", ": \(held),")).firstMatch
+        XCTAssertTrue(later.waitForExistence(timeout: 40), app.buttons["next-point"].label)
+        XCTAssertTrue(app.heldPoint(held).exists)
+        XCTAssertTrue(app.staticTexts["Standings · \(held)"].exists)
 
         try app.performAccessibilityAudit(for: Self.auditTypes)
     }
@@ -92,7 +123,8 @@ final class LiveRaceUITests: XCTestCase {
 
         let rows = app.descendants(matching: .any).matching(identifier: "race-order")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        XCTAssertTrue(app.staticTexts["Race order"].exists)
+        // The header may come a moment after the first row, on a loaded machine.
+        XCTAssertTrue(app.staticTexts["Race order"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["timing-point"].exists, "A point to pick, head to head")
 
         let out = rows.matching(NSPredicate(format: "label CONTAINS %@", "Did not finish")).firstMatch
@@ -225,8 +257,22 @@ final class LiveRaceUITests: XCTestCase {
     }
 }
 
-/// The live race's list as one snapshot shows it: the point's picker and the point it shows, the
-/// standings' rows and how many athletes the range shows.
+extension XCUIApplication {
+    /// The bar's menu of the point held, once it holds `point`, "2 km".
+    @MainActor func heldPoint(_ point: String) -> XCUIElement {
+        buttons.matching(identifier: "timing-point").matching(NSPredicate(format: "value == %@", point)).firstMatch
+    }
+
+    /// The bar's button that holds a later point, once one has times.
+    @MainActor var offeredPoint: XCUIElement {
+        buttons.matching(identifier: "next-point")
+            .matching(NSPredicate(format: "isEnabled == true AND label BEGINSWITH %@", "Show the standings: "))
+            .firstMatch
+    }
+}
+
+/// The live race's list as one snapshot shows it: the standings' header and the point it names, their
+/// rows and how many athletes the range shows.
 private struct LiveBoard: Equatable {
     struct Row: Equatable {
         /// The athlete, as the row's label names them after the flag.
@@ -234,21 +280,22 @@ private struct LiveBoard: Equatable {
         let frame: CGRect
     }
 
-    let picker: CGRect
+    let header: CGRect
+    /// "Standings · Shooting 2".
     let point: String
     /// From the top: the accessibility tree keeps the order rows came in.
     let rows: [Row]
     let range: Int
 
     @MainActor init(_ list: any XCUIElementSnapshot) throws {
-        var picker: CGRect?
+        var header: CGRect?
         var point = ""
         var rows: [Row] = []
         var range = 0
         func walk(_ element: any XCUIElementSnapshot) {
-            if element.identifier == "timing-point" {
-                picker = element.frame
-                point = "\(element.label) \(element.value ?? "")"
+            if element.identifier == "held-point" {
+                header = element.frame
+                point = element.label
             } else if element.identifier == "standing" {
                 rows.append(Row(name: Self.name(in: element.label), frame: element.frame))
             } else if element.label.contains("of 5 targets hit") {
@@ -257,10 +304,18 @@ private struct LiveBoard: Equatable {
             element.children.forEach(walk)
         }
         walk(list)
-        self.picker = try XCTUnwrap(picker)
+        self.header = try XCTUnwrap(header)
         self.point = point
         self.rows = rows.sorted { $0.frame.minY < $1.frame.minY }
         self.range = range
+    }
+
+    /// The point the bar's button offers: "Shooting 2" in "Show the standings: Shooting 2, 3 timed".
+    static func point(offeredBy label: String) -> String? {
+        guard let colon = label.range(of: ": "), let comma = label.range(of: ", ", options: .backwards) else {
+            return nil
+        }
+        return String(label[colon.upperBound..<comma.lowerBound])
     }
 
     /// Whether each row starts where the one above it ends.
@@ -268,9 +323,9 @@ private struct LiveBoard: Equatable {
         zip(rows, rows.dropFirst()).allSatisfy { abs($1.frame.minY - $0.frame.maxY) < 0.5 }
     }
 
-    /// Where the row at `place` lies under the picker, to a hundredth of a point.
+    /// Where the row at `place` lies under the standings' header, to a hundredth of a point.
     func offset(of place: Int) -> CGRect {
-        let frame = rows[place].frame.offsetBy(dx: -picker.minX, dy: -picker.minY)
+        let frame = rows[place].frame.offsetBy(dx: -header.minX, dy: -header.minY)
         func rounded(_ value: CGFloat) -> CGFloat { (value * 100).rounded() / 100 }
         return CGRect(
             x: rounded(frame.minX), y: rounded(frame.minY), width: rounded(frame.width), height: rounded(frame.height))
