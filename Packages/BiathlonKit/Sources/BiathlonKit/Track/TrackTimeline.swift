@@ -143,6 +143,8 @@ struct TrackTimeline {
         let setOff: Date?
         /// When they passed each point of `route`, in order, as far as they went.
         let passed: [Date]
+        /// How many shootings they are past the way out of, those it didn't time included.
+        let shot: Int
         /// How long they skied each stretch they reached the end of, on the course alone, the range
         /// they are on included; 0 when unknown, as a pursuit's first without its gaps.
         let skied: [TimeInterval]
@@ -151,10 +153,14 @@ struct TrackTimeline {
         /// Each stretch's index, by its ends.
         let stretches: [Key: Int]
 
-        init(route: [TrackCourse.Checkpoint], setOff: Date?, passed: [Date], skied: [TimeInterval], lapKm: Double) {
+        init(
+            route: [TrackCourse.Checkpoint], setOff: Date?, passed: [Date], shot: Int, skied: [TimeInterval],
+            lapKm: Double
+        ) {
             self.route = route
             self.setOff = setOff
             self.passed = passed
+            self.shot = shot
             self.skied = skied
             let kms = route.map(\.km)
             func from(_ stretch: Int) -> Double { stretch > 0 ? kms[stretch - 1] : 0 }
@@ -205,9 +211,11 @@ struct TrackTimeline {
     init(race: LiveRace, course: TrackCourse, firstStart: Date?, arrival: (String, Int) -> Date?) {
         let now = race.updatedAt ?? .distantFuture
         for athlete in race.athletes {
-            var route = course.route(of: athlete.bib, in: race)
+            let all = course.route(of: athlete.bib, in: race)
+            var route = all
             let setOff = course.setOff(of: athlete, firstStart: firstStart)
             var passed: [Date] = []
+            var shot = 0
             var skied: [TimeInterval] = []
             func reach(_ end: Date?, at stretch: Int) {
                 guard let from = passed.last ?? setOff, let end else { return skied.append(0) }
@@ -220,11 +228,15 @@ struct TrackTimeline {
                 guard let index = route[passed.count...].firstIndex(where: { $0.point == passing.point }) else {
                     continue
                 }
+                // Every shooting up to the point, those whose way out went untimed included.
+                let through = all.prefix(through: all.firstIndex(of: route[index]) ?? index).count {
+                    $0.shooting != nil
+                }
                 route.removeSubrange(passed.count..<index)
-                let shot = route.prefix(passed.count + 1).count { $0.shooting != nil }
-                guard let date = course.date(of: passing, by: athlete, shot: shot, firstStart: firstStart) else {
+                guard let date = course.date(of: passing, by: athlete, shot: through, firstStart: firstStart) else {
                     break
                 }
+                shot = through
                 var end: Date? = date
                 if let number = route[passed.count].shooting, let from = passed.last ?? setOff {
                     // Off the course from the arrival on the range, told or as long as a shooting takes.
@@ -245,7 +257,8 @@ struct TrackTimeline {
             {
                 reach(arrived, at: stretch)
             }
-            runs[athlete.bib] = Run(route: route, setOff: setOff, passed: passed, skied: skied, lapKm: course.lapKm)
+            runs[athlete.bib] = Run(
+                route: route, setOff: setOff, passed: passed, shot: shot, skied: skied, lapKm: course.lapKm)
         }
         for key in finishers.keys { finishers[key]?.sort { ($0.date, $0.bib) < ($1.date, $1.bib) } }
     }

@@ -145,11 +145,14 @@ public final class TrackEstimator {
         }
     }
 
-    /// Where each athlete is at `date`, by bib.
+    /// Where each athlete is at `date`, by bib. The estimator answers for the race from its latest
+    /// update on: a `date` before that update is taken as the update's own. For an earlier moment,
+    /// rewind the race to it and give an estimator that race.
     public func placements(at date: Date) -> [String: TrackPlacement] {
         Dictionary(race.athletes.map { ($0.bib, placement(of: $0, at: date)) }) { first, _ in first }
     }
 
+    /// Where the athlete of `bib` is at `date`, as `placements(at:)` has it.
     public func placement(of bib: String, at date: Date) -> TrackPlacement? {
         race.athletes.first { $0.bib == bib }.map { placement(of: $0, at: date) }
     }
@@ -166,20 +169,16 @@ public final class TrackEstimator {
     }
 
     private func placement(of athlete: LiveRace.Athlete, at date: Date) -> TrackPlacement {
+        let date = max(date, race.updatedAt ?? date)
         guard let run = timeline.runs[athlete.bib] else { return held(.waiting, km: 0) }
         if athlete.irm != nil { return held(.out, km: run.passed.isEmpty ? 0 : run.route[run.passed.count - 1].km) }
         guard let origin = run.setOff ?? run.passed.first, date >= origin else { return held(.waiting, km: 0) }
         let number = athlete.shootings.count
         let done = run.passed.count == run.route.count
         // On the range, or off it but not yet past its way out.
-        if let shooting = athlete.shootings.last,
-            !shooting.done || !done && number > run.route.prefix(run.passed.count).count(where: { $0.shooting != nil })
-        {
-            // Not before the arrival the feed tells, or failing it the update that showed them there.
-            let since =
-                arrival(of: athlete.bib, shooting: number) ?? shownShooting[Key(bib: athlete.bib, value: number)]?.date
-                ?? race.updatedAt
-            if let since, date < since {
+        if let shooting = athlete.shootings.last, !shooting.done || !done && number > run.shot {
+            // Not before an arrival the feed tells for after its update, the clocks apart.
+            if let arrival = arrival(of: athlete.bib, shooting: number), date < arrival {
                 return blended(athlete.bib, run: run, at: date, done: false, reached: number - 1)
             }
             let km = course.rangeKm(number, bib: athlete.bib)
@@ -425,9 +424,10 @@ public final class TrackEstimator {
     /// from.
     private func glideOntoRange(of athlete: LiveRace.Athlete, run: Run, at date: Date) -> TrackPlacement? {
         let number = athlete.shootings.count
-        // From where the dot was when the race showed the athlete there.
-        guard let (shown, watched) = shownShooting[Key(bib: athlete.bib, value: number)], watched, date >= shown,
-            let stretch = plan(of: run, athlete.bib, by: Int(shown.timeIntervalSince1970.rounded(.down))).stretch
+        // From where the dot was when the race showed the athlete there, or an arrival told for later.
+        guard let (seen, watched) = shownShooting[Key(bib: athlete.bib, value: number)], watched else { return nil }
+        let shown = max(seen, arrival(of: athlete.bib, shooting: number) ?? seen)
+        guard let stretch = plan(of: run, athlete.bib, by: Int(shown.timeIntervalSince1970.rounded(.down))).stretch
         else { return nil }
         let before = blended(athlete.bib, run: run, at: shown, done: false, reached: number - 1)
         let range = course.rangeKm(number, bib: athlete.bib)
