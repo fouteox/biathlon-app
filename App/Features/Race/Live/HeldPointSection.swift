@@ -66,7 +66,9 @@ struct HeldPointSection: View {
                     folded: board.folded, tinted: Set(tints.keys), plan: plan
                 ) { entry in
                     BoardAthleteLink(id: entry.athlete.athleteID, name: entry.athlete.name) {
-                        if board.folded.contains(entry.id) {
+                        // The form of the entry the board shows: under the reader's finger, it keeps its
+                        // rows, and their forms with them, until it lifts.
+                        if entry.isFolded {
                             folded(entry)
                         } else {
                             HeldPointLine(entry: entry, women: women)
@@ -273,7 +275,7 @@ struct HeldPointBoard {
     /// The rows timed at the point.
     var timed: Set<String> { Set(main.filter { $0.row.state == .timed }.map(\.id)) }
     /// The rows out of the race folded in place.
-    var folded: Set<String> { Set(main.filter { $0.row.state == .folded }.map(\.id)) }
+    var folded: Set<String> { Set(main.filter(\.isFolded).map(\.id)) }
 }
 
 /// A row at the point held, everything it shows in one value: its words change in the same update as
@@ -300,6 +302,8 @@ struct HeldPointEntry: Identifiable, Equatable {
 
     var id: String { row.id }
     var athlete: LiveRace.Athlete { row.standing.athlete }
+    /// Whether the row shows folded into a single line, out of the race, as this entry has it.
+    var isFolded: Bool { row.state == .folded }
 
     init(_ row: HeldPointStandings.Row, race: LiveRace, favorites: FavoriteSet) {
         self.row = row

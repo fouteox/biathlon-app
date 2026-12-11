@@ -35,7 +35,7 @@ import UIKit
     /// Everyone out of the race before the point held, set aside, leaves no row on the board there: the
     /// point the reader picks in the bar still takes the standings to it, where their times stand.
     @Test func takesThePointPickedWithNoRowOnTheBoard() async throws {
-        let race = try JSONDecoder().decode(LiveRace.self, from: Data(Self.race.utf8))
+        let race = try Self.race(out: ["1", "2"])
         let favorites = FavoriteSet(athleteIDs: [], nations: [])
         let held = HeldPoint()
         held.picked = "finish"
@@ -64,20 +64,43 @@ import UIKit
         #expect(held.standings.main.map(\.id) == ["2", "1"])
     }
 
-    /// Two athletes of an interval start, both out of the race after the first split.
-    private static let race = """
-        {
-          "points": [
-            {"id": "I1", "kind": "split", "km": 2},
-            {"id": "ST1", "kind": "shooting", "km": 3.3},
-            {"id": "finish", "kind": "finish", "km": 10}
-          ],
-          "athletes": [
-            {"bib": "1", "name": "ONE A.", "nation": "NOR", "start": 1765440000000, "irm": "DNF",
-             "passings": [{"point": "I1", "time": 302000, "rank": 2, "behind": 4000}], "shootings": []},
-            {"bib": "2", "name": "TWO B.", "nation": "FRA", "start": 1765440030000, "irm": "DNF",
-             "passings": [{"point": "I1", "time": 298000, "rank": 1, "behind": 0}], "shootings": []}
-          ]
-        }
-        """
+    /// A row takes its form from the entry the board shows: while the board holds its rows under the
+    /// reader's finger, an athlete the reader learns is out of the race keeps a whole row there, though
+    /// the new board folds it.
+    @Test func aRowTakesItsFormFromItsEntry() throws {
+        let favorites = FavoriteSet(athleteIDs: [], nations: [])
+        var standings = HeldPointStandings()
+        let racing = try Self.race(out: [])
+        standings.update(racing, holding: "finish", at: .now, favorites: favorites)
+        let shown = HeldPointBoard(standings, race: racing, favorites: favorites)
+        let out = try Self.race(out: ["1"])
+        standings.update(out, at: .now + 1, favorites: favorites)
+        let board = HeldPointBoard(standings, race: out, favorites: favorites)
+
+        #expect(board.folded == ["1"])
+        #expect(board.main.first { $0.id == "1" }?.isFolded == true)
+        let held = try #require(shown.main.first { $0.id == "1" })
+        #expect(!held.isFolded)
+    }
+
+    /// Two athletes of an interval start past the first split, those of `out` out of the race since.
+    private static func race(out: Set<String>) throws -> LiveRace {
+        func irm(_ bib: String) -> String { out.contains(bib) ? #", "irm": "DNF""# : "" }
+        let json = """
+            {
+              "points": [
+                {"id": "I1", "kind": "split", "km": 2},
+                {"id": "ST1", "kind": "shooting", "km": 3.3},
+                {"id": "finish", "kind": "finish", "km": 10}
+              ],
+              "athletes": [
+                {"bib": "1", "name": "ONE A.", "nation": "NOR", "start": 1765440000000\(irm("1")),
+                 "passings": [{"point": "I1", "time": 302000, "rank": 2, "behind": 4000}], "shootings": []},
+                {"bib": "2", "name": "TWO B.", "nation": "FRA", "start": 1765440030000\(irm("2")),
+                 "passings": [{"point": "I1", "time": 298000, "rank": 1, "behind": 0}], "shootings": []}
+              ]
+            }
+            """
+        return try JSONDecoder().decode(LiveRace.self, from: Data(json.utf8))
+    }
 }
