@@ -165,7 +165,8 @@ struct TrackModelTests {
 
     /// Unfolded, more skiing together than a lap's rows show apart make a pack on that lap's line, as on
     /// the folded one: a pill on the second lap's line, the leader, the favourite and the athlete tapped
-    /// still dots on its top row, the others hidden in it, where a tap still finds one.
+    /// still dots on its top row, their names clear of it, the others hidden in it, where a tap still
+    /// finds one.
     @Test func packsADenseGroupOnItsLapsLine() throws {
         let model = try Self.model()
         let start = Int64((Self.now.timeIntervalSince1970 - 400) * 1_000)
@@ -210,6 +211,9 @@ struct TrackModelTests {
         #expect(shown.allSatisfy { $0.opacity == 1 && $0.point.y == geometry.line(2).y(row: geometry.maxRow) })
         #expect(Set(shown.map(\.point.x)).count == 3)
         #expect(pack.hidden.allSatisfy { dots[$0]?.opacity == 0 })
+        // Their names clear of the pill, whose count they would hide.
+        #expect(frame.labels.count == 3)
+        #expect(!frame.labels.contains { $0.frame.intersects(pack.frame(least: 24, within: 330)) }, "\(frame.labels)")
         // A tap on the pill's foot finds one it stands for.
         let tapped = model.drawn(.unfolded)?.athlete(
             near: CGPoint(x: (pack.minX + pack.maxX) / 2, y: geometry.baseline(2)))

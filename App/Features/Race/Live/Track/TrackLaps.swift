@@ -128,8 +128,9 @@ extension TrackFrame {
     /// the more shoot there; on a penalty loop around it. Those waiting, through or out of the
     /// race not drawn. `previous` keeps each lap's packs until they clearly break up. `labelled` tells
     /// the dots that get a name, from `names`, over their stack on their lap's line or under it, clear
-    /// of the course's marks; `memory` keeps each name where it was until another place is clearly
-    /// better, and `measure` a name's size.
+    /// of the course's marks and of the pills, of the count of those yet to start while anyone waits;
+    /// `memory` keeps each name where it was until another place is clearly better, and `measure` a
+    /// name's size.
     init(
         laps placements: [String: TrackPlacement], names: [String: String], favorites: Set<String>, leader: String?,
         labelled: [String], selection: String?, geometry: TrackLapsGeometry, previous: TrackFrame?,
@@ -198,10 +199,15 @@ extension TrackFrame {
         let named = labelled.compactMap { id in dots.first { $0.id == id } }.map { dot in
             (dot: dot, text: TrackLabelText(name: names[dot.id] ?? dot.id, favorite: dot.favorite, leader: dot.leader))
         }
+        // Clear of the pills too, whose count a name would hide, two digits and their margin at the
+        // least; the corner kept for the count of those yet to start free once no one waits.
+        let pills = packs.map { $0.frame(least: 24, within: geometry.width) }
+        let waiting = placements.values.contains { $0.state == .waiting }
+        let markers = geometry.markers.filter { waiting || $0 != geometry.waitingFrame }
         labels = TrackLabelPlacer.labels(
             for: named, among: dots,
             in: CGRect(x: 0, y: 0, width: geometry.width, height: geometry.height).insetBy(dx: 0, dy: 1),
-            avoiding: geometry.markers, memory: memory,
+            avoiding: markers + pills, memory: memory,
             stack: { geometry.stack($0.line) },
             below: { $0.point.x <= geometry.right ? geometry.baseline($0.line) + 7 : nil }, measure: measure)
     }

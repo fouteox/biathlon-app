@@ -79,6 +79,15 @@ struct TrackPack: Equatable {
     var minX: CGFloat
     var maxX: CGFloat
     var opacity = 1.0
+
+    /// Its pill: along the group, `least` long at the least for its count, as high as its line's
+    /// rows, within a track `width` wide.
+    func frame(least: CGFloat, within width: CGFloat) -> CGRect {
+        let height = CGFloat(line.maxRow) * line.rowSpacing + 2 * line.radius
+        let length = max(maxX - minX + 2 * line.radius, least)
+        let midX = min(max((minX + maxX) / 2, length / 2), width - length / 2)
+        return CGRect(x: midX - length / 2, y: line.y + line.radius - height, width: length, height: height)
+    }
 }
 
 /// What a name over the track says: "★ 1st BOE J.".

@@ -576,11 +576,8 @@ extension GraphicsContext {
             Text(verbatim: "\(pack.members.count)")
                 .font(.system(size: 10, weight: .semibold).monospacedDigit())
                 .foregroundStyle(TrackStyle.text))
+        let frame = pack.frame(least: count.measure(in: CGSize(width: 60, height: 20)).width + 10, within: trackWidth)
         let rows = CGFloat(line.maxRow) * line.rowSpacing
-        let height = rows + 2 * radius
-        let width = max(pack.maxX - pack.minX + 2 * radius, count.measure(in: CGSize(width: 60, height: 20)).width + 10)
-        let midX = min(max((pack.minX + pack.maxX) / 2, width / 2), trackWidth - width / 2)
-        let frame = CGRect(x: midX - width / 2, y: line.y + radius - height, width: width, height: height)
         let pill = Path(roundedRect: frame, cornerRadius: radius + 1)
         fill(pill, with: .color(TrackStyle.card))
         fill(pill, with: .color(TrackStyle.others.opacity(0.22)))
