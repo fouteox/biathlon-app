@@ -43,6 +43,41 @@ extension View {
     }
 }
 
+/// A tab's or a sheet's stack of screens, each pushed by its route: by a link, or by a row that can't
+/// be one, which pushes its route onto the path (`pushRoute`), as a link would.
+struct RouteStack<Root: View>: View {
+    /// The path the stack keeps, unless it is given one.
+    @State private var ownPath: [Route] = []
+    private let path: Binding<[Route]>?
+    private let root: Root
+
+    init(path: Binding<[Route]>? = nil, @ViewBuilder root: () -> Root) {
+        self.path = path
+        self.root = root()
+    }
+
+    var body: some View {
+        let path = path ?? $ownPath
+        NavigationStack(path: path) { root.navigationDestinations() }
+            .environment(\.pushRoute, PushRoute(path: path))
+    }
+}
+
+/// Pushes a route onto the stack of the screen, as a link to it would. For a row the list would follow
+/// with every other link of its row, as a row of a standings board (`BoardAthleteLink`).
+struct PushRoute {
+    fileprivate let path: Binding<[Route]>
+
+    func callAsFunction(_ route: Route) {
+        path.wrappedValue.append(route)
+    }
+}
+
+extension EnvironmentValues {
+    /// The stack's, in a `RouteStack`.
+    @Entry var pushRoute: PushRoute? = nil
+}
+
 extension LocalizedStringResource {
     /// Under the name of an athlete the IBU records as deceased, agreeing with their gender
     /// where the language needs it ("Décédée" in French).

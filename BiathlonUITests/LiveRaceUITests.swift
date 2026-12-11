@@ -358,6 +358,60 @@ final class LiveRaceUITests: XCTestCase {
     /// U+200B, which the subtitle may end with: see `SubtitleText`.
     private static let zeroWidthSpace = "\u{200B}"
 
+    /// A tap on a row of a mass start's race order opens that athlete's screen and no other: one step
+    /// back is the race. The board is one row of the list, which would follow every link in it on a tap.
+    @MainActor func testARowOfTheRaceOrderOpensItsAthleteAlone() throws {
+        // A hundred times slower (`--sample-speed`): the rows stay where they are while one is tapped.
+        let app = XCUIApplication.launchInEnglish(arguments: [
+            "--sample-live", "--sample-format", "mass-start", "--sample-speed", "0.01",
+        ])
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+        try checkARowOpensItsAthleteAlone(app.descendants(matching: .any).matching(identifier: "race-order"), in: app)
+    }
+
+    /// As in an interval start's standings at the point held.
+    @MainActor func testARowOfTheStandingsOpensItsAthleteAlone() throws {
+        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live", "--sample-speed", "0.01"])
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+        // Everyone has passed the first point.
+        let point = app.buttons["timing-point"]
+        XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        point.tap()
+        app.buttons["2 km"].tap()
+        XCTAssertTrue(app.heldPoint("2 km").waitForExistence(timeout: 5))
+        try checkARowOpensItsAthleteAlone(app.descendants(matching: .any).matching(identifier: "standing"), in: app)
+    }
+
+    /// Taps the second of `rows` on screen: the athlete's screen opens, titled with their name, and one
+    /// step back the board shows again.
+    @MainActor private func checkARowOpensItsAthleteAlone(_ rows: XCUIElementQuery, in app: XCUIApplication) throws {
+        XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: XCUIApplication.dataTimeout))
+        let window = app.windows.firstMatch.frame
+        let shown = rows.allElementsBoundByIndex.filter { window.contains($0.frame) }.sorted {
+            $0.frame.minY < $1.frame.minY
+        }
+        XCTAssertGreaterThan(shown.count, 2, "\(shown.map(\.label))")
+        let row = shown[1]
+        // "FERRATI" of "FERRATI M.", which the athlete's screen's title has: "FERRATI Marco".
+        let family = try XCTUnwrap(LiveBoard.name(in: row.label).components(separatedBy: " ").first, row.label)
+        row.tap()
+
+        let title = app.navigationBars.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", family))
+            .firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "Not \(family)'s screen")
+        app.navigationBars.buttons["BackButton"].tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5), "Still \(family)'s screen")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), "Not back to the race")
+        XCTAssertFalse(app.navigationBars.buttons["BackButton"].exists, "Another screen above the race")
+        XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable, "Not back to the race")
+
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+    }
+
     /// As `AccessibilityUITests` audits: the text sizes, clipping and contrast are the system's.
     private static let auditTypes = XCUIAccessibilityAuditType.all.subtracting([
         .dynamicType, .textClipped, .contrast,

@@ -71,19 +71,19 @@ struct RootView: View {
         @Bindable var settingsPresentation = settingsPresentation
         TabView(selection: $selectedTab) {
             Tab("Home", systemImage: "house", value: Screen.home) {
-                NavigationStack(path: $homePath) { HomeView().navigationDestinations() }
+                RouteStack(path: $homePath) { HomeView() }
             }
             Tab("Calendar", systemImage: "calendar", value: Screen.calendar) {
-                NavigationStack { CalendarView().navigationDestinations() }
+                RouteStack { CalendarView() }
             }
             Tab("Standings", systemImage: "list.number", value: Screen.standings) {
-                NavigationStack { StandingsView().navigationDestinations() }
+                RouteStack { StandingsView() }
             }
             Tab("Favorites", systemImage: "star", value: Screen.favorites) {
-                NavigationStack { FavoritesView().navigationDestinations() }
+                RouteStack { FavoritesView() }
             }
             Tab(value: Screen.search, role: .search) {
-                NavigationStack { SearchView().navigationDestinations() }
+                RouteStack { SearchView() }
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -94,9 +94,8 @@ struct RootView: View {
             }
         }
         .sheet(item: $presentedRace) { race in
-            NavigationStack {
+            RouteStack {
                 RaceView(race: race)
-                    .navigationDestinations()
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button(role: .close) { presentedRace = nil }
