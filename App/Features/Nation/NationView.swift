@@ -39,7 +39,7 @@ struct NationView: View {
                 await loadHeadlines()
             }
         }
-        .navigationTitle(Nation.namedTitle(nation))
+        .navigationTitle(Text.namedNation(nation))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem {

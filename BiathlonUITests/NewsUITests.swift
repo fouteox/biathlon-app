@@ -49,10 +49,10 @@ final class NewsUITests: XCTestCase {
 
         let team = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Team news")).firstMatch
         XCTAssertTrue(team.exists)
+        // The link and the title read the nation by its name alone: its flag would say it twice.
+        XCTAssertEqual(team.label, "Team news · Norway")
         team.tap()
-        XCTAssertTrue(
-            app.navigationBars.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Norway")).firstMatch
-                .waitForExistence(timeout: Self.timeout))
+        XCTAssertTrue(app.navigationBars.staticTexts["Norway"].waitForExistence(timeout: Self.timeout))
         XCTAssertTrue(Self.headline("Sindre Holte", in: app).waitForExistence(timeout: Self.timeout))
         XCTAssertTrue(Self.headline("Aksel Vangen", in: app).exists)
         try app.performAccessibilityAudit(for: Self.auditTypes)

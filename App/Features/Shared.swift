@@ -209,6 +209,15 @@ struct NationMark: View {
     }
 }
 
+extension Text {
+    /// A nation's name after its flag, as a title or a link shows it (`Nation.namedTitle`), which
+    /// VoiceOver reads by the name alone: the flag reads as the nation's name too, « flag: France,
+    /// France ».
+    static func namedNation(_ code: String) -> Text {
+        Text(verbatim: Nation.namedTitle(code)).accessibilityLabel(Nation.localizedName(code))
+    }
+}
+
 struct LoadableView<Value, Content: View>: View {
     let state: Loadable<Value>
     let retry: () async -> Void

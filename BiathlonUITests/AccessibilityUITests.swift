@@ -98,12 +98,14 @@ final class AccessibilityUITests: XCTestCase {
         XCTAssertTrue(star.waitForExistence(timeout: Self.timeout))
         star.tap()
         // The athlete's nation is a row of the profile, which opens the nation's screen, titled
-        // like the row, where its own star adds it to the favorites.
+        // like the row, where its own star adds it to the favorites. Both read the nation by its name
+        // alone: the flag before it would say it twice.
         let nation = Self.nationRow(in: app)
         XCTAssertTrue(nation.waitForExistence(timeout: Self.timeout))
-        let title = nation.buttons.firstMatch.label
+        let name = nation.buttons.firstMatch.label
+        XCTAssertFalse(Self.hasFlag(name), name)
         nation.tap()
-        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: Self.timeout))
+        XCTAssertTrue(app.navigationBars.staticTexts[name].waitForExistence(timeout: Self.timeout), name)
         app.navigationBars.buttons["Add to favorites"].tap()
 
         app.openTab("Favorites")
@@ -139,6 +141,11 @@ final class AccessibilityUITests: XCTestCase {
     /// The athlete's rank in the standings, a row that reads as one element whatever its kind.
     @MainActor private static func overallStanding(in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Overall")).firstMatch
+    }
+
+    /// Whether `text` holds a flag, a pair of regional indicator symbols.
+    private static func hasFlag(_ text: String) -> Bool {
+        text.unicodeScalars.contains { (0x1F1E6...0x1F1FF).contains($0.value) }
     }
 
     /// The athlete's nation: the row under the profile, in the same section.
