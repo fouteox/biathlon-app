@@ -1,7 +1,7 @@
 import XCTest
 
-/// A race being run, shot by shot: who is on the range, then the standings at the timing point held,
-/// or head to head the race order.
+/// A race being run, shot by shot: where everyone is on the track, who is on the range, then the
+/// standings at the timing point held, or head to head the race order.
 final class LiveRaceUITests: XCTestCase {
     @MainActor func testRaceShowsTheRangeAndTheStandingsAtThePointPicked() throws {
         // The sample's race being run (`--sample-live`), with someone on its range as the app starts
@@ -19,20 +19,23 @@ final class LiveRaceUITests: XCTestCase {
         keepScreenshot(of: app, named: "Live race, range")
 
         // The standings hold a point, in the bar under the list, until the reader picks another:
-        // everyone has passed the first.
+        // everyone has passed the first, halfway round the first lap, whose distance the race's format
+        // tells.
         let point = app.buttons["timing-point"]
         XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
         point.tap()
-        app.buttons["2 km"].tap()
-        XCTAssertTrue(app.heldPoint("2 km").waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Standings · 2 km"].waitForExistence(timeout: 5))
-        keepScreenshot(of: app, named: "Live race, standings at 2 km")
+        let split = try app.splitInMenu(0)
+        let first = split.label
+        split.tap()
+        XCTAssertTrue(app.heldPoint(first).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Standings · \(first)"].waitForExistence(timeout: 5))
+        keepScreenshot(of: app, named: "Live race, standings at the first split")
 
         // A later point has times: the bar offers it, and a tap holds it.
         let next = app.offeredPoint
         XCTAssertTrue(next.waitForExistence(timeout: 5), app.buttons["next-point"].label)
         let offered = try XCTUnwrap(LiveBoard.point(offeredBy: next.label), next.label)
-        XCTAssertNotEqual(offered, "2 km")
+        XCTAssertNotEqual(offered, first)
         next.tap()
         XCTAssertTrue(app.heldPoint(offered).waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Standings · \(offered)"].waitForExistence(timeout: 5))
@@ -47,10 +50,10 @@ final class LiveRaceUITests: XCTestCase {
     /// those on screen, a row's on its way while it slides. The race never moves the point held: a later
     /// point with times is offered in the bar.
     @MainActor func testStandingsRowsKeepTheirPlaceAsTheOrderChangesElsewhere() throws {
-        // Ten times faster (`--sample-speed`): within 25 seconds the range empties; the third split, at
-        // 10 km, has its first times at about 35 s, then takes the others as they come, bib 9, the
-        // fastest, from eight rows down at about 50 s; the finish has times at about 65 s
-        // (`SampleLiveRace`).
+        // Ten times faster (`--sample-speed`): within 25 seconds the range empties; the third split,
+        // halfway round the last lap, has its first times at about 35 s, then takes the others as they
+        // come, bib 9, the fastest, from eight rows down at about 50 s; the finish has times at about
+        // 65 s (`SampleLiveRace`).
         let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live", "--sample-speed", "10"])
         let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
         XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
@@ -58,8 +61,9 @@ final class LiveRaceUITests: XCTestCase {
         let point = app.buttons["timing-point"]
         XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
         point.tap()
-        let held = "10 km"
-        app.buttons[held].tap()
+        let third = try app.splitInMenu(2)
+        let held = third.label
+        third.tap()
         XCTAssertTrue(app.heldPoint(held).waitForExistence(timeout: 5))
 
         let list = app.collectionViews.containing(.any, identifier: "held-point").firstMatch
@@ -243,6 +247,71 @@ final class LiveRaceUITests: XCTestCase {
         try app.performAccessibilityAudit(for: Self.auditTypes)
     }
 
+    /// Above the standings, the track: a dot for each athlete on one line, and a tap on a dot telling
+    /// who it is and, while estimated, how sure the place is, in words. One at a time, ten times faster.
+    @MainActor func testSprintTrackTellsTheMarginOfTheDotTapped() throws {
+        try assertTrackTellsTheMarginOfADotTapped(arguments: ["--sample-live", "--sample-speed", "10"])
+    }
+
+    /// The same head to head: a mass start, its packs in numbered pills, a tap on one naming an athlete
+    /// in it.
+    @MainActor func testMassStartTrackTellsTheMarginOfTheDotTapped() throws {
+        try assertTrackTellsTheMarginOfADotTapped(arguments: [
+            "--sample-live", "--sample-format", "mass-start", "--sample-speed", "10",
+        ])
+    }
+
+    /// Taps along the track's line until a dot estimated between two points tells its margin, "estimated
+    /// · within 20 m": a dot just timed, on the range or tapped twice tells none. The line is found from
+    /// the line beneath the track, 30 points below it: while the track is the card's only element, it
+    /// takes the whole card's frame.
+    @MainActor private func assertTrackTellsTheMarginOfADotTapped(arguments: [String]) throws {
+        let app = XCUIApplication.launchInEnglish(arguments: arguments)
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+
+        let track = app.descendants(matching: .any).matching(identifier: "track").firstMatch
+        XCTAssertTrue(track.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        XCTAssertTrue(app.staticTexts["On the track"].exists)
+        XCTAssertTrue(track.label.hasPrefix("Track"), track.label)
+        XCTAssertTrue((track.value as? String)?.contains("racing") == true, "\(track.value ?? "")")
+
+        let selection = app.descendants(matching: .any).matching(identifier: "track-selection").firstMatch
+        XCTAssertTrue(selection.exists)
+        let line = selection.frame.minY - 30
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        var told: String?
+        let end = Date.now + 60
+        search: while Date.now < end {
+            for step in 1..<20 {
+                let x = track.frame.minX + track.frame.width * Double(step) / 20
+                origin.withOffset(CGVector(dx: x, dy: line)).tap()
+                // Read once: the line tells the athlete anew at each estimate, twice a second.
+                let read = selection.label
+                if read.contains("estimated · within ") {
+                    told = read
+                    break search
+                }
+            }
+        }
+        let label = try XCTUnwrap(told, "No dot tapped told its margin")
+        XCTAssertNotNil(label.range(of: #"within \d+ m"#, options: .regularExpression), label)
+        keepScreenshot(of: app, named: "Live race, the track and the athlete tapped")
+
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+
+        // The button beside lets them go, named for them, there only while someone is tapped: never
+        // a second "Close" beside the sheet's.
+        let closes = app.buttons.matching(identifier: "Close")
+        let deselect = app.buttons["track-deselect"]
+        XCTAssertTrue(deselect.label.hasPrefix("Deselect "), deselect.label)
+        XCTAssertEqual(closes.count, 1)
+        deselect.tap()
+        XCTAssertTrue(deselect.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(closes.count, 1)
+    }
+
     /// The navigation bar's subtitle says when the race last changed, and for a minute what an update
     /// the standings fade into rather than slide through did, whole at the default text size.
     @MainActor func testTheSubtitleTellsAnUpdateTheStandingsFadeInto() throws {
@@ -252,8 +321,9 @@ final class LiveRaceUITests: XCTestCase {
         accessory.tap()
         XCTAssertTrue(app.liveSubtitle(beginning: "Updated at ").waitForExistence(timeout: XCUIApplication.dataTimeout))
 
-        let words = try toldHoldingTenKilometres(in: app)
-        XCTAssertNotNil(words.wholeMatch(of: /.+ leads · 10 km \+\d+/), words)
+        let (words, split) = try toldHoldingTheThirdSplit(in: app)
+        let leads = "^.+ leads · \(NSRegularExpression.escapedPattern(for: split)) \\+\\d+$"
+        XCTAssertNotNil(words.range(of: leads, options: .regularExpression), words)
         keepScreenshot(of: app, named: "Live race, an update told in the subtitle")
 
         try app.performAccessibilityAudit(for: Self.auditTypes)
@@ -272,32 +342,33 @@ final class LiveRaceUITests: XCTestCase {
             XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
             accessory.tap()
 
-            let words = try toldHoldingTenKilometres(in: app)
-            XCTAssertTrue(words.contains(" \(leads) · 10 km +"), words)
+            let (words, split) = try toldHoldingTheThirdSplit(in: app)
+            XCTAssertTrue(words.contains(" \(leads) · \(split) +"), words)
             keepScreenshot(of: app, named: "Live race, an update told in the subtitle (\(language))")
             app.terminate()
         }
     }
 
-    /// Holds the third split, at 10 km, until the subtitle tells an update, whole, and returns its words,
-    /// spaces as plain spaces.
-    @MainActor private func toldHoldingTenKilometres(in app: XCUIApplication) throws -> String {
-        // Ten times faster (`--sample-speed`): the fastest athlete comes first at 10 km at about 48 s
-        // from eight rows down, after the feed said nothing 43 s: too far to slide, the standings fade
-        // (`SampleLiveRace`).
+    /// Holds the third split until the subtitle tells an update, whole, and returns its words and the
+    /// split's name as the menu gives it, both with plain spaces.
+    @MainActor private func toldHoldingTheThirdSplit(in app: XCUIApplication) throws -> (words: String, split: String) {
+        // Ten times faster (`--sample-speed`): the fastest athlete comes first at the third split at about
+        // 48 s from eight rows down, after the feed said nothing 43 s: too far to slide, the standings
+        // fade (`SampleLiveRace`).
         let point = app.buttons["timing-point"]
         XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
         point.tap()
-        let tenKilometres = NSPredicate(format: "label MATCHES %@", "10.km")
-        app.buttons.matching(tenKilometres).firstMatch.tap()
-        let held = app.buttons.matching(identifier: "timing-point").matching(
-            NSPredicate(format: "value MATCHES %@", "10.km"))
-        XCTAssertTrue(held.firstMatch.waitForExistence(timeout: 5))
-        let told = app.navigationBars.staticTexts.matching(NSPredicate(format: "label MATCHES %@", ".+ · 10.km \\+.*"))
-            .firstMatch
+        let third = try app.splitInMenu(2)
+        let held = third.label
+        third.tap()
+        XCTAssertTrue(app.heldPoint(held).waitForExistence(timeout: 5))
+        // The split's name, any space in it as the subtitle may space it.
+        let name = NSRegularExpression.escapedPattern(for: Self.plain(held)).replacing(" ", with: ".")
+        let told = app.navigationBars.staticTexts.matching(
+            NSPredicate(format: "label MATCHES %@", ".+ · \(name) \\+.*")
+        ).firstMatch
         XCTAssertTrue(told.waitForExistence(timeout: 90), "Never told in the subtitle")
-        let words = told.label.replacingOccurrences(of: Self.zeroWidthSpace, with: "")
-            .replacing(/[\u{00A0}\u{202F}]/, with: " ")
+        let words = Self.plain(told.label)
 
         // Whole: the system's subtitle, cut, takes all the room between the bar's buttons but 16 points
         // each side.
@@ -307,7 +378,12 @@ final class LiveRaceUITests: XCTestCase {
         let last = try XCTUnwrap(buttons.last)
         let room = last.minX - first.maxX - 32
         XCTAssertLessThan(told.frame.width, room, "\(words) is cut")
-        return words
+        return (words, Self.plain(held))
+    }
+
+    /// `text` without the subtitle's zero-width space, its no-break spaces plain.
+    private static func plain(_ text: String) -> String {
+        text.replacingOccurrences(of: zeroWidthSpace, with: "").replacing(/[\u{00A0}\u{202F}]/, with: " ")
     }
 
     /// At the largest text size, the subtitle keeps its size from one text to the next as long, "Updated
@@ -377,12 +453,14 @@ final class LiveRaceUITests: XCTestCase {
         let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
         XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
         accessory.tap()
-        // Everyone has passed the first point.
+        // Everyone has passed the first split, halfway round the first lap.
         let point = app.buttons["timing-point"]
         XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
         point.tap()
-        app.buttons["2 km"].tap()
-        XCTAssertTrue(app.heldPoint("2 km").waitForExistence(timeout: 5))
+        let split = try app.splitInMenu(0)
+        let first = split.label
+        split.tap()
+        XCTAssertTrue(app.heldPoint(first).waitForExistence(timeout: 5))
         try checkARowOpensItsAthleteAlone(app.descendants(matching: .any).matching(identifier: "standing"), in: app)
     }
 
@@ -427,9 +505,22 @@ final class LiveRaceUITests: XCTestCase {
 }
 
 extension XCUIApplication {
-    /// The bar's menu of the point held, once it holds `point`, "2 km".
+    /// The bar's menu of the point held, once it holds `point`, as the menu names it.
     @MainActor func heldPoint(_ point: String) -> XCUIElement {
         buttons.matching(identifier: "timing-point").matching(NSPredicate(format: "value == %@", point)).firstMatch
+    }
+
+    /// The split `index` along the leg, from 0, in the menu of points, open: a split reads as its
+    /// distance, "8.3 km", "8,3 km", which the race's format tells, and the menu, opening upwards from
+    /// the bar, lists the points from the finish.
+    @MainActor func splitInMenu(_ index: Int) throws -> XCUIElement {
+        func km(_ split: XCUIElement) -> Double {
+            Double(split.label.prefix { $0.isNumber || $0 == "." || $0 == "," }.replacing(",", with: ".")) ?? .infinity
+        }
+        let query = buttons.matching(NSPredicate(format: "label MATCHES %@", #"[0-9]+([.,][0-9]+)?.km"#))
+        XCTAssertTrue(query.firstMatch.waitForExistence(timeout: 5))
+        let splits = query.allElementsBoundByIndex.sorted { km($0) < km($1) }
+        return try XCTUnwrap(splits.indices.contains(index) ? splits[index] : nil, "\(splits.map(\.label))")
     }
 
     /// The navigation bar's subtitle, once it begins with `words`.

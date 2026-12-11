@@ -39,12 +39,13 @@
     }
 
     /// The sample's live race as it is run, the same on every run. One at a time, its athletes start
-    /// 20 seconds apart, in the order of the standings, for laps of 4 km timed halfway, each athlete a
-    /// little slower than the one before but the ninth, 20 seconds a lap faster, who comes from afar to
-    /// the head of the standings at the points held; five shots at each shooting, one every four seconds, 30
-    /// seconds on the range and 25 seconds of penalty loop for each miss. Ten athletes leave the range
-    /// empty at times: these figures keep someone on it as the sample starts, and for the minute
-    /// after. Head to head, the race runs as its calendar entry's format has it (`headToHead`).
+    /// 20 seconds apart, in the order of the standings, for as many laps, as long, as its calendar
+    /// entry's format has them, 4 km failing it, timed halfway, each athlete a little slower than the
+    /// one before but the ninth, 20 seconds a lap faster, who comes from afar to the head of the
+    /// standings at the points held; five shots at each shooting, one every four seconds, 30 seconds on
+    /// the range and 25 seconds of penalty loop for each miss. Ten athletes leave the range empty at
+    /// times: these figures keep someone on it as the sample starts, and for the minute after. Head to
+    /// head, the race runs as its calendar entry's format has it (`headToHead`).
     struct SampleLiveRace: Sendable {
         let id: String
         let start: Date
@@ -71,12 +72,28 @@
             } else {
                 headToHead = false
                 shootings = race.shootings
+                // The laps and where they are as the format has them, and the ranges after the laps
+                // the track has each bib shoot after (`TrackCourse`): a mass start 60's six laps, its
+                // first range after the second for the sample's bibs, 1 to 30. A split past the lap's
+                // end, or a finish a lap short, would place the athletes on a course that isn't the
+                // race's.
+                let course = race.raceFormat.flatMap(TrackCourse.init(format:))
+                let lapKm = course?.lapKm ?? 4
+                let laps = course?.laps ?? race.shootings + 1
+                func rangeLaps(bib: Int) -> [Int] {
+                    course?.rangeLaps(bib: String(bib)) ?? Array(1...race.shootings)
+                }
+                let fieldRangeLaps = rangeLaps(bib: 1)
                 points =
-                    (1...race.shootings + 1).flatMap { lap in
-                        [LiveRace.Point(id: "I\(lap)", kind: .split, km: Double(lap - 1) * 4 + 2)]
-                            + (lap <= race.shootings ? [LiveRace.Point(id: "ST\(lap)", kind: .shooting)] : [])
+                    (1...laps).flatMap { lap in
+                        [LiveRace.Point(id: "I\(lap)", kind: .split, km: (Double(lap) - 0.5) * lapKm)]
+                            + fieldRangeLaps.indices.filter { fieldRangeLaps[$0] == lap }.map {
+                                LiveRace.Point(id: "ST\($0 + 1)", kind: .shooting)
+                            }
                     } + [LiveRace.Point(id: "finish", kind: .finish)]
-                runs = athletes.indices.map { Self.run(of: $0, start: race.start, shootings: race.shootings) }
+                runs = athletes.indices.map {
+                    Self.run(of: $0, start: race.start, laps: laps, rangeLaps: rangeLaps(bib: $0 + 1))
+                }
             }
         }
 
@@ -150,16 +167,18 @@
             let leave: Date
         }
 
-        private static func run(of index: Int, start: Date, shootings: Int) -> Run {
+        /// `laps` of the course, shooting after each of `rangeLaps`.
+        private static func run(of index: Int, start: Date, laps: Int, rangeLaps: [Int]) -> Run {
             var run = Run(start: start + 20 * TimeInterval(index))
             // Not a whole second apart, so that no two athletes tie. The ninth, faster, lands first at the
             // points from a row far below.
             let lap = 9 * 60 + 45 + 1.3 * TimeInterval(index) - (index == 8 ? 20 : 0)
             var clock = run.start
-            for number in 1...shootings + 1 {
-                run.passings.append(("I\(number)", clock + lap / 2))
+            for lapNumber in 1...laps {
+                run.passings.append(("I\(lapNumber)", clock + lap / 2))
                 clock += lap
-                guard number <= shootings else { break }
+                guard let range = rangeLaps.firstIndex(of: lapNumber) else { continue }
+                let number = range + 1
                 // About one miss in eleven shots, different for each athlete and shooting.
                 let hits = (0..<5).map { shot in (7 * index + 3 * number + 5 * shot) % 11 != 0 }
                 let shots = hits.enumerated().map { (at: clock + shotTime($0), hit: $1) }

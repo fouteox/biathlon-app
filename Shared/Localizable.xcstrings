@@ -202,6 +202,23 @@
         }
       }
     },
+    "%lld at shooting %lld": {
+      "comment": "For VoiceOver, on the live track: how many shoot at a range, the count beside its mark.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld beim Schießen %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld au tir %lld"
+          }
+        }
+      }
+    },
     "%lld athletes out of the race": {
       "comment": "VoiceOver, as several athletes leave a race being run at once. The argument is how many.",
       "localizations": {
@@ -257,6 +274,40 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld finished": {
+      "comment": "On the live track, how many are through the finish.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld im Ziel"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld à l'arrivée"
+          }
+        }
+      }
+    },
+    "%lld in a pack": {
+      "comment": "For VoiceOver, on the live track: how many ski together, the count on their pill.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld in einer Gruppe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld en peloton"
           }
         }
       }
@@ -407,6 +458,23 @@
         }
       }
     },
+    "%lld out of the race": {
+      "comment": "On the live track, how many gave up, were lapped or disqualified.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ausgeschieden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld hors course"
+          }
+        }
+      }
+    },
     "%lld penalties": {
       "localizations": {
         "de": {
@@ -446,6 +514,65 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld fautes"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld penalty loops": {
+      "comment": "On the live track, the athlete tapped skis their penalty loops after a shooting.",
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Strafrunde"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Strafrunden"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld penalty loop"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld penalty loops"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tour de pénalité"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tours de pénalité"
                 }
               }
             }
@@ -507,6 +634,23 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld racing": {
+      "comment": "On the live track, how many athletes are on the course.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld im Rennen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld en course"
           }
         }
       }
@@ -675,6 +819,40 @@
         }
       }
     },
+    "%lld yet to start": {
+      "comment": "On the live track, how many haven't started.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld noch nicht gestartet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld au départ"
+          }
+        }
+      }
+    },
+    "1st %@": {
+      "comment": "On the live track, the name of the athlete leading the race.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1er %@"
+          }
+        }
+      }
+    },
     "About": {
       "localizations": {
         "de": {
@@ -805,6 +983,23 @@
         }
       }
     },
+    "at a timing point": {
+      "comment": "On the live track, the athlete was timed a moment ago: their place isn't estimated.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "an einem Messpunkt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "au pointage"
+          }
+        }
+      }
+    },
     "Athletes": {
       "comment": "On a nation's screen, the tab of its athletes in the standings, beside the tab of its press.",
       "localizations": {
@@ -894,6 +1089,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Automatique · %@"
+          }
+        }
+      }
+    },
+    "Before the start": {
+      "comment": "On the live track, the athlete tapped hasn't started.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vor dem Start"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avant le départ"
           }
         }
       }
@@ -1135,6 +1347,23 @@
         }
       }
     },
+    "Deselect %@": {
+      "comment": "On the live track, the button that lets the athlete tapped go.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ abwählen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désélectionner %@"
+          }
+        }
+      }
+    },
     "Did not finish": {
       "comment": "The status of an athlete who gave up during a race being run.",
       "localizations": {
@@ -1264,6 +1493,23 @@
         }
       }
     },
+    "estimated": {
+      "comment": "On the live track, the athlete's place is estimated between two timing points.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "geschätzt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "estimé"
+          }
+        }
+      }
+    },
     "European Championships": {
       "comment": "Under an event of the IBU Cup calendar: the IBU Open European Championships.",
       "localizations": {
@@ -1309,6 +1555,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Favori"
+          }
+        }
+      }
+    },
+    "favorite.woman": {
+      "comment": "For VoiceOver, on the live track of a women's race: the favourite and where she is.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favoritin: %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favorite: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favorite : %@"
+          }
+        }
+      }
+    },
+    "Favorite: %@": {
+      "comment": "For VoiceOver, on the live track: the favourite and where they are.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favorit: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favori : %@"
           }
         }
       }
@@ -1681,6 +1967,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "En tête : %@"
+          }
+        }
+      }
+    },
+    "leader.woman": {
+      "comment": "On the live track, the name of the woman leading the race.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1st %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1re %@"
+          }
+        }
+      }
+    },
+    "Leading": {
+      "comment": "On the live track, the athlete tapped leads the race.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Führung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En tête"
           }
         }
       }
@@ -2318,6 +2644,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Jeux olympiques"
+          }
+        }
+      }
+    },
+    "On the track": {
+      "comment": "Header of the live track, where every athlete is on the course.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf der Strecke"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sur la piste"
           }
         }
       }
@@ -3358,6 +3701,23 @@
         }
       }
     },
+    "Track, one dot per athlete": {
+      "comment": "For VoiceOver, the live track, a drawing of the course.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strecke, ein Punkt pro Athlet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Piste, un point par athlète"
+          }
+        }
+      }
+    },
     "Try again": {
       "localizations": {
         "de": {
@@ -3565,6 +3925,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wikipédia"
+          }
+        }
+      }
+    },
+    "within %lld m": {
+      "comment": "On the live track, how close the athlete is to that place 8 times out of 10.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "auf %lld m genau"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "à %lld m près"
           }
         }
       }

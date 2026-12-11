@@ -1,0 +1,200 @@
+import BiathlonKit
+import CoreGraphics
+import Foundation
+import Testing
+
+@testable import Biathlon
+
+/// What the track's words read: the race as its latest update has it, without waiting for a frame drawn.
+struct TrackModelTests {
+    static let now = Date(timeIntervalSince1970: 1_765_440_000)
+
+    /// The men's sprint of the calendar: three laps of 3.3 km, a shooting after each of the first two.
+    static func model() throws -> TrackModel {
+        let race = try JSONDecoder.ibu.decode(
+            Competition.self,
+            from: Data(
+                """
+                {"RaceId": "BT2627SWRLCP01SMSP", "ShortDescription": "Men 10 km Sprint",
+                 "StartTime": "2025-12-11T08:00:00Z", "StatusId": 1, "km": "10", "NrShootings": 2}
+                """.utf8))
+        return try #require(TrackModel(format: RaceFormat(race), scheduledStart: race.startTime))
+    }
+
+    /// One athlete, past the first split and on the way to the range of the first shooting, as the race
+    /// tells it at `date`: on that range once `shooting`.
+    static func race(shooting: Bool, at date: Date) throws -> LiveRace {
+        let start = Int64((now.timeIntervalSince1970 - 400) * 1_000)
+        let shootings = shooting ? #"[{"lane": 3, "penalties": 0, "done": false}]"# : "[]"
+        let json = """
+            {
+              "points": [
+                {"id": "I1", "kind": "split", "km": 1.65},
+                {"id": "ST1", "kind": "shooting"},
+                {"id": "I2", "kind": "split", "km": 4.95},
+                {"id": "ST2", "kind": "shooting"},
+                {"id": "I3", "kind": "split", "km": 8.25},
+                {"id": "finish", "kind": "finish"}
+              ],
+              "athletes": [
+                {"bib": "1", "name": "ONE A.", "nation": "NOR", "start": \(start),
+                 "passings": [{"point": "I1", "time": 300000, "rank": 1, "behind": 0}], "shootings": \(shootings)}
+              ]
+            }
+            """
+        var race = try JSONDecoder().decode(LiveRace.self, from: Data(json.utf8))
+        race.updatedAt = date
+        return race
+    }
+
+    /// The same athlete as the race tells it at `date` after it said nothing a while: through the range
+    /// and timed at the second split already, kilometres further on than estimated.
+    static func raceTimedFarOn(at date: Date) throws -> LiveRace {
+        let start = Int64((now.timeIntervalSince1970 - 400) * 1_000)
+        let json = """
+            {
+              "points": [
+                {"id": "I1", "kind": "split", "km": 1.65},
+                {"id": "ST1", "kind": "shooting"},
+                {"id": "I2", "kind": "split", "km": 4.95},
+                {"id": "ST2", "kind": "shooting"},
+                {"id": "I3", "kind": "split", "km": 8.25},
+                {"id": "finish", "kind": "finish"}
+              ],
+              "athletes": [
+                {"bib": "1", "name": "ONE A.", "nation": "NOR", "start": \(start),
+                 "passings": [
+                   {"point": "I1", "time": 300000, "rank": 1, "behind": 0},
+                   {"point": "ST1", "time": 350000, "rank": 1, "behind": 0},
+                   {"point": "I2", "time": 395000, "rank": 1, "behind": 0}
+                 ],
+                 "shootings": [{"lane": 3, "penalties": 0, "done": true}]}
+              ]
+            }
+            """
+        var race = try JSONDecoder().decode(LiveRace.self, from: Data(json.utf8))
+        race.updatedAt = date
+        return race
+    }
+
+    /// A tap finds a dot where it is drawn: as it glides on after a race that moved it far, at the place
+    /// it still is rather than the one it is going to.
+    @Test func findsTheDotTappedWhereItIsDrawn() throws {
+        let model = try Self.model()
+        let favorites = FavoriteSet(athleteIDs: [], nations: [])
+        let measure: (TrackLabelText) -> CGSize = { _ in CGSize(width: 60, height: 16) }
+        model.update(try Self.race(shooting: false, at: Self.now), favorites: favorites, at: Self.now)
+        let before = model.frame(at: Self.now, width: 330, selection: nil, glides: true, measure: measure)
+        let was = try #require(before.dots.first { $0.id == "1" }).point
+
+        let later = Self.now + 0.6
+        model.update(try Self.raceTimedFarOn(at: later), favorites: favorites, at: later)
+        let drawn = model.frame(at: later, width: 330, selection: nil, glides: true, measure: measure)
+        let shown = try #require(drawn.dots.first { $0.id == "1" }).point
+        let going = try #require(model.current?.dots.first { $0.id == "1" }).point
+        #expect(shown == was)
+        #expect(going.x - shown.x > 22)
+        // The estimate it glides to would miss it.
+        #expect(model.current?.athlete(near: shown) == nil)
+        #expect(model.drawn?.athlete(near: shown) == "1")
+        #expect(model.drawn?.athlete(near: going) == nil)
+    }
+
+    /// Once a frame is drawn, a race that puts the athlete on the range is told at once, the count
+    /// beside its mark and the words, rather than at the next frame drawn, or never should the feed stop.
+    @Test func tellsEachRaceAtOnceWithoutAFrameDrawn() throws {
+        let model = try Self.model()
+        let favorites = FavoriteSet(athleteIDs: [], nations: [])
+        model.update(try Self.race(shooting: false, at: Self.now), favorites: favorites, at: Self.now)
+        _ = model.frame(at: Self.now, width: 330, selection: nil, glides: false) { _ in CGSize(width: 60, height: 16) }
+        #expect(model.shooting(in: model.placements(at: Self.now)).isEmpty)
+
+        let later = Self.now + 0.1
+        model.update(try Self.race(shooting: true, at: later), favorites: favorites, at: later)
+        let placements = model.placements(at: later)
+        #expect(model.shooting(in: placements) == [try #require(model.ranges.first): 1])
+        let summary = TrackWords.summary(of: model, placements: placements, selection: nil, women: false)
+        #expect(summary.contains(String(localized: "\(1) at shooting \(1)")), "\(summary)")
+    }
+
+    /// A mass start 60's five ranges are four shootings: the first at the end of the first lap for
+    /// bibs 31 to 60, of the second for bibs 1 to 30, then one each. Bib 40 on the third lap's range
+    /// is at the second shooting, and VoiceOver says so, not the third.
+    @Test func saysEachRangeForTheShootingItsAthletesAreAt() throws {
+        let race = try JSONDecoder.ibu.decode(
+            Competition.self,
+            from: Data(
+                """
+                {"RaceId": "BT2627SWRLCP01SMM6", "ShortDescription": "Men 15 km Mass Start 60",
+                 "StartTime": "2025-12-11T07:45:00Z", "StatusId": 1, "km": "15", "NrShootings": 4, "NrLegs": 1,
+                 "StartMode": "M", "ShootingPositions": "PPSS", "NrSpareRounds": 3, "PenaltySeconds": 0}
+                """.utf8))
+        let model = try #require(TrackModel(format: RaceFormat(race), scheduledStart: race.startTime))
+        #expect(model.ranges == [2.5, 5, 7.5, 10, 12.5])
+        #expect(model.shootings == [2.5: 1, 5: 1, 7.5: 2, 10: 3, 12.5: 4])
+
+        let json = """
+            {
+              "points": [
+                {"id": "ST1", "kind": "shooting"}, {"id": "ST2", "kind": "shooting"},
+                {"id": "ST3", "kind": "shooting"}, {"id": "ST4", "kind": "shooting"},
+                {"id": "finish", "kind": "finish"}
+              ],
+              "athletes": [
+                {"bib": "40", "name": "FORTY A.", "nation": "NOR",
+                 "passings": [{"point": "ST1", "time": 330000, "rank": 1, "behind": 0}],
+                 "shootings": [{"lane": 3, "penalties": 0, "done": true}, {"lane": 3, "penalties": 0, "done": false}]}
+              ]
+            }
+            """
+        var live = try JSONDecoder().decode(LiveRace.self, from: Data(json.utf8))
+        live.updatedAt = Self.now
+        model.update(live, favorites: FavoriteSet(athleteIDs: [], nations: []), at: Self.now)
+        let placements = model.placements(at: Self.now)
+        #expect(model.shooting(in: placements) == [7.5: 1])
+        let summary = TrackWords.summary(of: model, placements: placements, selection: nil, women: false)
+        #expect(summary.contains(String(localized: "\(1) at shooting \(2)")), "\(summary)")
+        #expect(!summary.contains(String(localized: "\(1) at shooting \(3)")), "\(summary)")
+    }
+
+    /// Without seeing the dots, VoiceOver picks the athletes in the order the field skis, from the
+    /// front: a swipe up from no one the first, then each behind, no further than the last; a swipe down
+    /// from no one the last. Those yet to start aren't on the track to pick. The athlete picked is told
+    /// first.
+    @Test func picksTheAthletesDownTheFieldFromTheFront() throws {
+        let model = try Self.model()
+        func start(_ seconds: Double) -> Int64 { Int64((Self.now.timeIntervalSince1970 + seconds) * 1_000) }
+        let json = """
+            {
+              "points": [
+                {"id": "I1", "kind": "split", "km": 1.65}, {"id": "ST1", "kind": "shooting"},
+                {"id": "I2", "kind": "split", "km": 4.95}, {"id": "ST2", "kind": "shooting"},
+                {"id": "I3", "kind": "split", "km": 8.25}, {"id": "finish", "kind": "finish"}
+              ],
+              "athletes": [
+                {"bib": "1", "name": "ONE A.", "nation": "NOR", "start": \(start(-400)),
+                 "passings": [{"point": "I1", "time": 300000, "rank": 1, "behind": 0}], "shootings": []},
+                {"bib": "2", "name": "TWO B.", "nation": "FRA", "start": \(start(-370)),
+                 "passings": [{"point": "I1", "time": 300000, "rank": 1, "behind": 0}], "shootings": []},
+                {"bib": "3", "name": "THREE C.", "nation": "GER", "start": \(start(60)),
+                 "passings": [], "shootings": []}
+              ]
+            }
+            """
+        var live = try JSONDecoder().decode(LiveRace.self, from: Data(json.utf8))
+        live.updatedAt = Self.now
+        model.update(live, favorites: FavoriteSet(athleteIDs: [], nations: []), at: Self.now)
+        let placements = model.placements(at: Self.now)
+        #expect(model.courseOrder(in: placements) == ["1", "2"])
+
+        let first = model.selection(1, from: nil, in: placements)
+        #expect(first == "1")
+        #expect(model.selection(1, from: first, in: placements) == "2")
+        #expect(model.selection(1, from: "2", in: placements) == "2")
+        #expect(model.selection(-1, from: "2", in: placements) == "1")
+        #expect(model.selection(-1, from: nil, in: placements) == "2")
+
+        let summary = TrackWords.summary(of: model, placements: placements, selection: "2", women: false)
+        #expect(summary.hasPrefix("TWO B., "), "\(summary)")
+    }
+}
