@@ -271,6 +271,13 @@ public struct RaceReplay: Sendable {
         chapters.lastIndex { $0.date <= date } ?? 0
     }
 
+    /// When each athlete arrived on the range of each shooting the race kept, by bib, in order: as the
+    /// race tells it, or failing that as long before leaving it as the rules have a shooting take.
+    /// `race(at:)` shows the shooting under way from then.
+    var arrivals: [String: [Date]] {
+        Dictionary(zip(race.athletes, timelines).map { ($0.bib, $1.stays.map(\.arrival)) }) { first, _ in first }
+    }
+
     /// `shooting` at `date`, its stay begun: as kept once done; under way until then, with the shots
     /// fired by then, the misses so far its penalties, and of its targets the first ones hit, from
     /// the left, as many as the hits so far.
