@@ -30,9 +30,8 @@ struct TrackSection: View {
     let venue: String?
     @Environment(\.courses) private var courses
     @State private var model: TrackModel
-    /// The venue's relief once loaded, and the venue it was loaded for: `nil` in it for a venue without
-    /// data.
-    @State private var relief: (venue: String, course: CourseRelief?)?
+    /// The venue's relief once loaded, and the venue it was loaded for.
+    @State private var relief: TrackRelief?
     @State private var unfolded = false
 
     /// `nil` when the track can't be drawn: no format, a relay, or no lap's length.
@@ -51,7 +50,7 @@ struct TrackSection: View {
     }
 
     /// The loop the race skis, verified (`CourseRelief.verifiedLoop(for:)`): what places the dots.
-    private var loop: CourseRelief.Loop? { relief?.course?.verifiedLoop(for: format) }
+    private var loop: CourseRelief.Loop? { relief?.loop(at: venue, for: format) }
 
     var body: some View {
         // Given the race before the card reads it: after, as `onChange` would, the card would show the
@@ -60,7 +59,7 @@ struct TrackSection: View {
         Section {
             TrackCard(
                 model: model, race: race, women: women, form: unfolded ? .unfolded : .folded,
-                attribution: loop == nil ? nil : relief?.course?.attribution
+                attribution: relief?.attribution(at: venue, for: format)
             )
             // The legend fading out as the card folds, which the list has made shorter at once, stays
             // within it.
@@ -84,11 +83,36 @@ struct TrackSection: View {
     private func loadRelief() async {
         guard let venue, let courses, relief?.venue != venue else { return }
         do {
-            relief = (venue, try await courses.course(venue: venue))
+            relief = TrackRelief(venue: venue, course: try await courses.course(venue: venue))
         } catch {
             guard !Task.isCancelled else { return }
             Logger.data.error("Loading the course's relief failed: \(String(describing: error), privacy: .public)")
         }
+    }
+}
+
+/// A venue's relief as the track loaded it, and the venue it was loaded for: `course` `nil` for a venue
+/// the server has no data for.
+struct TrackRelief: Equatable {
+    let venue: String
+    let course: CourseRelief?
+
+    /// The relief of `venue`, where the race is held: none if this one was loaded for another, whose
+    /// loop would otherwise go on placing the dots once the screen moved to another venue, or to none,
+    /// or the venue's own failed to load.
+    func course(at venue: String?) -> CourseRelief? {
+        venue == self.venue ? course : nil
+    }
+
+    /// The loop `format` skis at `venue`, verified (`CourseRelief.verifiedLoop(for:)`): what places the
+    /// dots there.
+    func loop(at venue: String?, for format: RaceFormat) -> CourseRelief.Loop? {
+        course(at: venue)?.verifiedLoop(for: format)
+    }
+
+    /// What the sources of that loop ask the app to show: `nil` where it doesn't place the dots.
+    func attribution(at venue: String?, for format: RaceFormat) -> [String]? {
+        loop(at: venue, for: format) == nil ? nil : course(at: venue)?.attribution
     }
 }
 

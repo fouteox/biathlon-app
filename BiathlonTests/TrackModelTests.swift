@@ -11,14 +11,18 @@ struct TrackModelTests {
 
     /// The men's sprint of the calendar: three laps of 3.3 km, a shooting after each of the first two.
     static func model() throws -> TrackModel {
-        let race = try JSONDecoder.ibu.decode(
+        let race = try sprint()
+        return try #require(TrackModel(format: RaceFormat(race), scheduledStart: race.startTime))
+    }
+
+    static func sprint() throws -> Competition {
+        try JSONDecoder.ibu.decode(
             Competition.self,
             from: Data(
                 """
                 {"RaceId": "BT2627SWRLCP01SMSP", "ShortDescription": "Men 10 km Sprint",
                  "StartTime": "2025-12-11T08:00:00Z", "StatusId": 1, "km": "10", "NrShootings": 2}
                 """.utf8))
-        return try #require(TrackModel(format: RaceFormat(race), scheduledStart: race.startTime))
     }
 
     /// One athlete, past the first split and on the way to the range of the first shooting, as the race
@@ -139,6 +143,20 @@ struct TrackModelTests {
         let next = try #require(unfolded(at: later))
         #expect(next.line == 2)
         #expect(next.point.y == geometry.baseline(2))
+    }
+
+    /// The relief loaded for one venue places the dots there only: once the screen is on another venue,
+    /// or on none, neither its loop nor its sources go on, whether the other's relief loads or not.
+    @Test func usesTheReliefOfTheVenueItWasLoadedForOnly() throws {
+        let format = try #require(RaceFormat(try Self.sprint()))
+        let relief = TrackRelief(venue: "Lac-Blanc", course: CourseRelief.sample(venue: "Lac-Blanc"))
+        #expect(relief.loop(at: "Lac-Blanc", for: format)?.km == 3.3)
+        #expect(relief.attribution(at: "Lac-Blanc", for: format) == ["Fictional relief, for the sample data"])
+        for venue in ["Hochfilzen", nil] as [String?] {
+            #expect(relief.course(at: venue) == nil)
+            #expect(relief.loop(at: venue, for: format) == nil)
+            #expect(relief.attribution(at: venue, for: format) == nil)
+        }
     }
 
     /// Unfolded, VoiceOver hears how many are on each lap, every lap told, as the lines show them;
