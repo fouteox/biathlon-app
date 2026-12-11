@@ -70,6 +70,25 @@ struct AppDelegateTests {
         #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed", "0.5"]) == 0.5)
     }
 
+    /// `--sample-format` runs the sample's live race head to head, as a mass start or a pursuit, and one
+    /// at a time without it or with a format it doesn't know.
+    @Test func sampleLiveRaceCanBeHeadToHead() async throws {
+        #expect(AppDelegate.liveRaceStart(arguments: ["Biathlon", "--sample-format", "mass-start"]) == .mass)
+        #expect(AppDelegate.liveRaceStart(arguments: ["Biathlon", "--sample-format", "pursuit"]) == .pursuit)
+        #expect(AppDelegate.liveRaceStart(arguments: ["Biathlon", "--sample-live"]) == .interval)
+        #expect(AppDelegate.liveRaceStart(arguments: ["Biathlon", "--sample-format"]) == .interval)
+        #expect(AppDelegate.liveRaceStart(arguments: ["Biathlon", "--sample-format", "relay"]) == .interval)
+        let (ibu, _) = AppDelegate.clients(sampleData: true, liveRace: true, start: .mass)
+        let race = try #require(try await ibu.homeFeed(of: .worldCup, now: .now).live)
+        #expect(race.startMode == "M")
+        let sample = try #require(AppDelegate.liveRaces(sampleData: true, liveRace: true, start: .mass, server: nil))
+        for await live in sample.follow(raceID: race.id, onFailure: { _ in }) {
+            #expect(live.athletes.count == 10)
+            #expect(live.athletes.allSatisfy { $0.start == nil })
+            break
+        }
+    }
+
     /// The race screen follows the sample's live race shot by shot, and any other on the server.
     @Test func followsLiveRacesOnTheServerOrInTheSample() async throws {
         let (ibu, _) = AppDelegate.clients(sampleData: true, liveRace: true)

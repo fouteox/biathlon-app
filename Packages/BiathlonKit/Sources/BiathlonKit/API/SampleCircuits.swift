@@ -8,9 +8,9 @@
     extension IBUClient {
         /// A client answering from `SampleCircuits` instead of the network, so that the UI tests depend
         /// on neither the network nor the IBU's calendar. The data is fictional: the IBU's terms forbid
-        /// redistributing theirs.
-        public static func sample(now: Date, liveRace: Bool = false) -> IBUClient {
-            let circuits = SampleCircuits(now: now, liveRace: liveRace)
+        /// redistributing theirs. `start` as `SampleCircuits` has it.
+        public static func sample(now: Date, liveRace: Bool = false, start: RaceFormat.Start = .interval) -> IBUClient {
+            let circuits = SampleCircuits(now: now, liveRace: liveRace, start: start)
             return IBUClient(baseURL: URL(string: "https://sample.invalid/ibu/")!) { request in
                 try circuits.respond(to: request)
             }
@@ -30,24 +30,43 @@
     /// ranked in the same order everywhere on the World Cup and in the reverse order on the IBU Cup.
     /// The races before `now` are over, with results. With `liveRace`, the World Cup season's first
     /// race still to come (its last, once they are all over) is live instead, started 20 minutes ago,
-    /// with provisional results: what the screens show during a race, on any day.
+    /// with provisional results: what the screens show during a race, on any day. A `start` head to
+    /// head, `.pursuit` or `.mass`, makes the live race the first pursuit to come instead, run as a
+    /// pursuit or as a mass start of its category (`SampleLiveRace`).
     struct SampleCircuits: Sendable {
         let now: Date
         /// The race that is live, if one is.
         private let liveRaceID: String?
+        private let liveStart: RaceFormat.Start
 
-        init(now: Date, liveRace: Bool = false) {
+        init(now: Date, liveRace: Bool = false, start: RaceFormat.Start = .interval) {
             self.now = now
-            liveRaceID = liveRace ? Self.firstRaceToCome(after: now) : nil
+            liveStart = start
+            liveRaceID = liveRace ? Self.firstRaceToCome(after: now, start: start) : nil
         }
 
-        /// The season's first race after `now`, or its last once they are all over: a race of an
-        /// event the home features either way.
-        private static func firstRaceToCome(after now: Date) -> String? {
+        /// The season's first race after `now` that can be live as `start` has it, or its last once
+        /// they are all over: a race of an event the home features either way.
+        private static func firstRaceToCome(after now: Date, start: RaceFormat.Start) -> String? {
             let races = events(of: SeasonID.containing(now), circuit: .worldCup).flatMap { event in
-                program(of: event.circuit).map { (id: event.id + $0.kind.rawValue, start: start(of: $0, in: event)) }
+                program(of: event.circuit).compactMap { race in
+                    liveKind(of: race.kind, start: start).map {
+                        (id: event.id + $0.rawValue, start: Self.start(of: race, in: event))
+                    }
+                }
             }
             return (races.first { $0.start > now } ?? races.last)?.id
+        }
+
+        /// The kind a race of the program is run as once live: its own one at a time, whatever it is;
+        /// head to head, a pursuit's, or a mass start's of its category. `nil` for a race that can't be.
+        private static func liveKind(of kind: RaceKind, start: RaceFormat.Start) -> RaceKind? {
+            switch (start, kind) {
+            case (.interval, _), (.pursuit, .menPursuit), (.pursuit, .womenPursuit): kind
+            case (.mass, .menPursuit): .menMassStart
+            case (.mass, .womenPursuit): .womenMassStart
+            default: nil
+            }
         }
 
         func respond(to request: URLRequest) throws -> (Data, URLResponse) {
@@ -122,6 +141,9 @@
             let start: Date
             let isOver: Bool
             var isLive = false
+            /// Run head to head as its kind is, rather than one at a time as the sample's live race
+            /// otherwise is.
+            var headToHead = false
 
             var id: String { event.id + kind.rawValue }
             /// Results, final or provisional.
@@ -136,10 +158,16 @@
                 case .womenSprint: ("7.5", "I", "PS")
                 case .menPursuit: ("12.5", "P", "PPSS")
                 case .womenPursuit: ("10", "P", "PPSS")
-                case .menMassStart60: ("15", "M", "PPSS")
+                case .menMassStart, .menMassStart60: ("15", "M", "PPSS")
+                case .womenMassStart: ("12.5", "M", "PPSS")
                 // The women's mass start 60.
                 default: ("12", "M", "PPSS")
                 }
+            }
+            /// Its format, as the app reads it from the calendar entry.
+            var raceFormat: RaceFormat? {
+                (try? JSONSerialization.data(withJSONObject: json))
+                    .flatMap { try? JSONDecoder.ibu.decode(Competition.self, from: $0) }.flatMap { RaceFormat($0) }
             }
             /// A kind starts with its category's `catId`.
             var category: RaceCategory { RaceCategory(rawValue: String(kind.rawValue.prefix(2)))! }
@@ -199,10 +227,11 @@
         private func races(of event: Event) -> [Race] {
             Self.program(of: event.circuit).map { race in
                 let start = Self.start(of: race, in: event)
-                guard event.id + race.kind.rawValue == liveRaceID else {
-                    return Race(event: event, kind: race.kind, start: start, isOver: start < now)
-                }
-                return Race(event: event, kind: race.kind, start: now - 20 * 60, isOver: false, isLive: true)
+                guard let kind = Self.liveKind(of: race.kind, start: liveStart), event.id + kind.rawValue == liveRaceID
+                else { return Race(event: event, kind: race.kind, start: start, isOver: start < now) }
+                return Race(
+                    event: event, kind: kind, start: now - 20 * 60, isOver: false, isLive: true,
+                    headToHead: liveStart != .interval)
             }
         }
 
