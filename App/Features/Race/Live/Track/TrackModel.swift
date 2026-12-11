@@ -106,6 +106,26 @@ final class TrackModel {
         return counts
     }
 
+    /// Those on the track in `placements`, the furthest along first, as the standings read, the lower
+    /// bib first of two side by side: the order VoiceOver picks them in.
+    func courseOrder(in placements: [String: TrackPlacement]) -> [String] {
+        placements.filter { $0.value.isRacing && !through.contains($0.key) }
+            .sorted { first, second in
+                guard first.value.km == second.value.km else { return first.value.km > second.value.km }
+                return (Int(first.key) ?? .max, first.key) < (Int(second.key) ?? .max, second.key)
+            }
+            .map(\.key)
+    }
+
+    /// The athlete `step` places down `courseOrder` from `selection`, no further than either end, a
+    /// negative step up it. From no one, a step down picks the first, a step up the last.
+    func selection(_ step: Int, from selection: String?, in placements: [String: TrackPlacement]) -> String? {
+        let order = courseOrder(in: placements)
+        guard let first = order.first, let last = order.last else { return selection }
+        guard let selection, let index = order.firstIndex(of: selection) else { return step > 0 ? first : last }
+        return order[min(max(index + step, 0), order.count - 1)]
+    }
+
     /// The favourite furthest along among those racing in `placements`: the one the track names.
     func bestFavorite(in placements: [String: TrackPlacement]) -> String? {
         let racing: [(bib: String, km: Double)] = favorites.compactMap { bib in

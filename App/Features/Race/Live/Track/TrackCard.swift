@@ -81,6 +81,12 @@ private struct TrackCard: View {
                             verbatim: TrackWords.summary(
                                 of: model, placements: placements, selection: selection, women: women))
                     )
+                    // A dot tapped without seeing it: a swipe up picks the next athlete down the field
+                    // from the front, a swipe down the one before, the value then telling them first.
+                    .accessibilityAdjustableAction { direction in
+                        let step = direction == .increment ? 1 : -1
+                        selection = model.selection(step, from: selection, in: placements)
+                    }
                     .accessibilityIdentifier("track")
                 line(placements)
             }

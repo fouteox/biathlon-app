@@ -108,7 +108,7 @@ enum TrackWords {
         return parts.isEmpty ? [racingWords] : parts
     }
 
-    /// The track for VoiceOver: the leader, the favourite furthest along and the athlete tapped, the
+    /// The track for VoiceOver: the athlete picked, the leader and the favourite furthest along, the
     /// names it shows, each where they are and how sure that is, then the race in a line, how many
     /// shoot at each range and how many ski in each pack: every count the track draws.
     static func summary(
@@ -122,8 +122,8 @@ enum TrackWords {
                 women: women)
             return ([athlete.shortName ?? athlete.name] + parts).joined(separator: ", ")
         }
-        var sentences: [String] = []
-        if let leader = model.leader, let said = said(leader) { sentences.append(said) }
+        var sentences: [(bib: String, said: String)] = []
+        if let leader = model.leader, let said = said(leader) { sentences.append((leader, said)) }
         let favorite = model.bestFavorite(in: placements)
         if let favorite, favorite != model.leader, let said = said(favorite) {
             let words =
@@ -134,10 +134,15 @@ enum TrackWords {
                 : String(
                     localized: "Favorite: \(said)",
                     comment: "For VoiceOver, on the live track: the favourite and where they are.")
-            sentences.append(words)
+            sentences.append((favorite, words))
         }
-        if let selection, selection != model.leader, selection != favorite, let said = said(selection) {
-            sentences.append(said)
+        // The athlete picked first, by a tap or a swipe, whom VoiceOver then reads out at once.
+        if let selection {
+            if let index = sentences.firstIndex(where: { $0.bib == selection }) {
+                sentences.insert(sentences.remove(at: index), at: 0)
+            } else if let said = said(selection) {
+                sentences.insert((selection, said), at: 0)
+            }
         }
         // The counts beside the marks, each for the shooting its athletes are at: a mass start 60's
         // first two marks both the first shooting.
@@ -155,8 +160,8 @@ enum TrackWords {
                 localized: "\(pack.members.count) in a pack",
                 comment: "For VoiceOver, on the live track: how many ski together, the count on their pill.")
         }
-        sentences.append((status(of: placements, in: model) + ranges + packs).joined(separator: ", "))
-        return sentences.joined(separator: ". ")
+        let race = (status(of: placements, in: model) + ranges + packs).joined(separator: ", ")
+        return (sentences.map(\.said) + [race]).joined(separator: ". ")
     }
 
     /// A name over the track: "★ 1st BOE J." for a favourite leading the race.

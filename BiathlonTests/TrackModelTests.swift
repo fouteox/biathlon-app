@@ -103,4 +103,45 @@ struct TrackModelTests {
         #expect(summary.contains(String(localized: "\(1) at shooting \(2)")), "\(summary)")
         #expect(!summary.contains(String(localized: "\(1) at shooting \(3)")), "\(summary)")
     }
+
+    /// Without seeing the dots, VoiceOver picks the athletes in the order the field skis, from the
+    /// front: a swipe up from no one the first, then each behind, no further than the last; a swipe down
+    /// from no one the last. Those yet to start aren't on the track to pick. The athlete picked is told
+    /// first.
+    @Test func picksTheAthletesDownTheFieldFromTheFront() throws {
+        let model = try Self.model()
+        func start(_ seconds: Double) -> Int64 { Int64((Self.now.timeIntervalSince1970 + seconds) * 1_000) }
+        let json = """
+            {
+              "points": [
+                {"id": "I1", "kind": "split", "km": 1.65}, {"id": "ST1", "kind": "shooting"},
+                {"id": "I2", "kind": "split", "km": 4.95}, {"id": "ST2", "kind": "shooting"},
+                {"id": "I3", "kind": "split", "km": 8.25}, {"id": "finish", "kind": "finish"}
+              ],
+              "athletes": [
+                {"bib": "1", "name": "ONE A.", "nation": "NOR", "start": \(start(-400)),
+                 "passings": [{"point": "I1", "time": 300000, "rank": 1, "behind": 0}], "shootings": []},
+                {"bib": "2", "name": "TWO B.", "nation": "FRA", "start": \(start(-370)),
+                 "passings": [{"point": "I1", "time": 300000, "rank": 1, "behind": 0}], "shootings": []},
+                {"bib": "3", "name": "THREE C.", "nation": "GER", "start": \(start(60)),
+                 "passings": [], "shootings": []}
+              ]
+            }
+            """
+        var live = try JSONDecoder().decode(LiveRace.self, from: Data(json.utf8))
+        live.updatedAt = Self.now
+        model.update(live, favorites: FavoriteSet(athleteIDs: [], nations: []), at: Self.now)
+        let placements = model.placements(at: Self.now)
+        #expect(model.courseOrder(in: placements) == ["1", "2"])
+
+        let first = model.selection(1, from: nil, in: placements)
+        #expect(first == "1")
+        #expect(model.selection(1, from: first, in: placements) == "2")
+        #expect(model.selection(1, from: "2", in: placements) == "2")
+        #expect(model.selection(-1, from: "2", in: placements) == "1")
+        #expect(model.selection(-1, from: nil, in: placements) == "2")
+
+        let summary = TrackWords.summary(of: model, placements: placements, selection: "2", women: false)
+        #expect(summary.hasPrefix("TWO B., "), "\(summary)")
+    }
 }
