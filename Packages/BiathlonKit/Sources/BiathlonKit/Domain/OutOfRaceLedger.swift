@@ -1,9 +1,9 @@
 import Foundation
 
-/// Since when the reader knows each row of a race order is out of the race. The feed doesn't date an
-/// IRM, so the ledger dates it when the app first sees it, by the clock it is given: the row stays in
-/// place, folded, for `grace`, then moves aside, never at once. Rows already out when the app first
-/// sees the race are aside from the start.
+/// Since when the reader knows each row of a race order, or of an interval start's standings, is out
+/// of the race. The feed doesn't date an IRM, so the ledger dates it when the app first sees it, by
+/// the clock it is given: the row stays in place, folded, for `grace`, then moves aside, never at
+/// once. Rows already out when the app first sees the race are aside from the start.
 public struct OutOfRaceLedger: Hashable, Sendable {
     /// Ten seconds of the reader's, whatever the speed the race is played at.
     public static let grace: TimeInterval = 10
@@ -20,7 +20,17 @@ public struct OutOfRaceLedger: Hashable, Sendable {
     /// in race order: one batch to announce. A row back in the race is forgotten.
     @discardableResult
     public mutating func note(_ order: LiveRaceOrder, at now: Date) -> [String] {
-        let out = order.rows.filter { $0.irm != nil }.map(\.id)
+        guard !order.rows.isEmpty else {
+            seen = [:]
+            return []
+        }
+        return note(out: order.rows.filter { $0.irm != nil }.map(\.id), at: now)
+    }
+
+    /// Notes `out`, the rows out of the race at `now` of a race that has rows, as an interval start's
+    /// athletes by bib, and returns those the reader learns are, in `out`'s order.
+    @discardableResult
+    public mutating func note(out: [String], at now: Date) -> [String] {
         let outIDs = Set(out)
         seen = seen.filter { outIDs.contains($0.key) }
         let fresh = out.filter { seen[$0] == nil }
@@ -28,14 +38,19 @@ public struct OutOfRaceLedger: Hashable, Sendable {
             seen[id] = watching ? now : .distantPast
         }
         let told = watching ? fresh : []
-        if !order.rows.isEmpty { watching = true }
+        watching = true
         return told
     }
 
-    /// Whether `row` is set aside at `now`: folded, and seen out `grace` ago or more. A row the ledger
-    /// never noted counts as out from before.
+    /// Whether the reader has known the row `id` out of the race for `grace` or more at `now`. A row
+    /// the ledger never noted counts as out from before.
+    public func graceIsOver(for id: String, at now: Date) -> Bool {
+        now >= (seen[id] ?? .distantPast) + Self.grace
+    }
+
+    /// Whether `row` is set aside at `now`: folded, and seen out `grace` ago or more.
     public func isAside(_ row: LiveRaceOrder.Row, at now: Date) -> Bool {
-        row.isFolded && now >= (seen[row.id] ?? .distantPast) + Self.grace
+        row.isFolded && graceIsOver(for: row.id, at: now)
     }
 }
 
