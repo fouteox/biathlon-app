@@ -112,6 +112,50 @@ struct CourseReliefTests {
         #expect(try Self.hochfilzen().loop(km: lapKm)?.km == 2.5)
     }
 
+    // MARK: The loop the track reads
+
+    /// A format of `lapKm`, as a sprint's.
+    static func format(lapKm: Double?) -> RaceFormat {
+        RaceFormat(
+            laps: [3], lapKm: lapKm, positions: [.prone, .standing], spareRounds: 0, penalty: .loop(metres: 150),
+            start: .interval)
+    }
+
+    /// Hochfilzen's 2.5 km loop for the 2.5 km laps of a women's sprint, as `loop(km:)` finds it.
+    @Test func theTrackReadsTheVerifiedLoopOfTheRacesLap() throws {
+        let course = try Self.hochfilzen()
+        #expect(course.verifiedLoop(for: Self.format(lapKm: 2.5)) == course.loop(km: 2.5))
+        #expect(course.verifiedLoop(for: Self.format(lapKm: 2.4))?.km == 2.5)
+    }
+
+    /// Decision 3 of the port: verified loops only, the track flat otherwise.
+    @Test func theTrackReadsNoLoopUnverifiedMissingOrOfALapNotKnown() throws {
+        let course = try Self.hochfilzen()
+        #expect(course.verifiedLoop(for: Self.format(lapKm: 3.3)) == nil)
+        #expect(course.verifiedLoop(for: Self.format(lapKm: nil)) == nil)
+        let loop = try Self.loop()
+        let unverified = CourseRelief.Loop(
+            km: loop.km, length: loop.length, step: loop.step, heights: loop.heights, climbs: loop.climbs,
+            descents: loop.descents, climb: loop.climb, heightDifference: loop.heightDifference,
+            maxClimb: loop.maxClimb, maxGrade: loop.maxGrade, verified: false)
+        let oestersund = CourseRelief(
+            venue: "oestersund", name: "Östersund", organizers: ["Oestersund"], nation: "SWE", season: "2526",
+            trace: course.trace, elevation: course.elevation, attribution: course.attribution, loops: [unverified])
+        #expect(oestersund.loop(km: 2.5) == unverified)
+        #expect(oestersund.verifiedLoop(for: Self.format(lapKm: 2.5)) == nil)
+    }
+
+    /// The server's source loads the course as the client does, `nil` on a 404.
+    @Test func theServersSourceLoadsAVenuesCourse() async throws {
+        let server = ServerStub([
+            "GET /v1/courses/Hochfilzen": [.init(200, try Self.served())],
+            "GET /v1/courses/Ruhpolding": [.init(404, #"{"error":"no course for this venue"}"#)],
+        ])
+        let courses = server.client.courses
+        #expect(try await courses.course(venue: "Hochfilzen") == Self.hochfilzen())
+        #expect(try await courses.course(venue: "Ruhpolding") == nil)
+    }
+
     // MARK: lapPosition
 
     /// The IBU's live feed for a sprint of 3 × 2.5 km: the range's entry at 2370 m and 4870 m, the
@@ -212,6 +256,12 @@ struct CourseReliefTests {
             #expect(CourseRelief.sample(venue: "lac blanc")?.name == "Lac-Blanc")
             #expect(CourseRelief.sample(venue: "Hochfilzen") == nil)
             #expect(CourseRelief.sample(venue: "") == nil)
+        }
+
+        /// The source the app reads without the server: the sample's venues, none other.
+        @Test func theSampleSourceServesTheSampleVenues() async throws {
+            #expect(try await CourseSource.sample.course(venue: "Lac-Blanc") == CourseRelief.sample(venue: "Lac-Blanc"))
+            #expect(try await CourseSource.sample.course(venue: "Hochfilzen") == nil)
         }
 
         /// As the server's tests check its data.

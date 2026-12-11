@@ -3,8 +3,9 @@ import Testing
 
 @testable import Biathlon
 
-/// The folded track's layout: dots stacked three rows high at most, packs in numbered pills, names that
-/// never cover nor touch one another, and the glide from one estimate to the next.
+/// The track's layout: folded, dots stacked three rows high at most, packs in numbered pills; unfolded, a
+/// line for each lap; names that never cover nor touch one another, and the glide from one estimate to
+/// the next.
 struct TrackFrameTests {
     static func dot(_ id: String, x: CGFloat, row: Int = 0, favorite: Bool = false) -> TrackDot {
         TrackDot(
@@ -154,6 +155,56 @@ struct TrackFrameTests {
             among: [leader, favorite], in: geometry.labelBounds, memory: TrackLabelMemory()
         ) { _ in CGSize(width: 80, height: 14) }
         Self.expectClear(labels, tiedTo: [leader, favorite])
+    }
+
+    /// Unfolded, a dot that changes lap fades out of the one line and into the other, rather than glide
+    /// back across the card; along its line, it glides.
+    @Test func fadesADotOntoTheNextLapRatherThanGlideAcross() {
+        let geometry = TrackLapsGeometry(width: 330, lead: 40, laps: 3, lapKm: 3.3)
+        func dot(_ id: String, km: Double, lap: Int) -> TrackDot {
+            TrackDot(
+                id: id, point: CGPoint(x: geometry.x(inLap: km), y: geometry.baseline(lap)), favorite: false,
+                leader: false, estimated: true, radius: TrackLapsGeometry.radius, line: lap)
+        }
+        var before = TrackFrame()
+        before.dots = [dot("1", km: 3.2, lap: 1), dot("2", km: 1, lap: 2)]
+        var after = TrackFrame()
+        after.dots = [dot("1", km: 0.1, lap: 2), dot("2", km: 1.2, lap: 2)]
+        let halfway = after.glided(from: before, share: 0.5)
+        let one = halfway.dots.filter { $0.id == "1" }
+        #expect(one.count == 2)
+        #expect(one.allSatisfy { $0.opacity == 0.5 })
+        #expect(Set(one.map(\.point)) == Set([before.dots[0].point, after.dots[0].point]))
+        let two = halfway.dots.filter { $0.id == "2" }
+        #expect(two.map(\.point.x) == [(before.dots[1].point.x + after.dots[1].point.x) / 2])
+        #expect(two.map(\.opacity) == [1])
+    }
+
+    /// Unfolded, a name stacks over the dots of its own lap's line, not over those of the lap above,
+    /// and stays clear of the course's marks.
+    @Test func namesADotOverItsOwnLapsLine() throws {
+        let geometry = TrackLapsGeometry(width: 330, lead: 40, laps: 3, lapKm: 3.3)
+        let x = geometry.x(inLap: 1.5)
+        let named = TrackDot(
+            id: "1", point: CGPoint(x: x, y: geometry.baseline(2)), favorite: true, leader: false, estimated: true,
+            radius: TrackLapsGeometry.radius, line: 2)
+        let above = (0...3).map { row in
+            TrackDot(
+                id: "\(row + 10)",
+                point: CGPoint(x: x, y: geometry.baseline(1) - CGFloat(row) * TrackLapsGeometry.rowSpacing),
+                favorite: false, leader: false, estimated: true, radius: TrackLapsGeometry.radius, line: 1)
+        }
+        let labels = TrackLabelPlacer.labels(
+            for: [(named, TrackLabelText(name: "MARTEL H.", favorite: true, leader: false))], among: [named] + above,
+            in: CGRect(x: 0, y: 0, width: geometry.width, height: geometry.height), avoiding: geometry.markers,
+            memory: TrackLabelMemory(), stack: { geometry.stack($0.line) },
+            below: { geometry.baseline($0.line) + 7 }, measure: { _ in CGSize(width: 70, height: 14) })
+        let frame = try #require(labels.first).frame
+        #expect(labels.count == 1)
+        // Between the two lines, nearer its own: not above the first lap's stack.
+        #expect(frame.minY > geometry.baseline(1), "\(frame)")
+        #expect(frame.maxY < geometry.baseline(2), "\(frame)")
+        #expect(!geometry.markers.contains { $0.intersects(frame) }, "\(frame)")
     }
 
     /// Two names, apart, neither tied to its dot across the other.

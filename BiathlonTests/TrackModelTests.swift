@@ -91,13 +91,72 @@ struct TrackModelTests {
         model.update(try Self.raceTimedFarOn(at: later), favorites: favorites, at: later)
         let drawn = model.frame(at: later, width: 330, selection: nil, glides: true, measure: measure)
         let shown = try #require(drawn.dots.first { $0.id == "1" }).point
-        let going = try #require(model.current?.dots.first { $0.id == "1" }).point
+        let going = try #require(model.current(.folded)?.dots.first { $0.id == "1" }).point
         #expect(shown == was)
         #expect(going.x - shown.x > 22)
         // The estimate it glides to would miss it.
-        #expect(model.current?.athlete(near: shown) == nil)
-        #expect(model.drawn?.athlete(near: shown) == "1")
-        #expect(model.drawn?.athlete(near: going) == nil)
+        #expect(model.current(.folded)?.athlete(near: shown) == nil)
+        #expect(model.drawn(.folded)?.athlete(near: shown) == "1")
+        #expect(model.drawn(.folded)?.athlete(near: going) == nil)
+    }
+
+    /// Unfolded, each athlete is on their lap's line: on the first lap's line before the range, in a
+    /// block past its mark while shooting, on the second lap's line past it, faded there rather than
+    /// glided back across the card. The folded line keeps its own frame: a tap on either finds the dot
+    /// where that form draws it.
+    @Test func drawsEachAthleteOnTheirLapUnfolded() throws {
+        let model = try Self.model()
+        let favorites = FavoriteSet(athleteIDs: [], nations: [])
+        let measure: (TrackLabelText) -> CGSize = { _ in CGSize(width: 60, height: 16) }
+        let geometry = model.lapsGeometry(width: 330, lead: 40)
+        #expect((geometry.laps, geometry.lapKm) == (3, 3.3))
+        #expect(model.rangeLaps == [1, 2])
+
+        // A split halfway round each lap: the same mark across each line.
+        model.update(try Self.race(shooting: false, at: Self.now), favorites: favorites, at: Self.now)
+        #expect(model.splits == [1.65])
+        func unfolded(at date: Date) -> TrackDot? {
+            model.frame(.unfolded, at: date, width: 330, lead: 40, selection: nil, glides: false, measure: measure)
+                .dots.first { $0.id == "1" }
+        }
+        let onCourse = try #require(unfolded(at: Self.now))
+        #expect(onCourse.line == 1)
+        #expect(onCourse.point.y == geometry.baseline(1))
+        #expect((geometry.left...geometry.right).contains(onCourse.point.x))
+        #expect(onCourse.radius == TrackLapsGeometry.radius)
+        let folded = model.frame(at: Self.now, width: 330, selection: nil, glides: false, measure: measure)
+        let line = try #require(folded.dots.first { $0.id == "1" }).point
+        #expect(model.drawn(.folded)?.athlete(near: line) == "1")
+        #expect(model.drawn(.unfolded)?.athlete(near: onCourse.point) == "1")
+
+        let shooting = Self.now + 0.6
+        model.update(try Self.race(shooting: true, at: shooting), favorites: favorites, at: shooting)
+        let onRange = try #require(unfolded(at: shooting))
+        #expect(onRange.point == CGPoint(x: geometry.range(1).x + 14, y: geometry.baseline(1)))
+
+        let later = Self.now + 1.2
+        model.update(try Self.raceTimedFarOn(at: later), favorites: favorites, at: later)
+        let next = try #require(unfolded(at: later))
+        #expect(next.line == 2)
+        #expect(next.point.y == geometry.baseline(2))
+    }
+
+    /// Unfolded, VoiceOver hears how many are on each lap, every lap told, as the lines show them;
+    /// folded, none.
+    @Test func tellsEveryLapUnfolded() throws {
+        let model = try Self.model()
+        model.update(
+            try Self.race(shooting: false, at: Self.now), favorites: FavoriteSet(athleteIDs: [], nations: []),
+            at: Self.now)
+        let placements = model.placements(at: Self.now)
+        #expect(model.racing(byLap: placements) == [1, 0, 0])
+        let unfolded = TrackWords.summary(
+            of: model, placements: placements, selection: nil, women: false, form: .unfolded)
+        for (lap, count) in [(1, 1), (2, 0), (3, 0)] {
+            #expect(unfolded.contains(String(localized: "\(count) on lap \(lap)")), "\(unfolded)")
+        }
+        let folded = TrackWords.summary(of: model, placements: placements, selection: nil, women: false)
+        #expect(!folded.contains(String(localized: "\(1) on lap \(1)")), "\(folded)")
     }
 
     /// Once a frame is drawn, a race that puts the athlete on the range is told at once, the count

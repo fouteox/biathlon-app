@@ -39,6 +39,10 @@ struct TrackDot: Equatable {
     let estimated: Bool
     /// None while hidden in a pack.
     var opacity = 1.0
+    var radius = TrackGeometry.radius
+    /// The lap whose line it is drawn on, unfolded: a dot that changes line fades from one to the other
+    /// rather than glide across the laps between. 0 on the folded line.
+    var line = 0
 
     /// The leader and the favourites, drawn over the others and on top of their stack.
     var highlighted: Bool { favorite || leader }
@@ -112,10 +116,13 @@ struct TrackFrame: Equatable {
 
     init() {}
 
-    /// The row of each dot along the line, from 0 on the line: the lowest where it overlaps no other,
-    /// by bib so that a dot keeps its row as long as its neighbours do; the leader and the
-    /// favourites last, on top of their stack.
-    static func rows(_ dots: [(id: String, x: CGFloat, highlighted: Bool)]) -> [String: Int] {
+    /// The row of each dot along the line, from 0 on the line, `spacing` apart and `maxRow` at most: the
+    /// lowest where it overlaps no other, by bib so that a dot keeps its row as long as its neighbours
+    /// do; the leader and the favourites last, on top of their stack.
+    static func rows(
+        _ dots: [(id: String, x: CGFloat, highlighted: Bool)], spacing: CGFloat = TrackGeometry.rowSpacing,
+        maxRow: Int = TrackGeometry.maxRow
+    ) -> [String: Int] {
         let ordered = dots.sorted {
             ($0.highlighted ? 1 : 0, Int($0.id) ?? .max, $0.id) < ($1.highlighted ? 1 : 0, Int($1.id) ?? .max, $1.id)
         }
@@ -123,10 +130,10 @@ struct TrackFrame: Equatable {
         var result: [String: Int] = [:]
         for dot in ordered {
             var row = 0
-            while row < rows.count, rows[row].contains(where: { abs($0 - dot.x) < TrackGeometry.rowSpacing }) {
+            while row < rows.count, rows[row].contains(where: { abs($0 - dot.x) < spacing }) {
                 row += 1
             }
-            row = min(row, TrackGeometry.maxRow)
+            row = min(row, maxRow)
             if row == rows.count { rows.append([]) }
             rows[row].append(dot.x)
             result[dot.id] = row
@@ -209,7 +216,8 @@ struct TrackFrame: Equatable {
     }
 
     /// The frame `share` of the way from `previous`, each dot, pack and name gliding from where it was,
-    /// those that come fading in and those that go fading out.
+    /// those that come fading in and those that go fading out; a dot that changes line, and its name,
+    /// fading out of the one and into the other.
     func glided(from previous: TrackFrame, share: Double) -> TrackFrame {
         guard share < 1 else { return self }
         let share = max(0, share)
@@ -219,10 +227,12 @@ struct TrackFrame: Equatable {
         var frame = self
 
         let dotsBefore = Dictionary(previous.dots.map { ($0.id, $0) }) { first, _ in first }
+        let moved = Set(dots.filter { dot in dotsBefore[dot.id].map { $0.line != dot.line } ?? false }.map(\.id))
         frame.dots = dots.map { dot in
             var glided = dot
-            if let before = dotsBefore[dot.id] {
+            if let before = dotsBefore[dot.id], !moved.contains(dot.id) {
                 glided.point = mix(before.point, dot.point)
+                glided.radius = mix(before.radius, dot.radius)
                 glided.opacity = fade(before.opacity, dot.opacity)
             } else {
                 glided.opacity = fade(0, dot.opacity)
@@ -230,7 +240,7 @@ struct TrackFrame: Equatable {
             return glided
         }
         let dotIDs = Set(dots.map(\.id))
-        frame.dots += previous.dots.filter { !dotIDs.contains($0.id) }.map { dot in
+        frame.dots += previous.dots.filter { !dotIDs.contains($0.id) || moved.contains($0.id) }.map { dot in
             var gone = dot
             gone.opacity = fade(dot.opacity, 0)
             return gone
@@ -263,7 +273,7 @@ struct TrackFrame: Equatable {
         let labelsBefore = Dictionary(previous.labels.map { ($0.id, $0) }) { first, _ in first }
         frame.labels = labels.map { label in
             var glided = label
-            if let before = labelsBefore[label.id], before.text == label.text {
+            if let before = labelsBefore[label.id], before.text == label.text, !moved.contains(label.id) {
                 glided.frame = CGRect(
                     x: mix(before.frame.minX, label.frame.minX), y: mix(before.frame.minY, label.frame.minY),
                     width: label.frame.width, height: label.frame.height)

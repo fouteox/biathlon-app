@@ -95,6 +95,15 @@ extension CourseRelief {
         else { return nil }
         return nearest
     }
+
+    /// The loop a race of `format` skis, for the track to read: the venue's loop for the format's lap
+    /// (`loop(km:)`), once its profile was checked against the organiser's or the IBU's figures. None
+    /// for a format that doesn't tell its lap's length, a venue without that loop, or a loop not
+    /// verified: the track then takes the course as flat, and states a wider margin for it.
+    public func verifiedLoop(for format: RaceFormat) -> Loop? {
+        guard let km = format.lapKm, let loop = loop(km: km), loop.verified else { return nil }
+        return loop
+    }
 }
 
 extension CourseRelief.Loop {

@@ -67,7 +67,8 @@ struct RaceView: View {
                 if isLive, live.tellsMoreThanResults {
                     TrackSection(
                         race: live, favorites: FavoriteSet(favorites), format: RaceFormat(competition),
-                        scheduledStart: competition.startTime, category: competition.category)
+                        scheduledStart: competition.startTime, category: competition.category,
+                        venue: results.event?.organizer)
                     LiveRaceSections(
                         race: live, favorites: FavoriteSet(favorites), format: RaceFormat(competition),
                         category: competition.category, held: held, sight: sight)

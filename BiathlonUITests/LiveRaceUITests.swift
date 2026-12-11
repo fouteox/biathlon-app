@@ -316,6 +316,137 @@ final class LiveRaceUITests: XCTestCase {
         XCTAssertEqual(closes.count, 1)
     }
 
+    /// The track unfolds on demand from its header to a line for each lap, each athlete on theirs, with
+    /// what its marks mean beneath and, the sample's venues having a relief (`CourseRelief.sample`), its
+    /// sources; then folds back to one line. One at a time, ten times faster: a sprint's three laps.
+    @MainActor func testTheTrackUnfoldsToEveryLapWithItsLegend() throws {
+        try checkTrackUnfolds(arguments: ["--sample-speed", "10"], laps: 3)
+    }
+
+    /// Head to head as well: a mass start's five laps.
+    @MainActor func testHeadToHeadTheTrackUnfoldsToEveryLap() throws {
+        try checkTrackUnfolds(arguments: ["--sample-format", "mass-start", "--sample-speed", "10"], laps: 5)
+    }
+
+    /// The button in the track's header says what it does and what the card shows. Unfolded, VoiceOver
+    /// hears every lap, how many on each, as the lines show them; the legend shows, the relief's sources
+    /// with it; a tap on a dot on a lap's line tells who it is. The header holds still where the reader
+    /// tapped, the card growing beneath it, and the card is back as it was once folded. The track's
+    /// element starts where the drawing does; folded, as the card's only element, it takes the card's
+    /// whole frame.
+    @MainActor private func checkTrackUnfolds(arguments: [String], laps: Int) throws {
+        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live"] + arguments)
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+
+        let track = app.descendants(matching: .any).matching(identifier: "track").firstMatch
+        XCTAssertTrue(track.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        let toggle = app.buttons["track-toggle"]
+        XCTAssertTrue(toggle.exists)
+        XCTAssertEqual(toggle.label, "Unfold the track")
+        XCTAssertEqual(toggle.value as? String, "One line")
+        let legend = app.descendants(matching: .any).matching(identifier: "track-legend").firstMatch
+        let relief = app.descendants(matching: .any).matching(identifier: "track-relief").firstMatch
+        XCTAssertFalse(legend.exists)
+        XCTAssertFalse(relief.exists)
+        let header = try still(toggle)
+        let folded = try still(track)
+
+        toggle.tap()
+        XCTAssertTrue(legend.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.label, "Fold the track")
+        XCTAssertEqual(toggle.value as? String, "Every lap")
+        XCTAssertTrue(legend.label.hasPrefix("Solid dot: place timed."), legend.label)
+        XCTAssertTrue(relief.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        XCTAssertTrue(relief.label.contains("Fictional relief, for the sample data"), relief.label)
+        let unfolded = try still(track)
+        XCTAssertEqual(try still(toggle), header, "The header moved as the track unfolded")
+        XCTAssertGreaterThan(unfolded.maxY, folded.maxY)
+        let value = try XCTUnwrap(track.value as? String)
+        for lap in 1...laps {
+            XCTAssertNotNil(value.range(of: #"\b\d+ on lap \#(lap)\b"#, options: .regularExpression), value)
+        }
+        XCTAssertFalse(value.contains(" on lap \(laps + 1)"), value)
+        XCTAssertTrue(track.label.hasPrefix("Track"), track.label)
+        keepScreenshot(of: app, named: "Live race, the track unfolded (\(laps) laps)")
+        try auditClearOfTheBar(app)
+
+        // Along each lap's line, 54 points from the top of the track and as far apart as its laps leave
+        // room for (`TrackLapsGeometry`), until a dot tapped tells who it is.
+        let drawn = try still(track)
+        let selection = app.descendants(matching: .any).matching(identifier: "track-selection").firstMatch
+        let gap: Double = laps > 3 ? 40 : 52
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        var told: String?
+        let end = Date.now + 60
+        search: while Date.now < end {
+            for lap in 1...laps {
+                for step in 2..<20 {
+                    let x = drawn.minX + drawn.width * Double(step) / 20
+                    origin.withOffset(CGVector(dx: x, dy: drawn.minY + 54 + gap * Double(lap - 1))).tap()
+                    let read = selection.label
+                    if read.contains(" · ") {
+                        told = read
+                        break search
+                    }
+                }
+            }
+        }
+        let tapped = try XCTUnwrap(told, "No dot tapped on the laps' lines told who it is")
+        let deselect = app.buttons["track-deselect"]
+        XCTAssertTrue(deselect.waitForExistence(timeout: 5), tapped)
+        deselect.tap()
+        XCTAssertTrue(deselect.waitForNonExistence(timeout: 5))
+
+        // Wherever the list now stands, the header holds still, and the track is back under it as it was.
+        let above = try still(toggle)
+        toggle.tap()
+        XCTAssertTrue(legend.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(relief.exists)
+        XCTAssertEqual(toggle.label, "Unfold the track")
+        XCTAssertEqual(toggle.value as? String, "One line")
+        XCTAssertEqual(try still(toggle), above, "The header moved as the track folded")
+        XCTAssertEqual(
+            try still(track).offsetBy(dx: 0, dy: header.minY - above.minY), folded,
+            "The track isn't back as it was once folded")
+        XCTAssertFalse((track.value as? String)?.contains(" on lap ") ?? true)
+    }
+
+    /// The audit, as strict as elsewhere, where the bar of the point held lets it read the screen. The
+    /// bar floats over the standings, and through its glass the audit can read the words of a row right
+    /// at its edge as text no element says, naming no element; a few points further it reads nothing
+    /// there. Should that be all it finds, the list moves a little and the audit runs again, the track
+    /// and its legend still in view.
+    @MainActor private func auditClearOfTheBar(_ app: XCUIApplication) throws {
+        var underTheBar = false
+        try app.performAccessibilityAudit(for: Self.auditTypes) { issue in
+            guard issue.auditType == .elementDetection, issue.element == nil else { return false }
+            underTheBar = true
+            return true
+        }
+        guard underTheBar else { return }
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+        start.press(
+            forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -30)), withVelocity: 40,
+            thenHoldForDuration: 0.5)
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+    }
+
+    /// The frame of `element` once two reads in a row agree, to a hundredth of a point: the card done
+    /// growing or shrinking.
+    @MainActor private func still(_ element: XCUIElement) throws -> CGRect {
+        var last: CGRect?
+        let end = Date.now + 10
+        while Date.now < end {
+            let frame = element.roundedFrame
+            if frame == last { return frame }
+            last = frame
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return try XCTUnwrap(nil as CGRect?, "\(element) never stood still")
+    }
+
     /// The navigation bar's subtitle says when the race last changed, and for a minute what an update
     /// the standings fade into rather than slide through did, whole at the default text size.
     @MainActor func testTheSubtitleTellsAnUpdateTheStandingsFadeInto() throws {

@@ -55,4 +55,9 @@
 
         private static func tenths(_ metres: Double) -> Double { (metres * 10).rounded() / 10 }
     }
+
+    extension CourseSource {
+        /// The sample's venues (`CourseRelief.sample(venue:)`), without the server.
+        public static let sample = CourseSource { venue in CourseRelief.sample(venue: venue) }
+    }
 #endif
