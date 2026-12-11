@@ -3,7 +3,8 @@ import SwiftUI
 
 /// What the track keeps from one frame to the next: the estimator, given each race the screen gets,
 /// and the estimates it last drew, to glide from one to the next. The athletes are placed anew twice
-/// a second, not at each frame; in between, the frames glide from the estimate before to the latest.
+/// a second, not at each frame, and at once on each race; in between, the frames glide from the
+/// estimate before to the latest.
 final class TrackModel {
     /// How long between two estimates.
     static let interval: TimeInterval = 0.5
@@ -25,7 +26,10 @@ final class TrackModel {
     /// The race's latest update, and when the screen got it.
     private var clock: (updatedAt: Date, received: Date)?
     /// Where everyone was at the latest estimate.
-    private(set) var placements: [String: TrackPlacement] = [:]
+    private var placements: [String: TrackPlacement] = [:]
+    /// When the screen made it: `nil` once the race changed since, for whoever asks next to place them
+    /// anew.
+    private var placed: Date?
     private var previous: TrackFrame?
     private(set) var current: TrackFrame?
     /// When the latest estimate was drawn, and for what.
@@ -61,12 +65,11 @@ final class TrackModel {
             }
             .map(\.bib))
         isOver = race.athletes.allSatisfy { $0.irm != nil || through.contains($0.bib) }
-        // The first race the screen gets is placed at the next frame, not the next estimate; so is the
+        // Placed anew whoever asks next: the card's words at once, the dots at the next estimate.
+        placed = nil
+        // The first race the screen gets is drawn at the next frame, not the next estimate; so is the
         // race once over, which the track then stands still on.
-        if first || isOver {
-            estimate = nil
-            placements = estimator.placements(at: raceDate(at: now))
-        }
+        if first || isOver { estimate = nil }
     }
 
     /// The race's time at `now`: as long since its latest update as the screen has had it, or the
@@ -110,9 +113,17 @@ final class TrackModel {
         return racing.max(by: behind)?.bib
     }
 
-    /// Where everyone is now: as the latest estimate had them, or afresh before the first.
-    func latestPlacements() -> [String: TrackPlacement] {
-        current == nil ? estimator.placements(at: raceDate(at: .now)) : placements
+    /// Where everyone is at `now`: as the latest estimate had them while under `interval` old and the
+    /// race unchanged since, or placed anew.
+    func placements(at now: Date) -> [String: TrackPlacement] {
+        if let placed, (0..<Self.interval).contains(now.timeIntervalSince(placed)) { return placements }
+        place(at: now)
+        return placements
+    }
+
+    private func place(at now: Date) {
+        placements = estimator.placements(at: raceDate(at: now))
+        placed = now
     }
 
     /// The frame to draw at `now` for a track `width` wide: the athletes placed anew once the latest
@@ -128,7 +139,7 @@ final class TrackModel {
         if due ?? true {
             // From where the dots are drawn, unless the width changed under them.
             previous = estimate?.width == width ? shown(at: now, glides: glides) : nil
-            placements = estimator.placements(at: raceDate(at: now))
+            place(at: now)
             let onTrack = placements.filter { !through.contains($0.key) }
             let leader = leader.flatMap { onTrack[$0]?.isRacing == true ? $0 : nil }
             let favorite = bestFavorite(in: placements)

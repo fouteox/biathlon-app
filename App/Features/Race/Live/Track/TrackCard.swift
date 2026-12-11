@@ -47,7 +47,8 @@ struct TrackSection: View {
 
 /// The track and its line: the race in a phrase, or the athlete tapped, in the same room, so that the
 /// card never changes height. The dots glide from one estimate to the next, twice a second; under
-/// Reduce Motion they step there. Out of sight, or once no one is left to move, the track stands still.
+/// Reduce Motion they step there. The words follow each estimate, and each race as it comes. Out of
+/// sight, or once no one is left to move, the track stands still.
 private struct TrackCard: View {
     let model: TrackModel
     /// What the card shows changes with it.
@@ -62,24 +63,27 @@ private struct TrackCard: View {
     private var paused: Bool { !visible || scenePhase != .active || model.isOver }
 
     var body: some View {
-        let placements = model.latestPlacements()
-        VStack(alignment: .leading, spacing: 8) {
-            // The counts beside the ranges from the race as the value tells it, not from the estimate
-            // twice a second: the drawing never says what the value doesn't.
-            track(shooting: model.shooting(in: placements))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(
-                    Text(
-                        "Track, one dot per athlete", comment: "For VoiceOver, the live track, a drawing of the course."
+        // The words follow the estimate the dots are drawn from, twice a second, and each race at once.
+        TimelineView(.animation(minimumInterval: TrackModel.interval, paused: paused)) { _ in
+            let placements = model.placements(at: .now)
+            VStack(alignment: .leading, spacing: 8) {
+                // The counts beside the ranges from the same estimate as the value: the drawing never
+                // says what the value doesn't.
+                track(shooting: model.shooting(in: placements))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(
+                        Text(
+                            "Track, one dot per athlete",
+                            comment: "For VoiceOver, the live track, a drawing of the course.")
                     )
-                )
-                .accessibilityValue(
-                    Text(
-                        verbatim: TrackWords.summary(
-                            of: model, placements: placements, selection: selection, women: women))
-                )
-                .accessibilityIdentifier("track")
-            line(placements)
+                    .accessibilityValue(
+                        Text(
+                            verbatim: TrackWords.summary(
+                                of: model, placements: placements, selection: selection, women: women))
+                    )
+                    .accessibilityIdentifier("track")
+                line(placements)
+            }
         }
         .onAppear { visible = true }
         .onDisappear { visible = false }
