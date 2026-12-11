@@ -89,6 +89,28 @@ public struct ServerClient: Sendable {
         }
     }
 
+    /// The race as the server keeps it, live or over, as the WebSocket's first message has it
+    /// (`GET /v1/races/:raceId/race`): for the app to replay it (`RaceReplay`). `nil` for a race the
+    /// server never kept, or knows nothing of yet. The server lets a finished race be kept an hour,
+    /// which the default transport's HTTP cache does.
+    public func storedRace(raceID: String) async throws -> LiveRace? {
+        let route = "v1/races/\(raceID)/race"
+        let (status, data) = try await perform(URLRequest(url: baseURL.appending(path: route)))
+        switch status {
+        case 200:
+            let message = try Self.decode(route) { try JSONDecoder().decode(LiveMessage.self, from: data) }
+            guard case .race(let race) = message else {
+                throw ServerError.decoding(
+                    route: route,
+                    underlying: DecodingError.dataCorrupted(
+                        .init(codingPath: [], debugDescription: "Athletes rather than the whole race")))
+            }
+            return race
+        case 404: return nil
+        default: throw ServerError(status: status, body: data)
+        }
+    }
+
     // MARK: Live Activities
 
     /// The APNs broadcast channel of the race's Live Activities in `environment`.
