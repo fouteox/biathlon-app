@@ -69,6 +69,60 @@ struct OutOfRaceLedgerTests {
         #expect(out.board(ledger, at: Self.start + 40).aside.map(\.id) == ["2"])
     }
 
+    /// An update that tells a row out while others pass: the row folds, the screen can keep it as it
+    /// was until the others are in their places, then fold it.
+    @Test func aRowThatFoldsCanWaitForTheOthersToPass() {
+        var ledger = OutOfRaceLedger()
+        let before = LiveRaceOrder(
+            liveRace(
+                3, liveAthlete("1", (1, 1), (2, 1)), liveAthlete("2", (1, 2), (2, 2)), liveAthlete("3", (1, 3)),
+                liveAthlete("4", (1, 4))))
+        ledger.note(before, at: Self.start)
+        let old = before.board(ledger, at: Self.start)
+        // Bib 4 passes bib 3, and bib 2 is told out.
+        let after = LiveRaceOrder(
+            liveRace(
+                3, liveAthlete("1", (1, 1), (2, 1)), liveAthlete("2", (1, 2), (2, 2), irm: "DNF"),
+                liveAthlete("3", (1, 3)), liveAthlete("4", (1, 4), (2, 3))))
+        ledger.note(after, at: Self.start + 1)
+        let new = after.board(ledger, at: Self.start + 1)
+        #expect(new.outChanges(from: old) == ["2"])
+        let kept = new.keeping(["2"], as: old)
+        #expect(kept.main.map(\.id) == ["1", "2", "4", "3"])
+        #expect(kept.main[1] == old.main[1])
+        #expect(!kept.main[1].isFolded)
+        #expect(new.main[1].isFolded)
+        #expect(new.outChanges(from: kept) == ["2"])
+    }
+
+    /// A row set aside while others pass: kept in the race order, folded, after the row it followed.
+    @Test func aRowSetAsideCanWaitForTheOthersToPass() {
+        var ledger = OutOfRaceLedger()
+        let racing = LiveRaceOrder(
+            liveRace(3, liveAthlete("1", (1, 1)), liveAthlete("2", (1, 2)), liveAthlete("3", (1, 3))))
+        ledger.note(racing, at: Self.start)
+        let out = LiveRaceOrder(
+            liveRace(
+                3, liveAthlete("1", (1, 1), (2, 1)), liveAthlete("2", (1, 2), irm: "DNF"), liveAthlete("3", (1, 3))))
+        ledger.note(out, at: Self.start + 1)
+        let old = out.board(ledger, at: Self.start + 1)
+        #expect(old.main.map(\.id) == ["1", "2", "3"])
+        // Bib 3 passes the second point as bib 2's grace ends.
+        let on = LiveRaceOrder(
+            liveRace(
+                3, liveAthlete("1", (1, 1), (2, 1)), liveAthlete("2", (1, 2), irm: "DNF"),
+                liveAthlete("3", (1, 3), (2, 2))))
+        let new = on.board(ledger, at: Self.start + 1 + OutOfRaceLedger.grace)
+        #expect(new.main.map(\.id) == ["1", "3"])
+        #expect(new.aside.map(\.id) == ["2"])
+        #expect(new.outChanges(from: old) == ["2"])
+        let kept = new.keeping(["2"], as: old)
+        #expect(kept.main.map(\.id) == ["1", "2", "3"])
+        #expect(kept.main[1].isFolded)
+        #expect(kept.aside.isEmpty)
+        #expect(new.outChanges(from: kept) == ["2"])
+    }
+
     /// A mass start in miniature, run a second at a time as the lab measured whole races: eight
     /// athletes over six points, in another order at each; bib 7 stops after the third point but is
     /// told out only after the others pass the fourth, bib 8 is lapped after the second, and bib 9

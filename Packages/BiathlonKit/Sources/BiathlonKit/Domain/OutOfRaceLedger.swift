@@ -77,3 +77,32 @@ extension LiveRaceOrder {
         return board
     }
 }
+
+extension LiveRaceOrder.Board {
+    /// The rows of the race order `old` showed that fold or unfold in `self`, and those set aside
+    /// since: what a screen shows changing on its own, once the rows the update slides are in their
+    /// places.
+    public func outChanges(from old: Self) -> Set<String> {
+        let wasFolded = Dictionary(old.main.map { ($0.id, $0.isFolded) }) { first, _ in first }
+        let folds = main.filter { row in wasFolded[row.id].map { $0 != row.isFolded } ?? false }
+        let leaves = aside.filter { wasFolded[$0.id] != nil }
+        return Set((folds + leaves).map(\.id))
+    }
+
+    /// `self` but the rows of `ids` as `old` showed them in its race order, out of the race or not: in
+    /// place, after the row they followed there, if they were set aside since. The others take their
+    /// new places.
+    public func keeping(_ ids: Set<String>, as old: Self) -> Self {
+        var kept = self
+        let before = Dictionary(old.main.map { ($0.id, $0) }) { first, _ in first }
+        kept.main = main.map { row in ids.contains(row.id) ? before[row.id] ?? row : row }
+        for (index, row) in old.main.enumerated() where ids.contains(row.id) {
+            guard !kept.main.contains(where: { $0.id == row.id }) else { continue }
+            kept.aside.removeAll { $0.id == row.id }
+            let after = old.main[..<index].last { above in kept.main.contains { $0.id == above.id } }
+            let place = after.flatMap { above in kept.main.firstIndex { $0.id == above.id } }.map { $0 + 1 } ?? 0
+            kept.main.insert(row, at: place)
+        }
+        return kept
+    }
+}
