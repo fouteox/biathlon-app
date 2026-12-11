@@ -74,12 +74,36 @@ struct TrackLabelPlacer {
             let fresh = choose(remembering: false)
             if !overlaps(fresh.frames) { best = fresh }
         }
+        // Whether a name's tie crosses another name.
+        func tangled(_ frames: [(Int, CGRect)]) -> Bool {
+            frames.contains { index, frame in
+                guard let tie = tie(from: ordered[index].dot.point, radius: TrackGeometry.radius, to: frame)
+                else { return false }
+                return frames.contains { $0.0 != index && segment(tie, crosses: $0.1) }
+            }
+        }
+        // A name placed first may have taken the only place left to a later one, which then covers it or
+        // ties across it: each name in turn moves to its best place among the others as they stand, a few
+        // rounds at most.
+        var frames = best.frames
+        var choices = best.placer.choices
+        for _ in 0..<3 where overlaps(frames) || tangled(frames) {
+            for position in frames.indices {
+                var placer = TrackLabelPlacer(bounds: bounds, obstacles: obstacles)
+                for other in frames.indices where other != position {
+                    placer.take(frames[other].1, tiedTo: ordered[frames[other].0].dot.point)
+                }
+                let index = frames[position].0
+                frames[position].1 = placer.place(candidates[index], for: ordered[index].dot.point, keeping: nil)
+                choices[position] = placer.choices.last ?? choices[position]
+            }
+        }
         memory.slots = Dictionary(
-            zip(best.frames, best.placer.choices).map { placed, choice in
+            zip(frames, choices).map { placed, choice in
                 (ordered[placed.0].dot.id, (choice, candidates[placed.0].count))
             },
             uniquingKeysWith: { first, _ in first })
-        return best.frames.map { index, frame in
+        return frames.map { index, frame in
             TrackLabel(id: ordered[index].dot.id, text: ordered[index].text, frame: frame)
         }
     }
@@ -129,6 +153,12 @@ struct TrackLabelPlacer {
         choices.append(best)
         if let tie = ties[best] { self.ties.append(tie) }
         return inside[best]
+    }
+
+    /// A name already in `frame`, tied to its dot at `dot`: what the next names are weighed against.
+    mutating func take(_ frame: CGRect, tiedTo dot: CGPoint) {
+        frames.append(frame)
+        if let tie = Self.tie(from: dot, radius: TrackGeometry.radius, to: frame) { ties.append(tie) }
     }
 
     private func cost(_ frame: CGRect, preference: Int, tie: (from: CGPoint, to: CGPoint)?) -> CGFloat {

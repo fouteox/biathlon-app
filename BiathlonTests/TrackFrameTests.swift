@@ -91,4 +91,57 @@ struct TrackFrameTests {
         #expect(labels.allSatisfy { geometry.labelBounds.contains($0.frame) })
         #expect(place() == labels)
     }
+
+    /// A name placed first never keeps the only place left to the next: the athlete tapped just behind
+    /// the leader, whose name runs to the end of the track, both names stand clear, each still tied to
+    /// its dot without crossing the other.
+    @Test func keepsTheNameTappedClearOfTheLeadersAtTheEnd() {
+        let geometry = TrackGeometry(width: 330, totalKm: 10)
+        let tapped = Self.dot("1", x: 216)
+        let leader = TrackDot(
+            id: "2", point: CGPoint(x: 245, y: TrackGeometry.lineY - TrackGeometry.rowSpacing), favorite: false,
+            leader: true, estimated: true)
+        let dots = [
+            tapped, leader, Self.dot("3", x: 212, row: 2), Self.dot("4", x: 224, row: 2), Self.dot("5", x: 230, row: 1),
+            Self.dot("6", x: 236),
+        ]
+        let labels = TrackLabelPlacer.labels(
+            for: [
+                (tapped, TrackLabelText(name: "DUVERNAY L.", favorite: false, leader: false)),
+                (leader, TrackLabelText(name: "VANGEN A.", favorite: false, leader: true)),
+            ],
+            among: dots, in: geometry.labelBounds, memory: TrackLabelMemory()
+        ) { $0.leader ? CGSize(width: 81, height: 14) : CGSize(width: 74, height: 14) }
+        Self.expectClear(labels, tiedTo: dots)
+    }
+
+    /// Two names over dots side by side on a pack's top row stand either side, rather than one over the
+    /// other, tied across it.
+    @Test func setsTwoNamesOverOnePlaceEitherSide() {
+        let geometry = TrackGeometry(width: 360, totalKm: 10)
+        let top = TrackGeometry.lineY - 2 * TrackGeometry.rowSpacing
+        let leader = TrackDot(id: "1", point: CGPoint(x: 180, y: top), favorite: false, leader: true, estimated: true)
+        let favorite = TrackDot(id: "2", point: CGPoint(x: 178, y: top), favorite: true, leader: false, estimated: true)
+        let labels = TrackLabelPlacer.labels(
+            for: [
+                (leader, TrackLabelText(name: "MARTEL H.", favorite: false, leader: true)),
+                (favorite, TrackLabelText(name: "VANGEN A.", favorite: true, leader: false)),
+            ],
+            among: [leader, favorite], in: geometry.labelBounds, memory: TrackLabelMemory()
+        ) { _ in CGSize(width: 80, height: 14) }
+        Self.expectClear(labels, tiedTo: [leader, favorite])
+    }
+
+    /// Two names, apart, neither tied to its dot across the other.
+    static func expectClear(_ labels: [TrackLabel], tiedTo dots: [TrackDot]) {
+        #expect(labels.count == 2)
+        #expect(!labels[0].frame.insetBy(dx: 1, dy: 1).intersects(labels[1].frame), "\(labels.map(\.frame))")
+        for label in labels {
+            guard let dot = dots.first(where: { $0.id == label.id }),
+                let other = labels.first(where: { $0.id != label.id }),
+                let tie = TrackLabelPlacer.tie(from: dot.point, radius: TrackGeometry.radius, to: label.frame)
+            else { continue }
+            #expect(!TrackLabelPlacer.segment(tie, crosses: other.frame), "\(labels.map(\.frame))")
+        }
+    }
 }
