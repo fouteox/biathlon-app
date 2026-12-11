@@ -27,7 +27,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// A Debug build launched with `--sample-data`, as the UI tests launch it, runs on the fictional data of
     /// `IBUClient.sample`, without a server, and keeps its favorites in memory: nothing it shows depends
     /// on the network or on an earlier launch. With `--sample-live` as well, one of its races is being run,
-    /// to see the live screens on any day, and `--sample-speed 10` runs it ten times faster.
+    /// to see the live screens on any day, and `--sample-speed 10` runs it ten times faster;
+    /// `--sample-format mass-start` or `pursuit` runs it head to head.
     let runsOnSampleData: Bool
 
     private var preferenceChanges: Task<Void, Never>?
@@ -40,12 +41,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // Nothing the sample shows depends on an earlier launch, the press's language neither.
         if runsOnSampleData { UserDefaults.standard.removeObject(forKey: PressLanguage.storageKey) }
         let liveRace = Self.asksForLiveRace(arguments: ProcessInfo.processInfo.arguments)
-        let (client, server) = Self.clients(sampleData: runsOnSampleData, liveRace: liveRace)
+        let liveStart = Self.liveRaceStart(arguments: ProcessInfo.processInfo.arguments)
+        let (client, server) = Self.clients(sampleData: runsOnSampleData, liveRace: liveRace, start: liveStart)
         self.client = client
         self.server = server
         liveRaces = Self.liveRaces(
             sampleData: runsOnSampleData, liveRace: liveRace,
-            speed: Self.liveRaceSpeed(arguments: ProcessInfo.processInfo.arguments), server: server)
+            speed: Self.liveRaceSpeed(arguments: ProcessInfo.processInfo.arguments), start: liveStart, server: server)
         athletes = Self.athletes(sampleData: runsOnSampleData, server: server)
         homeFeed = HomeFeedStore(client: client)
         // Siri's intents read the same data as the screens.
@@ -89,22 +91,40 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return 1
     }
 
-    /// The sample client, with a race being run when `liveRace` asks for one.
-    static func clients(sampleData: Bool, liveRace: Bool = false) -> (ibu: IBUClient, server: ServerClient?) {
+    /// How the sample's race starts: head to head after `--sample-format mass-start` or `pursuit`, one
+    /// at a time without it or with any other.
+    static func liveRaceStart(arguments: [String]) -> RaceFormat.Start {
         #if DEBUG
-            if sampleData { return (.sample(now: .now, liveRace: liveRace), nil) }
+            if let flag = arguments.firstIndex(of: "--sample-format"), flag + 1 < arguments.count {
+                switch arguments[flag + 1] {
+                case "mass-start": return .mass
+                case "pursuit": return .pursuit
+                default: break
+                }
+            }
+        #endif
+        return .interval
+    }
+
+    /// The sample client, with a race being run when `liveRace` asks for one, starting as `start` has it.
+    static func clients(sampleData: Bool, liveRace: Bool = false, start: RaceFormat.Start = .interval)
+        -> (ibu: IBUClient, server: ServerClient?)
+    {
+        #if DEBUG
+            if sampleData { return (.sample(now: .now, liveRace: liveRace, start: start), nil) }
         #endif
         let server = Bundle.main.serverURL.map { ServerClient(baseURL: $0) }
         return (IBUClient(archiveOf: server), server)
     }
 
     /// The server, or the sample's race being run when `liveRace` asks for one, `speed` times faster
-    /// than real time: the sample has no other race to follow.
-    static func liveRaces(sampleData: Bool, liveRace: Bool, speed: Double = 1, server: ServerClient?)
-        -> LiveRaceSource?
-    {
+    /// than real time and starting as `start` has it: the sample has no other race to follow.
+    static func liveRaces(
+        sampleData: Bool, liveRace: Bool, speed: Double = 1, start: RaceFormat.Start = .interval,
+        server: ServerClient?
+    ) -> LiveRaceSource? {
         #if DEBUG
-            if sampleData { return liveRace ? .sample(now: .now, speed: speed) : nil }
+            if sampleData { return liveRace ? .sample(now: .now, speed: speed, start: start) : nil }
         #endif
         return server?.liveRaces
     }
