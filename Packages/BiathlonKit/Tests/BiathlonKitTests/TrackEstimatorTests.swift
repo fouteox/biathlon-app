@@ -14,10 +14,11 @@ struct TrackEstimatorTests {
     /// The race replayed `step` by `step`, the estimator updated whenever the feed tells something
     /// new, and asked every `every` seconds, with whether it was just updated.
     static func replay(
-        _ race: GeneratedRace, step: TimeInterval = 1, every: TimeInterval = 5, rangeTimes: Bool = true,
-        _ look: (TrackEstimator, Date, Bool) throws -> Void
+        _ race: GeneratedRace, relief: CourseRelief.Loop? = nil, step: TimeInterval = 1, every: TimeInterval = 5,
+        rangeTimes: Bool = true, _ look: (TrackEstimator, Date, Bool) throws -> Void
     ) throws {
-        let estimator = try #require(TrackEstimator(format: race.format, scheduledStart: GeneratedRace.scheduled))
+        let estimator = try #require(
+            TrackEstimator(format: race.format, scheduledStart: GeneratedRace.scheduled, relief: relief))
         var told: Date? = .distantPast
         var date = GeneratedRace.scheduled
         while date < race.end + 10 {
@@ -71,13 +72,36 @@ struct TrackEstimatorTests {
         #expect((0.75...0.85).contains(shares.reduce(0, +) / Double(shares.count)))
     }
 
+    /// With the loop's heights the dot reads the climbs: the band still holds the athlete about eight
+    /// times out of ten, at half its width on a flat course, a median 60 m there.
+    @Test(arguments: [false, true], [false, true])
+    func bandNarrowsWithTheHeights(oestersund: Bool, massStart: Bool) throws {
+        let loop = oestersund ? GeneratedRace.oestersund : GeneratedRace.hochfilzen
+        let race =
+            massStart
+            ? GeneratedRace(format: Self.massStart, loop: loop, athletes: 30, interval: nil)
+            : GeneratedRace(format: Self.sprint, loop: loop, athletes: 30, interval: 30)
+        var held = 0
+        var margins: [Int] = []
+        let relief = oestersund ? GeneratedRace.oestersundRelief : try CourseReliefTests.loop()
+        try Self.replay(race, relief: relief) { estimator, date, _ in
+            for (bib, placement) in estimator.placements(at: date) where placement.estimated {
+                if try #require(placement.band).contains(race.truth(of: bib, at: date)) { held += 1 }
+                margins.append(try #require(placement.margin))
+            }
+        }
+        #expect((0.75...0.95).contains(Double(held) / Double(margins.count)))
+        #expect(margins.sorted()[margins.count / 2] <= 30)
+    }
+
     /// Neither the dot nor its band passes the next point the athlete hasn't been timed at.
-    @Test func neverPassesTheNextPoint() throws {
+    @Test(arguments: [false, true])
+    func neverPassesTheNextPoint(heights: Bool) throws {
         let race = GeneratedRace(format: Self.sprint, loop: GeneratedRace.oestersund, athletes: 20, interval: 30)
         let kms = race.points.map { point in
             point.km ?? Double(point.id.dropFirst()).map { $0 * GeneratedRace.lapKm } ?? 0
         }
-        try Self.replay(race, every: 1) { estimator, date, _ in
+        try Self.replay(race, relief: heights ? GeneratedRace.oestersundRelief : nil, every: 1) { estimator, date, _ in
             for athlete in race.race(at: date).athletes {
                 let placement = try #require(estimator.placement(of: athlete.bib, at: date))
                 let passed = Set(athlete.passings.map(\.point))
@@ -92,12 +116,13 @@ struct TrackEstimatorTests {
 
     /// From a moment before each arrival on the range to a moment after, the dot glides onto it
     /// rather than jumping, whether the feed tells the arrival or only that the shooting began.
-    @Test(arguments: [true, false])
-    func glidesOntoTheRange(told: Bool) throws {
+    @Test(arguments: [true, false], [false, true])
+    func glidesOntoTheRange(told: Bool, heights: Bool) throws {
         let race = GeneratedRace(format: Self.sprint, loop: GeneratedRace.hochfilzen, athletes: 20, interval: 30)
         var last: [String: Double] = [:]
         var largest = 0.0
-        try Self.replay(race, step: 0.25, every: 0.25, rangeTimes: told) { estimator, date, _ in
+        let relief = heights ? try CourseReliefTests.loop() : nil
+        try Self.replay(race, relief: relief, step: 0.25, every: 0.25, rangeTimes: told) { estimator, date, _ in
             for runner in race.runners {
                 guard runner.shootings.contains(where: { abs(date.timeIntervalSince($0.arrival)) < 10 }) else {
                     last[runner.bib] = nil
@@ -108,17 +133,21 @@ struct TrackEstimatorTests {
                 last[runner.bib] = km
             }
         }
-        // 10 m/s at the most, against some 6 for the athletes as they near the range.
-        #expect(largest < 2.5)
+        // 10 m/s at the most, against some 6 for the athletes as they near the range. With the
+        // heights, a correction is caught up at the pace they read where the athlete is, 7 % above
+        // the stretch's at the fastest step.
+        #expect(largest < (heights ? 2.75 : 2.5))
     }
 
     /// Between two updates the dot only moves on; the correction an update brings may take it back,
     /// but only a few metres.
-    @Test func movesOnBetweenUpdates() throws {
+    @Test(arguments: [false, true])
+    func movesOnBetweenUpdates(heights: Bool) throws {
         let race = GeneratedRace(format: Self.massStart, loop: GeneratedRace.oestersund, athletes: 30, interval: nil)
         var last: [String: Double] = [:]
         var back = (quiet: 0.0, updated: 0.0)
-        try Self.replay(race, every: 1) { estimator, date, updated in
+        try Self.replay(race, relief: heights ? GeneratedRace.oestersundRelief : nil, every: 1) {
+            estimator, date, updated in
             for (bib, placement) in estimator.placements(at: date) {
                 defer { last[bib] = placement.state == .course ? placement.km : nil }
                 guard placement.state == .course, let before = last[bib], placement.km < before else { continue }
@@ -366,6 +395,68 @@ struct TrackEstimatorTests {
         // One by one, six athletes have it, ⌈7 × 0.8⌉ = 6, three don't.
         #expect(TrackEstimator.conformal(errors, setOffs: two, packGap: nil) == 0.03)
         #expect(TrackEstimator.conformal(Array(errors.prefix(3)), setOffs: Array(two.prefix(3)), packGap: nil) == nil)
+    }
+
+    /// The heights read by the rule and by the skier's power both take a climb's metres longer than
+    /// a descent's, and find a place back from its cost, lap after lap.
+    @Test func readsTheClimbsSlowerThanTheDescents() throws {
+        let relief = TrackRelief(
+            loop: try CourseReliefTests.loop(), course: try #require(TrackCourse(format: Self.sprint)))
+        let ranges = Self.sprint.rangeLaps()
+        for table in [relief.table(.published, ranges: ranges), relief.powerTable(.published, ranges: ranges)] {
+            // Hochfilzen's last climb, 18 m up from 1.75 km, and 17 m down after its top.
+            #expect(table.cost(at: 1.9) - table.cost(at: 1.75) > 1.5 * (table.cost(at: 2.15) - table.cost(at: 2)))
+            for km in [0, 0.42, 2.5, 3.333, 7.5] { #expect(abs(table.km(atCost: table.cost(at: km)) - km) < 1e-9) }
+        }
+    }
+
+    /// In a mass start, the heights are read under the published snow, the packs' tactics reading as
+    /// slow snow in the times, and a pack sets off at the field's usual speed; one by one, under the
+    /// snow the times tell.
+    @Test func aMassStartReadsThePublishedSnow() throws {
+        let relief = try CourseReliefTests.loop()
+        let start = GeneratedRace.scheduled
+        var snows: [RaceFormat.Start: TrackRelief.Snow] = [:]
+        for (format, interval) in [(Self.sprint, 30 as TimeInterval?), (Self.massStart, nil)] {
+            let race = GeneratedRace(format: format, loop: GeneratedRace.hochfilzen, athletes: 10, interval: interval)
+            let estimator = try #require(TrackEstimator(format: format, scheduledStart: start, relief: relief))
+            estimator.update(race.race(at: race.end))
+            snows[format.start] = estimator.snow(at: race.end)
+        }
+        #expect(snows[.mass] == .published)
+        let told = try #require(snows[.interval])
+        #expect(told != .published && (0.02...0.055).contains(told.friction))
+
+        let estimator = try #require(TrackEstimator(format: Self.massStart, scheduledStart: start, relief: relief))
+        estimator.update(
+            LiveRace(
+                points: GeneratedRace.points(of: Self.massStart), athletes: [Self.athlete("1", [])], updatedAt: start))
+        let reading = try #require(estimator.relief)
+        let ranges = Self.massStart.rangeLaps()
+        let table = reading.averaged(
+            reading.table(.published, ranges: ranges), reading.powerTable(.published, ranges: ranges))
+        let km = try #require(estimator.placement(of: "1", at: start + 60)).km
+        #expect(abs(km - table.km(atCost: 60 * TrackEstimator.defaultSpeed)) < 0.001)
+    }
+
+    /// A mass start 60's bibs 1 to 30 ski its extra lap first: read off no range after the first
+    /// lap, but after the second, and the other bibs the other way round.
+    @Test func aMassStart60ReadsEachHalfsRanges() throws {
+        let format = RaceFormat(
+            laps: [6], lapKm: 2.5, positions: [.prone, .prone, .standing, .standing], spareRounds: 0,
+            penalty: .loop(metres: 150), start: .mass)
+        let estimator = try #require(
+            TrackEstimator(
+                format: format, scheduledStart: GeneratedRace.scheduled, relief: GeneratedRace.oestersundRelief))
+        let first = try #require(estimator.table(of: "12", at: GeneratedRace.scheduled))
+        let second = try #require(estimator.table(of: "42", at: GeneratedRace.scheduled))
+        // The last 150 m of `lap` and the first 50 m after: some 19 % longer where a range ends it.
+        func across(_ table: TrackRelief.Table, lap: Int) -> Double {
+            table.cost(at: 2.5 * Double(lap) + 0.05) - table.cost(at: 2.5 * Double(lap) - 0.15)
+        }
+        #expect(across(second, lap: 1) > 1.1 * across(first, lap: 1))
+        #expect(across(first, lap: 2) > 1.1 * across(second, lap: 2))
+        for lap in 3...5 { #expect(abs(across(first, lap: lap) / across(second, lap: lap) - 1) < 0.01) }
     }
 
     /// Head to head, the race starts when scheduled until the passings, as they come, tell it

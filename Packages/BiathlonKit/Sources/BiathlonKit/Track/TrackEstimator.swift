@@ -1,15 +1,17 @@
 import Foundation
 
 /// Where each athlete is along their leg between the timing points the live feed gives, and where
-/// they are eight times out of ten: the design lab's « Piste précise », live, on a flat course.
+/// they are eight times out of ten: the design lab's « Piste précise », live.
 ///
 /// How long the athlete should take on a stretch is the field's time on it, each of those who
 /// skied it scaled by the athlete's pace against theirs on the last stretches and on the same
 /// stretch every lap earlier; the stretch to a range ends at the arrival on it. The dot is where the
 /// athlete most likely is given that the next point hasn't timed them yet, so it never passes it,
-/// and each correction a passing brings is caught up over a few seconds. The band is as wide as
-/// both how far off the same guess was for those who skied the stretch before and how far a flat
-/// reading of a loop's climbs and descents is off.
+/// and each correction a passing brings is caught up over a few seconds. Along the stretch, the
+/// loop's heights slow the dot on a climb and speed it down a descent (`TrackRelief`), read as the
+/// race's times tell; without them, the dot goes evenly. The band is as wide as both how far off the
+/// same guess was for those who skied the stretch before and how far the reading of the stretch's
+/// climbs and descents is off, wider on a flat course.
 ///
 /// Give it each race the server sends, `update(_:)`, then ask where everyone is at
 /// any date.
@@ -34,6 +36,12 @@ public final class TrackEstimator {
     /// Measured on the server's reliefs of Hochfilzen and Östersund under a skier's power balance,
     /// for seven layouts of the splits.
     static let flatSpread = 0.11
+    /// The same for the reading of the heights, some 18 m at the middle of a 1 km stretch: 0.034
+    /// pooled over the same reliefs and layouts, for skiers each their own weight, push on a climb,
+    /// tuck and cornering, as the lab's sample draws them, on snow of 0.025 to 0.045; the lab's 0.035
+    /// on its own sample. Wider where the heights are read under the published snow
+    /// (`readsTheSnow`): 0.038 on the same draws, the lab's 0.04.
+    static let readingSpread = (snowRead: 0.035, published: 0.04)
     /// Metres a second when nothing tells the athlete's pace yet.
     static let defaultSpeed = 6.6
     /// How long after a passing the athlete counts as timed there.
@@ -68,6 +76,7 @@ public final class TrackEstimator {
         let scale: TimeInterval
         let widened: TimeInterval
         let shooting: Int?
+        let reading: Reading
 
         var speed: Double { max(1, (toKm - fromKm) * 1_000 / skiing) }
 
@@ -92,9 +101,23 @@ public final class TrackEstimator {
         let value: Int
     }
 
+    /// Which reading of the heights places an athlete: the fit the race had led to
+    /// (`TrackRuleLearner`), 0 before any, and the laps the athlete's ranges end, which a mass start
+    /// 60 has two of. 0 and none on a flat course.
+    private struct Reading: Hashable {
+        let version: Int
+        let ranges: [Int]
+    }
+
     let course: TrackCourse
-    /// Not read yet: the course is taken as flat.
-    let heights: LapHeights?
+    /// The loop's heights along the leg, and what the race tells of how to read them; `nil` on a
+    /// flat course.
+    let relief: TrackRelief?
+    private let learner: TrackRuleLearner?
+    /// Each fit's reading of the heights, the first and the last few, for each athlete's ranges.
+    private var readings: [Reading: TrackRelief.Table] = [:]
+    /// How long each part takes the published skier, in seconds, for each athlete's ranges.
+    private var publishedSkiers: [[Int]: TrackRelief.Table] = [:]
     private var start: FirstStart
     private var race = LiveRace()
     /// When an update first showed each shooting under way, by bib and number, and whether the
@@ -109,13 +132,22 @@ public final class TrackEstimator {
     private var residuals: [Key: (error: Double, source: Source)] = [:]
 
     /// `nil` for a relay, or a race whose lap's length the format doesn't tell. `scheduledStart` is
-    /// the race's start in the calendar, which a race head to head is timed from.
-    public init?(format: RaceFormat, scheduledStart: Date? = nil, heights: LapHeights? = nil) {
+    /// the race's start in the calendar, which a race head to head is timed from. `relief` is the
+    /// loop the race skis, `CourseRelief.loop(km:)` for the format's `lapKm`: without it the course
+    /// reads as flat, the band wider for it.
+    public init?(format: RaceFormat, scheduledStart: Date? = nil, relief: CourseRelief.Loop? = nil) {
         guard let course = TrackCourse(format: format) else { return nil }
         self.course = course
-        self.heights = heights
         start = FirstStart(scheduled: scheduledStart)
+        let relief = relief.map { TrackRelief(loop: $0, course: course) }
+        self.relief = relief
+        learner = relief.map { TrackRuleLearner(relief: $0, course: course) }
     }
+
+    /// Whether the heights are read under the snow the race's times tell. In a mass start, the field
+    /// skis in packs whose tactics the times read as slow snow: the published snow placed the lab's
+    /// dots better, and the start, a pack setting off easy, goes at the field's usual speed.
+    private var readsTheSnow: Bool { course.format.start != .mass }
 
     /// When the race started, head to head: the time scheduled, as its passings correct it.
     public var firstStart: Date? { start.date }
@@ -206,7 +238,7 @@ public final class TrackEstimator {
                 Stretch(
                     from: from, fromKm: run.fromKm(passed), toKm: run.route[passed].km, skiing: guess.time,
                     scale: spread.plain * guess.time, widened: spread.widened * guess.time,
-                    shooting: run.route[passed].shooting))
+                    shooting: run.route[passed].shooting, reading: reading(of: bib, by: cutoff)))
         } else {
             plan = .waiting
         }
@@ -216,7 +248,8 @@ public final class TrackEstimator {
 
     /// How long the athlete of `bib` should take on `stretch`, by `cutoff`: as long as those who
     /// skied it took, each scaled by how the athlete compares with them; failing them, as on the
-    /// same stretch a lap earlier, or at their pace so far. With what it rests on.
+    /// same stretch a lap earlier, or at their pace so far, the heights weighed in; failing all, as
+    /// long as the published skier takes, or at the usual speed. With what it rests on.
     private func predicted(of run: Run, _ bib: String, stretch: Int, by cutoff: Date) -> (
         time: TimeInterval, source: Source
     ) {
@@ -241,12 +274,21 @@ public final class TrackEstimator {
         }
         if !guesses.isEmpty { return (max(1, median(guesses)), guesses.count >= 3 ? .field : .fewOfTheField) }
         if let before = run.lapBefore[stretch], run.skied[before] > 0 { return (run.skied[before], .lapBefore) }
-        let metres = (run.route[stretch].km - run.fromKm(stretch)) * 1_000
+        // Metres along a flat course, metres of flat along the heights.
+        let read = relief == nil ? nil : reading(of: bib, by: cutoff)
+        let table = read.flatMap { reading($0) }
+        func length(_ stretch: Int) -> Double {
+            let (from, to) = (run.fromKm(stretch), run.route[stretch].km)
+            return table.map { $0.cost(at: to) - $0.cost(at: from) } ?? (to - from) * 1_000
+        }
         let known = (0..<stretch).filter { run.skied[$0] > 0 }
         let skied = known.reduce(0) { $0 + run.skied[$1] }
-        let length = known.reduce(0) { $0 + (run.route[$1].km - run.fromKm($1)) * 1_000 }
-        if length > 0 { return (max(1, metres * skied / length), .pace) }
-        return (max(1, metres / Self.defaultSpeed), .nothing)
+        let lengths = known.reduce(0) { $0 + length($1) }
+        if lengths > 0 { return (max(1, length(stretch) * skied / lengths), .pace) }
+        if let skier = read.flatMap({ publishedSkier($0.ranges) }) {
+            return (max(1, skier.cost(at: run.route[stretch].km) - skier.cost(at: run.fromKm(stretch))), .nothing)
+        }
+        return (max(1, length(stretch) / Self.defaultSpeed), .nothing)
     }
 
     /// The athlete's time against `other`'s on the stretches of `stretches` both skied.
@@ -352,11 +394,63 @@ public final class TrackEstimator {
         return residual
     }
 
+    // MARK: Heights
+
+    /// The fit of the heights' reading the race had led to by `cutoff`.
+    private func version(by cutoff: Date) -> Int {
+        learner?.version(in: timeline, by: cutoff) ?? 0
+    }
+
+    /// The reading that places the athlete of `bib` by `cutoff`.
+    private func reading(of bib: String, by cutoff: Date) -> Reading {
+        Reading(version: version(by: cutoff), ranges: relief == nil ? [] : course.rangeLaps(bib: bib))
+    }
+
+    /// The snow the skier's power is read under at `date`: as the race's times tell it by then, or
+    /// the published one in a mass start. `nil` on a flat course.
+    func snow(at date: Date) -> TrackRelief.Snow? {
+        learner.map { readsTheSnow ? $0.snow(version: version(by: date), in: timeline) : .published }
+    }
+
+    /// How long each part of the leg takes the athlete of `bib` at `date`, as `reading(_:)` has it.
+    func table(of bib: String, at date: Date) -> TrackRelief.Table? { reading(reading(of: bib, by: date)) }
+
+    /// How long each part of the leg takes as `reading` reads the heights: under the rule the race's
+    /// times tell, averaged with the skier's power under the snow, as `snow(at:)` has it, easing
+    /// into the athlete's ranges and off them. `nil` on a flat course.
+    private func reading(_ reading: Reading) -> TrackRelief.Table? {
+        guard let relief, let learner else { return nil }
+        if let known = readings[reading] { return known }
+        if readings.count > 24 {
+            readings = readings.filter { $0.key.version == 0 || abs($0.key.version - reading.version) <= 4 }
+        }
+        let (version, ranges) = (reading.version, reading.ranges)
+        let snow = readsTheSnow ? learner.snow(version: version, in: timeline) : .published
+        let made = relief.averaged(
+            relief.table(learner.rule(version: version, in: timeline), ranges: ranges),
+            relief.powerTable(snow, ranges: ranges))
+        readings[reading] = made
+        return made
+    }
+
+    /// How long each part of the leg takes the published skier whose ranges end the laps of
+    /// `ranges`, in seconds, for a stretch nobody has skied yet in a race whose athletes set off one
+    /// by one. `nil` on a flat course and in a mass start.
+    private func publishedSkier(_ ranges: [Int]) -> TrackRelief.Table? {
+        guard readsTheSnow, let relief else { return nil }
+        if let known = publishedSkiers[ranges] { return known }
+        let made = relief.powerTable(.published, ranges: ranges)
+        publishedSkiers[ranges] = made
+        return made
+    }
+
     // MARK: Placing
 
     /// The plan's places at `date`, slowest tenth, dot, fastest tenth, in km of the leg: at the range
-    /// once the athlete is on it, whatever the plan said. As far as the arrival's spread and the flat
-    /// reading's error take the athlete together, neither past the stretch's ends.
+    /// once the athlete is on it, whatever the plan said. A share of the stretch's time skied is as
+    /// far along it as the same share of its reading's cost, of its length on a flat course. As far
+    /// as the arrival's spread and the reading's error take the athlete together, neither past the
+    /// stretch's ends.
     private func places(_ plan: Plan, at date: Date, reached: Int) -> [Double] {
         switch plan {
         case .waiting: return [0, 0, 0]
@@ -364,14 +458,42 @@ public final class TrackEstimator {
         case .stretch(let stretch):
             if let shooting = stretch.shooting, reached >= shooting { return Array(repeating: stretch.toKm, count: 3) }
             let length = stretch.toKm - stretch.fromKm
-            func place(_ p: Double) -> Double { stretch.fromKm + length * stretch.share(at: date, quantile: p) }
+            let table = reading(stretch.reading)
+            func km(atShare share: Double) -> Double {
+                guard let table else { return stretch.fromKm + length * share }
+                let (from, to) = (table.cost(at: stretch.fromKm), table.cost(at: stretch.toKm))
+                return min(max(table.km(atCost: from + share * (to - from)), stretch.fromKm), stretch.toKm)
+            }
+            func place(_ p: Double) -> Double { km(atShare: stretch.share(at: date, quantile: p)) }
             let middle = stretch.share(at: date, quantile: 0.5)
-            let dot = stretch.fromKm + length * middle
-            let reading = Self.flatSpread * (length * middle * (1 - middle)).squareRoot()
+            let dot = km(atShare: middle)
+            let spread =
+                table == nil
+                ? Self.flatSpread : readsTheSnow ? Self.readingSpread.snowRead : Self.readingSpread.published
+            let reading = spread * (length * middle * (1 - middle)).squareRoot()
             return [
                 max(stretch.fromKm, dot - hypot(dot - place(Self.quantiles.slow), reading)), dot,
                 min(stretch.toKm, dot + hypot(place(Self.quantiles.fast) - dot, reading)),
             ]
+        }
+    }
+
+    /// Where along the leg a correction is caught up: along the reading of the heights, in metres of
+    /// flat, so that the dot catches up at the athlete's pace on a climb as down a descent; along
+    /// the course, in km, on a flat course.
+    private struct Along {
+        let table: TrackRelief.Table?
+
+        /// The metres in one unit: a km's thousand on a flat course.
+        var metres: Double { table == nil ? 1_000 : 1 }
+
+        func position(_ km: Double) -> Double { table?.cost(at: km) ?? km }
+        func km(_ position: Double) -> Double { table?.km(atCost: position) ?? position }
+
+        /// How fast the athlete skis `stretch`, in metres of the unit a second.
+        func speed(_ stretch: Stretch) -> Double {
+            guard let table else { return stretch.speed }
+            return max(1, (table.cost(at: stretch.toKm) - table.cost(at: stretch.fromKm)) / stretch.skiing)
         }
     }
 
@@ -387,30 +509,31 @@ public final class TrackEstimator {
             let plan = plan(of: run, bib, by: second)
             if changes.last?.plan != plan { changes.append((second, plan)) }
         }
+        let along = Along(table: changes[changes.count - 1].plan.stretch.flatMap { reading($0.reading) })
         // The correction under way: from where and when, to where the newer plan is when it ends.
-        var catching: (at: Date, km: Double, until: Date, to: Double, back: Bool)?
+        var catching: (at: Date, from: Double, until: Date, to: Double, back: Bool)?
         func dot(_ plan: Plan, at date: Date) -> Double {
-            let target = places(plan, at: date, reached: reached)[1]
+            let target = along.position(places(plan, at: date, reached: reached)[1])
             guard let catching, date < catching.until else { return target }
             let share = date.timeIntervalSince(catching.at) / catching.until.timeIntervalSince(catching.at)
-            let line = catching.km + (catching.to - catching.km) * share
+            let line = catching.from + (catching.to - catching.from) * share
             return catching.back ? max(target, line) : min(target, line)
         }
         for (previous, change) in zip(changes, changes.dropFirst()) {
             let at = Date(timeIntervalSince1970: TimeInterval(change.second))
             let from = dot(previous.plan, at: at)
-            let gap = (places(change.plan, at: at, reached: reached)[1] - from) * 1_000
+            let gap = (along.position(places(change.plan, at: at, reached: reached)[1]) - from) * along.metres
             // Not from before the set-off, where the race didn't place them.
             guard previous.plan != .waiting, gap != 0 else {
                 catching = nil
                 continue
             }
-            let speed = (change.plan.stretch ?? previous.plan.stretch)?.speed ?? Self.defaultSpeed
+            let speed = (change.plan.stretch ?? previous.plan.stretch).map(along.speed) ?? Self.defaultSpeed
             let until = at + min(TimeInterval(Self.window), abs(gap) / (Self.catchUp * speed))
-            catching = (at, from, until, places(change.plan, at: until, reached: reached)[1], gap < 0)
+            catching = (at, from, until, along.position(places(change.plan, at: until, reached: reached)[1]), gap < 0)
         }
         let plan = changes[changes.count - 1].plan
-        let km = dot(plan, at: date)
+        let km = along.km(dot(plan, at: date))
         if plan == .waiting { return held(.waiting, km: 0) }
         if done, km >= course.totalKm { return held(.finished, km: course.totalKm) }
         guard let stretch = plan.stretch else { return held(.course, km: km) }
@@ -434,14 +557,16 @@ public final class TrackEstimator {
         guard let stretch = plan(of: run, athlete.bib, by: Int(shown.timeIntervalSince1970.rounded(.down))).stretch
         else { return nil }
         let before = blended(athlete.bib, run: run, at: shown, done: false, reached: number - 1)
-        let range = course.rangeKm(number, bib: athlete.bib)
-        let gap = (range - before.km) * 1_000
+        let along = Along(table: reading(stretch.reading))
+        let range = along.position(course.rangeKm(number, bib: athlete.bib))
+        let gap = (range - along.position(before.km)) * along.metres
         guard before.state == .course, gap > 0.01 else { return nil }
-        let length = min(TimeInterval(Self.window), max(1, 2 * gap / ((1 + Self.catchUp) * stretch.speed)))
+        let length = min(TimeInterval(Self.window), max(1, 2 * gap / ((1 + Self.catchUp) * along.speed(stretch))))
         let share = date.timeIntervalSince(shown) / length
         guard share < 1 else { return nil }
         let eased = 1 - (1 - share) * (1 - share)
-        return TrackPlacement(state: .range(number: number), km: range - (1 - eased) * gap / 1_000, course: course)
+        return TrackPlacement(
+            state: .range(number: number), km: along.km(range - (1 - eased) * gap / along.metres), course: course)
     }
 }
 
