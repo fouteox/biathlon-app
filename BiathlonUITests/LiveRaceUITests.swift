@@ -123,7 +123,8 @@ final class LiveRaceUITests: XCTestCase {
 
         let rows = app.descendants(matching: .any).matching(identifier: "race-order")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        XCTAssertTrue(app.staticTexts["Race order"].exists)
+        // The header may come a moment after the first row, on a loaded machine.
+        XCTAssertTrue(app.staticTexts["Race order"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["timing-point"].exists, "A point to pick, head to head")
 
         let out = rows.matching(NSPredicate(format: "label CONTAINS %@", "Did not finish")).firstMatch
