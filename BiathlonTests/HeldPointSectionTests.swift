@@ -83,6 +83,22 @@ import UIKit
         #expect(!held.isFolded)
     }
 
+    /// A row newly timed is tinted from when the board plays the update that times it, as once the
+    /// reader's finger lifts, for the tint's whole length; a row timed before is not.
+    @Test func aTintStartsWhenTheBoardPlaysTheUpdate() {
+        let lifted = Date(timeIntervalSinceReferenceDate: 1000)
+        var tints = StandingsBoardTints()
+        tints.record(timed: ["1", "9#1"], before: ["1"], at: lifted, for: 2)
+        #expect(!tints.contains("1"))
+        #expect(tints.contains("9#1"))
+        #expect(tints.nextExpiry == lifted + 2)
+        tints.prune(at: lifted + 1.9)
+        #expect(tints.contains("9#1"))
+        tints.prune(at: lifted + 2)
+        #expect(!tints.contains("9#1"))
+        #expect(tints.nextExpiry == nil)
+    }
+
     /// Two athletes of an interval start past the first split, those of `out` out of the race since.
     private static func race(out: Set<String>) throws -> LiveRace {
         func irm(_ bib: String) -> String { out.contains(bib) ? #", "irm": "DNF""# : "" }

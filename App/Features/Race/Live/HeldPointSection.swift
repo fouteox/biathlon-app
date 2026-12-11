@@ -43,12 +43,10 @@ struct HeldPointSection: View {
     let held: HeldPoint
     /// How the board plays the last update.
     @State private var plan: StandingsBoardPlan?
-    /// The rows newly timed, tinted until then.
-    @State private var tints: [String: Date] = [:]
     /// When VoiceOver last heard new times told in words.
     @State private var toldAt = Date.distantPast
 
-    /// How long a row newly timed stays tinted, in seconds of the reader's.
+    /// How long a row newly timed stays tinted once the board shows it timed, in seconds of the reader's.
     private static let tint: TimeInterval = 2
     /// The least time between two updates VoiceOver hears told in words, in seconds of the reader's.
     private static let toldEvery: TimeInterval = 8
@@ -63,7 +61,7 @@ struct HeldPointSection: View {
             if !board.main.isEmpty {
                 StandingsBoard(
                     items: board.main, context: AnyHashable(board.point?.id), timed: board.timed,
-                    folded: board.folded, tinted: Set(tints.keys), plan: plan
+                    folded: board.folded, tint: Self.tint, plan: plan
                 ) { entry in
                     BoardAthleteLink(id: entry.athlete.athleteID, name: entry.athlete.name) {
                         // The form of the entry the board shows: under the reader's finger, it keeps its
@@ -119,14 +117,13 @@ struct HeldPointSection: View {
     }
 
     /// What keeps the standings up to date while `active`: the race, the reader's favorites and the
-    /// point held taken as they change, the next row folded set aside, the tints taken off. On one board
-    /// at a time, the standings' or, with no row there, the one of those set aside: a list keeps a
-    /// row's modifiers only while the row is there.
+    /// point held taken as they change, the next row folded set aside. On one board at a time, the
+    /// standings' or, with no row there, the one of those set aside: a list keeps a row's modifiers only
+    /// while the row is there.
     private func updating(while active: Bool) -> Updating {
         Updating(
             trigger: active ? Trigger(race: race, favorites: favorites, picked: held.picked) : nil,
-            asideAt: active ? held.standings.nextAside : nil, untintAt: active ? tints.values.min() : nil,
-            update: { update(at: .now) }, setAside: setAside, untint: untint)
+            asideAt: active ? held.standings.nextAside : nil, update: { update(at: .now) }, setAside: setAside)
     }
 
     /// A row out of the race in a single line, with the point the athlete last passed.
@@ -145,15 +142,12 @@ struct HeldPointSection: View {
     }
 
     /// Takes the race as it is at `now`, by the reader's clock: the board plays the update as the kit
-    /// has it, tints the rows newly timed, and VoiceOver hears what it tells.
+    /// has it, and VoiceOver hears what it tells.
     private func update(at now: Date) {
-        let point = held.standings.point?.id
         let (before, update) = held.update(race, at: now, favorites: favorites)
         let after = held.standings.main.map(\.id)
         plan = StandingsBoardPlan(
             from: before, to: after, change: StandingsBoardPlan.Change(update.change), arrivals: update.arrivals)
-        if held.standings.point?.id != point { tints = [:] }
-        for id in update.timed { tints[id] = now + Self.tint }
         announce(update.summaries, at: now)
     }
 
@@ -163,14 +157,6 @@ struct HeldPointSection: View {
         try? await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow)))
         guard !Task.isCancelled else { return }
         update(at: max(.now, next))
-    }
-
-    /// Takes the tint off the rows timed a moment ago.
-    private func untint() async {
-        guard let first = tints.values.min() else { return }
-        try? await Task.sleep(for: .seconds(max(0, first.timeIntervalSinceNow)))
-        guard !Task.isCancelled else { return }
-        tints = tints.filter { $0.value > .now }
     }
 
     /// Tells VoiceOver what an update tells, each once and in turn: who the reader learns is out of the
@@ -228,10 +214,8 @@ struct HeldPointSection: View {
     private struct Updating: ViewModifier {
         let trigger: Trigger?
         let asideAt: Date?
-        let untintAt: Date?
         let update: () -> Void
         let setAside: () async -> Void
-        let untint: () async -> Void
 
         func body(content: Content) -> some View {
             content
@@ -240,9 +224,6 @@ struct HeldPointSection: View {
                 }
                 .task(id: asideAt) {
                     if asideAt != nil { await setAside() }
-                }
-                .task(id: untintAt) {
-                    if untintAt != nil { await untint() }
                 }
         }
     }
