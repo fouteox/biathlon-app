@@ -378,9 +378,14 @@ private struct LiveRaceBars: ViewModifier {
     private func bring(with proxy: ScrollViewProxy) async {
         guard let pin = sight.pin else { return }
         if sight.frame == nil {
-            // Not drawn, its board out of the list's rows: the board's edge nearest the row first.
+            // Not drawn, its board out of the list's rows: the board's edge nearest the row first. The
+            // board is one cell of the list, which lays out all its rows once any of it shows: the row
+            // then tells its frame, wherever it is on the board, for the scroll to the point below.
             proxy.scrollTo(pin.board.id, anchor: sight.side == .above ? .bottom : .top)
-            try? await Task.sleep(for: .milliseconds(300))
+            let deadline = ContinuousClock.now + .seconds(1)
+            while sight.frame == nil, ContinuousClock.now < deadline, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
         }
         let scrolled =
             sight.centering.map { StandingsBoardList.scroll(sight.list, by: $0, animated: !reduceMotion) } ?? false

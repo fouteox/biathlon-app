@@ -66,7 +66,8 @@ struct LiveRaceSections: View {
         if showsRaceOrder {
             RaceOrderSection(race: race, favorites: favorites, category: category, sight: sight, rangeOpen: $rangeOpen)
         } else if Self.holdsPoint(race, format: format) {
-            HeldPointSection(race: race, favorites: favorites, category: category, held: held, sight: sight, rangeOpen: $rangeOpen)
+            HeldPointSection(
+                race: race, favorites: favorites, category: category, held: held, sight: sight, rangeOpen: $rangeOpen)
         } else if let point {
             let standings = race.standings(at: point)
             Section {
