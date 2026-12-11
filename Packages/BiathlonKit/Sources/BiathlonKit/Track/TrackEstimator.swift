@@ -98,9 +98,11 @@ public final class TrackEstimator {
     private var start: FirstStart
     private var race = LiveRace()
     private var arrivals: [String: [Date?]] = [:]
-    /// When an update first showed each shooting under way, after the race found on arriving, by bib
-    /// and number.
-    private var seenArriving: [Key: Date] = [:]
+    /// When an update first showed each shooting under way, by bib and number, and whether the
+    /// update before showed the athlete without it. Only then was the dot on the course a moment ago:
+    /// it glides onto the range, and the date stands for an arrival the feed doesn't tell. An athlete
+    /// already shooting when first seen is on the range at once.
+    private var shownShooting: [Key: (date: Date, watched: Bool)] = [:]
     private var timeline = TrackTimeline()
     /// By bib and second.
     private var plans: [Key: Plan] = [:]
@@ -120,14 +122,16 @@ public final class TrackEstimator {
     public var firstStart: Date? { start.date }
 
     /// The race as the feed tells it now. `rangeArrivals`, by bib: when the athlete arrived on the
-    /// range of each shooting they began, in order, `nil` where the feed doesn't tell it; without it,
-    /// when an update first showed the shooting.
+    /// range of each shooting they began, in order, `nil` where the feed doesn't tell it. Failing
+    /// it, the arrival is when an update showed the shooting after one that had them on the course.
+    /// An athlete already shooting when first seen is on the range from that update on.
     public func update(_ race: LiveRace, rangeArrivals: [String: [Date?]] = [:]) {
-        if let updatedAt = race.updatedAt, !self.race.athletes.isEmpty {
+        if let updatedAt = race.updatedAt {
             let begun = Dictionary(self.race.athletes.map { ($0.bib, $0.shootings.count) }) { first, _ in first }
-            for athlete in race.athletes
-            where athlete.shootings.last?.done == false && athlete.shootings.count > begun[athlete.bib] ?? 0 {
-                seenArriving[Key(bib: athlete.bib, value: athlete.shootings.count)] = updatedAt
+            for athlete in race.athletes where athlete.shootings.last?.done == false {
+                let key = Key(bib: athlete.bib, value: athlete.shootings.count)
+                guard shownShooting[key] == nil else { continue }
+                shownShooting[key] = (updatedAt, begun[athlete.bib].map { $0 < key.value } ?? false)
             }
         }
         if course.format.start != .interval { start.observe(race) }
@@ -150,9 +154,11 @@ public final class TrackEstimator {
         race.athletes.first { $0.bib == bib }.map { placement(of: $0, at: date) }
     }
 
+    /// When the athlete of `bib` arrived on the range of shooting `number`: as the feed tells it, or
+    /// failing that when an update showed it, if the update before still had them on the course.
     private func arrival(of bib: String, shooting number: Int) -> Date? {
         let told = arrivals[bib].flatMap { $0.indices.contains(number - 1) ? $0[number - 1] : nil }
-        return told ?? seenArriving[Key(bib: bib, value: number)]
+        return told ?? shownShooting[Key(bib: bib, value: number)].flatMap { $0.watched ? $0.date : nil }
     }
 
     private func held(_ state: TrackPlacement.State, km: Double) -> TrackPlacement {
@@ -164,16 +170,22 @@ public final class TrackEstimator {
         if athlete.irm != nil { return held(.out, km: run.passed.isEmpty ? 0 : run.route[run.passed.count - 1].km) }
         guard let origin = run.setOff ?? run.passed.first, date >= origin else { return held(.waiting, km: 0) }
         let number = athlete.shootings.count
-        if let shooting = athlete.shootings.last, !shooting.done {
-            return glideOntoRange(of: athlete, run: run, at: date)
-                ?? held(.range(number: number), km: course.rangeKm(number, bib: athlete.bib))
-        }
         let done = run.passed.count == run.route.count
-        // Off the range, not yet past its way out: on the penalty loop, or about to leave.
-        if !done, let shooting = athlete.shootings.last,
-            number > run.route.prefix(run.passed.count).count(where: { $0.shooting != nil })
+        // On the range, or off it but not yet past its way out.
+        if let shooting = athlete.shootings.last,
+            !shooting.done || !done && number > run.route.prefix(run.passed.count).count(where: { $0.shooting != nil })
         {
+            // Not before the arrival the feed tells, or failing it the update that showed them there.
+            let since =
+                arrival(of: athlete.bib, shooting: number) ?? shownShooting[Key(bib: athlete.bib, value: number)]?.date
+                ?? race.updatedAt
+            if let since, date < since {
+                return blended(athlete.bib, run: run, at: date, done: false, reached: number - 1)
+            }
             let km = course.rangeKm(number, bib: athlete.bib)
+            if !shooting.done {
+                return glideOntoRange(of: athlete, run: run, at: date) ?? held(.range(number: number), km: km)
+            }
             guard case .loop = course.format.penalty, shooting.penalties > 0 else { return held(.course, km: km) }
             return held(.penaltyLoop(laps: shooting.penalties), km: km)
         }
@@ -257,8 +269,9 @@ public final class TrackEstimator {
     /// guess was for those who skied the stretch last, each made as they set off on it, the band that
     /// held eight of ten of them; failing enough of them, on the stretches before; failing those, any
     /// kind of guess; failing all, `defaultSpread`. For the band, the error of rank ⌈(n + 1) × 0.8⌉
-    /// among n, as split conformal prediction has it (Vovk et al. 2005, Angelopoulos and Bates
-    /// 2021): drawn from few errors, it still holds the next athlete eight times out of ten.
+    /// among n, packs counting once head to head, as split conformal prediction has it (Vovk et al.
+    /// 2005, Angelopoulos and Bates 2021): drawn from few errors, it still holds the next athlete
+    /// eight times out of ten.
     private func scale(of run: Run, _ bib: String, stretch: Int, by cutoff: Date, source: Source) -> (
         plain: Double, widened: Double
     ) {
@@ -284,18 +297,43 @@ public final class TrackEstimator {
         var found = errors(alike: true)
         if found.count < 5 { found = errors(alike: false) }
         guard found.count >= 5 else { return (Self.defaultSpread / log(9), Self.defaultSpread / log(9)) }
-        var count = found.count
-        if course.format.start == .mass {
-            let sorted = setOffs.sorted { ($0.stretch, $0.date) < ($1.stretch, $1.date) }
-            count =
-                1
-                + zip(sorted, sorted.dropFirst()).count {
-                    $0.stretch != $1.stretch || $1.date.timeIntervalSince($0.date) > Self.packGap
+        let band = Self.conformal(found, setOffs: setOffs, packGap: course.format.start == .mass ? Self.packGap : nil)
+        return (max(quantile(found, 0.8), 0.004) / log(9), max(band, 0.004) / log(9))
+    }
+
+    /// The error of rank ⌈(n + 1) × 0.8⌉ among n. With `packGap`, those who set off on a stretch
+    /// within it of the one before make a pack, whose errors move together: n counts the packs, and
+    /// each weighs one among the errors, its members sharing that weight, as Dunn, Wasserman and
+    /// Ramdas pool groups (2023). A large pack then tells the spread no more than an athlete alone.
+    static func conformal(_ errors: [Double], setOffs: [(stretch: Int, date: Date)], packGap: TimeInterval?)
+        -> Double
+    {
+        var weights = Array(repeating: 1.0, count: errors.count)
+        var count = errors.count
+        if let packGap {
+            let order = errors.indices.sorted {
+                (setOffs[$0].stretch, setOffs[$0].date) < (setOffs[$1].stretch, setOffs[$1].date)
+            }
+            var packs: [[Int]] = []
+            for index in order {
+                if let last = packs.last?.last, setOffs[last].stretch == setOffs[index].stretch,
+                    setOffs[index].date.timeIntervalSince(setOffs[last].date) <= packGap
+                {
+                    packs[packs.count - 1].append(index)
+                } else {
+                    packs.append([index])
                 }
+            }
+            for pack in packs { for index in pack { weights[index] = 1 / Double(pack.count) } }
+            count = packs.count
         }
-        let rank = (Double(count + 1) * 0.8).rounded(.up)
-        let level = count < 2 ? 1 : min(1, (rank - 1) / Double(count - 1))
-        return (max(quantile(found, 0.8), 0.004) / log(9), max(quantile(found, level), 0.004) / log(9))
+        let rank = min(Double(count), (Double(count + 1) * 0.8).rounded(.up))
+        var reached = 0.0
+        for index in errors.indices.sorted(by: { errors[$0] < errors[$1] }) {
+            reached += weights[index]
+            if reached >= rank - 1e-9 { return errors[index] }
+        }
+        return errors.max() ?? 0
     }
 
     /// How far off the guess for the athlete of `bib` on `stretch` was, made as they set off on it,
@@ -381,14 +419,14 @@ public final class TrackEstimator {
             state: .course, km: dot, course: course, estimated: true, band: min(band[0], dot)...max(band[2], dot))
     }
 
-    /// On the range a moment ago, but the dot still behind it: it glides there rather than jumping,
-    /// no faster than a correction catches up, slowing to a stop as the athlete did; `nil` once there.
+    /// Shown on the range a moment ago, by an update after one that had them on the course, but the
+    /// dot still behind it: it glides there rather than jumping, no faster than a correction catches
+    /// up, slowing to a stop as the athlete did; `nil` once there, or when there was no dot to glide
+    /// from.
     private func glideOntoRange(of athlete: LiveRace.Athlete, run: Run, at date: Date) -> TrackPlacement? {
         let number = athlete.shootings.count
         // From where the dot was when the race showed the athlete there.
-        guard
-            let shown = seenArriving[Key(bib: athlete.bib, value: number)]
-                ?? arrival(of: athlete.bib, shooting: number),
+        guard let (shown, watched) = shownShooting[Key(bib: athlete.bib, value: number)], watched, date >= shown,
             let stretch = plan(of: run, athlete.bib, by: Int(shown.timeIntervalSince1970.rounded(.down))).stretch
         else { return nil }
         let before = blended(athlete.bib, run: run, at: shown, done: false, reached: number - 1)
@@ -396,7 +434,7 @@ public final class TrackEstimator {
         let gap = (range - before.km) * 1_000
         guard before.state == .course, gap > 0.01 else { return nil }
         let length = min(TimeInterval(Self.window), max(1, 2 * gap / ((1 + Self.catchUp) * stretch.speed)))
-        let share = max(0, date.timeIntervalSince(shown)) / length
+        let share = date.timeIntervalSince(shown) / length
         guard share < 1 else { return nil }
         let eased = 1 - (1 - share) * (1 - share)
         return TrackPlacement(state: .range(number: number), km: range - (1 - eased) * gap / 1_000, course: course)

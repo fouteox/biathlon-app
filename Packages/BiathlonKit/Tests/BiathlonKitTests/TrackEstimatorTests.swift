@@ -204,6 +204,76 @@ struct TrackEstimatorTests {
         #expect((3.5..<5).contains(skiing.km))
     }
 
+    /// Already shooting when the estimator first sees them, the athlete is on the range at once: no
+    /// dot was ever shown anywhere else. Seen on the course before, they glide onto it.
+    @Test(arguments: [true, false])
+    func glidesOntoTheRangeOnlyFromTheCourse(told: Bool) throws {
+        let start = GeneratedRace.scheduled
+        let points = GeneratedRace.points(of: Self.sprint)
+        let toRange: [(point: String, seconds: Double)] = [("I1", 150), ("R1", 340)]
+        let onCourse = LiveRace(
+            points: points, athletes: [Self.athlete("1", start: start, toRange)], updatedAt: start + 341)
+        let onRange = LiveRace(
+            points: points,
+            athletes: [Self.athlete("1", start: start, toRange, shootings: [.init(penalties: 0, done: false)])],
+            updatedAt: start + 350)
+        let arrivals: [String: [Date?]] = told ? ["1": [start + 349]] : [:]
+        let course = try #require(TrackCourse(format: Self.sprint))
+        let range = TrackPlacement(state: .range(number: 1), km: 2.5, course: course)
+
+        let arriving = try #require(TrackEstimator(format: Self.sprint, scheduledStart: start))
+        arriving.update(onRange, rangeArrivals: arrivals)
+        #expect(arriving.placement(of: "1", at: start + 350) == range)
+
+        let watching = try #require(TrackEstimator(format: Self.sprint, scheduledStart: start))
+        watching.update(onCourse)
+        watching.update(onRange, rangeArrivals: arrivals)
+        let first = try #require(watching.placement(of: "1", at: start + 350))
+        let next = try #require(watching.placement(of: "1", at: start + 352))
+        #expect(first.state == .range(number: 1) && (2.37..<2.5).contains(first.km))
+        #expect(next.state == .range(number: 1) && first.km < next.km && next.km < 2.5)
+        #expect(watching.placement(of: "1", at: start + 366) == range)
+    }
+
+    /// Asked where the athlete was a moment before they reached the range, the estimator has them on
+    /// the course to it, though the latest race has them shooting or on the penalty loop: before the
+    /// arrival the feed tells, or failing it before the update that showed them there.
+    @Test(arguments: [true, false])
+    func placesThemOnTheCourseBeforeTheRange(told: Bool) throws {
+        let start = GeneratedRace.scheduled
+        let toRange: [(point: String, seconds: Double)] = [("I1", 150), ("R1", 340)]
+        let race = LiveRace(
+            points: GeneratedRace.points(of: Self.sprint),
+            athletes: [
+                Self.athlete("1", start: start, toRange, shootings: [.init(penalties: 0, done: false)]),
+                Self.athlete("2", start: start, toRange, shootings: [.init(penalties: 2, done: true)]),
+            ], updatedAt: start + 400)
+        let estimator = try #require(TrackEstimator(format: Self.sprint, scheduledStart: start))
+        estimator.update(race, rangeArrivals: told ? ["1": [start + 355], "2": [start + 355]] : [:])
+        let arrival = start + (told ? 355 : 400)
+        for (bib, there) in [("1", TrackPlacement.State.range(number: 1)), ("2", .penaltyLoop(laps: 2))] {
+            let before = try #require(estimator.placement(of: bib, at: arrival - 5))
+            #expect(before.state == .course && (2.37..<2.5).contains(before.km))
+            #expect(estimator.placement(of: bib, at: arrival)?.state == there)
+        }
+    }
+
+    /// Head to head, a large pack whose errors moved together weighs no more in the band than an
+    /// athlete alone, however small its errors.
+    @Test func aPackWeighsOneInTheBand() {
+        let start = GeneratedRace.scheduled
+        let pack = (0..<12).map { (error: 0.01, setOff: (stretch: 3, date: start + 0.5 * Double($0))) }
+        let alone = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8].enumerated().map {
+            (error: $0.element, setOff: (stretch: 3, date: start + 30 * Double($0.offset + 1)))
+        }
+        let errors = (pack + alone).map(\.error)
+        let setOffs = (pack + alone).map(\.setOff)
+        // Rank ⌈21 × 0.8⌉ = 17 among 20 athletes; ⌈10 × 0.8⌉ = 8 among 9 packs, where the pack's
+        // twelve errors used to weigh twelve, and gave 0.5625.
+        #expect(TrackEstimator.conformal(errors, setOffs: setOffs, packGap: nil) == 0.5)
+        #expect(TrackEstimator.conformal(errors, setOffs: setOffs, packGap: 2) == 0.7)
+    }
+
     /// Head to head, the race starts when scheduled until the passings, as they come, tell it
     /// started later.
     @Test(arguments: [0.0, 40.0])
