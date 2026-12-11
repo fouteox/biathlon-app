@@ -44,3 +44,16 @@ public struct TrackPlacement: Hashable, Sendable {
         self.band = band
     }
 }
+
+/// What places the athletes on the track: `TrackEstimator` live, given each race the server sends,
+/// or `TrackReplay` for a race the server kept, which knows the whole race.
+public protocol TrackPlacing: AnyObject {
+    /// The race as the screen now has it.
+    func update(_ race: LiveRace)
+    /// Where each athlete is at `date`, by bib.
+    func placements(at date: Date) -> [String: TrackPlacement]
+    /// Where the athlete of `bib` is at `date`, as `placements(at:)` has it.
+    func placement(of bib: String, at date: Date) -> TrackPlacement?
+}
+
+extension TrackEstimator: TrackPlacing {}

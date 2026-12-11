@@ -72,7 +72,7 @@ public final class TrackEstimator {
         /// How long the athlete should take, half of them faster.
         let skiing: TimeInterval
         /// How unsure that time is, the scale of a logistic law of it: the dot's, and the band's,
-        /// wider when few errors tell it.
+        /// wider when few errors tell it. 0 for the time a replay knows.
         let scale: TimeInterval
         let widened: TimeInterval
         let shooting: Int?
@@ -80,10 +80,15 @@ public final class TrackEstimator {
 
         var speed: Double { max(1, (toKm - fromKm) * 1_000 / skiing) }
 
+        /// Whether the time is the athlete's own, which a replay knows, rather than a guess.
+        var isKnown: Bool { scale == 0 }
+
         /// The share of the stretch skied at `date` by the athlete who arrives at quantile `p` of the
-        /// times still possible: the next point hasn't timed them, so they arrive after `date`.
+        /// times still possible: the next point hasn't timed them, so they arrive after `date`. Of a
+        /// time known, the share of it gone by, whatever `p`.
         func share(at date: Date, quantile p: Double) -> Double {
             let elapsed = max(0, date.timeIntervalSince(from))
+            guard !isKnown else { return min(elapsed / skiing, 1) }
             let scale = p == 0.5 ? scale : widened
             let z = (elapsed - skiing) / scale
             let logOfSum = z > 0 ? z + log1p(p * exp(-z)) : log(p + exp(z))
@@ -175,8 +180,8 @@ public final class TrackEstimator {
     }
 
     /// Where each athlete is at `date`, by bib. The estimator answers for the race from its latest
-    /// update on: a `date` before that update is taken as the update's own. For an earlier moment,
-    /// rewind the race to it and give an estimator that race.
+    /// update on: a `date` before that update is taken as the update's own. For any moment of a race
+    /// the server kept, `TrackReplay` places them.
     public func placements(at date: Date) -> [String: TrackPlacement] {
         Dictionary(race.athletes.map { ($0.bib, placement(of: $0, at: date)) }) { first, _ in first }
     }
@@ -470,8 +475,10 @@ public final class TrackEstimator {
             let middle = stretch.share(at: date, quantile: 0.5)
             let dot = km(atShare: middle)
             let spread =
-                table == nil
-                ? Self.flatSpread : readsTheSnow ? Self.readingSpread.snowRead : Self.readingSpread.published
+                stretch.isKnown
+                ? table == nil ? Self.knownSpread.flat : Self.knownSpread.heights
+                : table == nil
+                    ? Self.flatSpread : readsTheSnow ? Self.readingSpread.snowRead : Self.readingSpread.published
             let reading = spread * (length * middle * (1 - middle)).squareRoot()
             return [
                 max(stretch.fromKm, dot - hypot(dot - place(Self.quantiles.slow), reading)), dot,
@@ -578,6 +585,62 @@ public final class TrackEstimator {
         let eased = 1 - (1 - share) * (1 - share)
         return TrackPlacement(
             state: .range(number: number), km: along.km(range - (1 - eased) * gap / along.metres), course: course)
+    }
+}
+
+// MARK: - Replay
+
+extension TrackEstimator {
+    /// How far off the reading places an athlete whose time on a stretch a replay knows, eight times
+    /// out of ten, in km, measured as `flatSpread` and `readingSpread` were: on a flat course, and
+    /// along the heights whichever the snow. The 80 % quantile pooled over generated races on
+    /// Hochfilzen's and Östersund's loops, one by one and all together, for three draws of the field
+    /// other than the tests' and seven layouts of the splits: 0.109 on a flat course; along the
+    /// heights, 0.041 under the snow the race's times tell and 0.039 under the published one.
+    static let knownSpread = (flat: 0.11, heights: 0.04)
+
+    /// The whole of a race the server kept, read once for `TrackReplay`: timed from `firstStart`, the
+    /// replay's, each stretch to a range ending at the arrival on it `arrival` tells, and the heights
+    /// read under the rule and the snow the whole race tells.
+    convenience init?(
+        whole race: LiveRace, format: RaceFormat, firstStart: Date, relief: CourseRelief.Loop?,
+        arrival: (LiveRace.Athlete, Int) -> Date?
+    ) {
+        self.init(format: format, scheduledStart: firstStart, relief: relief)
+        // To its end: no update follows.
+        let whole = LiveRace(points: race.points, athletes: race.athletes)
+        self.race = whole
+        timeline = TrackTimeline(race: whole, course: course, firstStart: firstStart, arrival: arrival)
+    }
+
+    /// Where the athlete of `bib` is on the course at `date`, `passed` points along their way and
+    /// `reached` shootings begun, in the whole race: from the passing behind them towards the next,
+    /// which the race tells, as far as the share of the time between them gone by takes them along
+    /// the heights' reading, evenly on a flat course; the band as wide as that reading may be off,
+    /// narrowing to nothing at either end. Past the last passing of an athlete who stopped, as the
+    /// live estimator guessed as they set off on the stretch, short of its end.
+    func replayed(_ bib: String, passed: Int, reached: Int, at date: Date) -> TrackPlacement {
+        guard let run = timeline.runs[bib], run.route.indices.contains(passed), let from = run.departure(onto: passed)
+        else { return held(.waiting, km: 0) }
+        let read = reading(of: bib, by: .distantFuture)
+        let (fromKm, toKm, shooting) = (run.fromKm(passed), run.route[passed].km, run.route[passed].shooting)
+        let stretch: Stretch
+        if run.skied.indices.contains(passed), run.skied[passed] > 0 {
+            stretch = Stretch(
+                from: from, fromKm: fromKm, toKm: toKm, skiing: run.skied[passed], scale: 0, widened: 0,
+                shooting: shooting, reading: read)
+        } else {
+            let guess = predicted(of: run, bib, stretch: passed, by: from)
+            let spread = scale(of: run, bib, stretch: passed, by: from, source: guess.source)
+            stretch = Stretch(
+                from: from, fromKm: fromKm, toKm: toKm, skiing: guess.time, scale: spread.plain * guess.time,
+                widened: spread.widened * guess.time, shooting: shooting, reading: read)
+        }
+        let shown = places(.stretch(stretch), at: date, reached: reached)
+        let dot = shown[1]
+        guard date.timeIntervalSince(from) >= Self.timedFor else { return held(.course, km: dot) }
+        return TrackPlacement(
+            state: .course, km: dot, course: course, estimated: true, band: min(shown[0], dot)...max(shown[2], dot))
     }
 }
 

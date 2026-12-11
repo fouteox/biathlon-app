@@ -55,26 +55,32 @@ struct GeneratedRace {
     let points: [LiveRace.Point]
     private(set) var runners: [Runner] = []
 
-    /// Each lap timed 1 km in, and before each range at its entrance.
-    static func points(of format: RaceFormat) -> [LiveRace.Point] {
+    /// Each lap timed `splits` km in, 1 unless told, and before each range at its entrance.
+    static func points(of format: RaceFormat, splits: [Double] = [1]) -> [LiveRace.Point] {
         let laps = format.laps[0]
         let ranges = format.rangeLaps()
         return (1...laps).flatMap { lap -> [LiveRace.Point] in
             let end = Double(lap) * lapKm
-            let split = LiveRace.Point(id: "I\(lap)", kind: .split, km: end - lapKm + 1)
-            guard lap < laps else { return [split, .init(id: "F", kind: .finish, km: end)] }
-            guard ranges.contains(lap) else { return [split] }
-            return [split, .init(id: "R\(lap)", kind: .split, km: end - 0.13), .init(id: "S\(lap)", kind: .shooting)]
+            let timed = splits.enumerated().map { index, km in
+                LiveRace.Point(id: index == 0 ? "I\(lap)" : "I\(lap)-\(index + 1)", kind: .split, km: end - lapKm + km)
+            }
+            guard lap < laps else { return timed + [.init(id: "F", kind: .finish, km: end)] }
+            guard ranges.contains(lap) else { return timed }
+            return timed + [.init(id: "R\(lap)", kind: .split, km: end - 0.13), .init(id: "S\(lap)", kind: .shooting)]
         }
     }
 
-    /// `interval` between two starters, `nil` all together, `late` after the time scheduled.
-    init(format: RaceFormat, loop: [Double], athletes: Int, interval: TimeInterval?, late: TimeInterval = 0) {
+    /// `interval` between two starters, `nil` all together, `late` after the time scheduled; the
+    /// athletes drawn from `seed`, each lap timed `splits` km in.
+    init(
+        format: RaceFormat, loop: [Double], athletes: Int, interval: TimeInterval?, late: TimeInterval = 0,
+        seed: UInt64 = 42, splits: [Double] = [1]
+    ) {
         self.format = format
         firstStart = Self.scheduled + late
-        points = Self.points(of: format)
+        points = Self.points(of: format, splits: splits)
         let ranges = format.rangeLaps()
-        var random = SplitMix(state: 42)
+        var random = SplitMix(state: seed)
         for index in 0..<athletes {
             let ability = 1 + 0.06 * random.signed()
             let style = 0.3 * random.signed()
