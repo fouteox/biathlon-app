@@ -65,24 +65,45 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      # Diagnostic only, never merged: the tests hang on Linux since #219. After 240 s of tests,
+      # Diagnostic only, never merged: the tests hang on Linux since #219. After 180 s of tests,
       # every test process gets SIGQUIT, and Swift's backtracer prints all of its threads.
       - run: |
+          cat > "$RUNNER_TEMP/watch.sh" <<'WATCH'
+          # Finds the test binary, shows each of its threads' state and CPU time twice, 5 s apart,
+          # then sends it SIGQUIT so that Swift's backtracer prints every thread.
+          sleep 180
+          for p in /proc/[0-9]*; do
+            exe=$(readlink "$p/exe" 2>/dev/null) || continue
+            case "$exe" in
+              *PackageTests* | *swiftpm-testing-helper*) ;;
+              *) continue ;;
+            esac
+            pid=${p#/proc/}
+            echo "=== test process $pid: $exe"
+            for round in 1 2; do
+              echo "=== threads, round $round: tid state utime stime name"
+              for t in "$p"/task/*; do
+                stat=$(cat "$t/stat" 2>/dev/null) || continue
+                name=$(cat "$t/comm" 2>/dev/null)
+                rest=${stat##*) }
+                set -- $rest
+                echo "${t##*/} $1 ${12} ${13} $name"
+              done
+              sleep 5
+            done
+            echo "=== SIGQUIT to $pid"
+            kill -QUIT "$pid"
+          done
+          WATCH
           docker run --rm --cap-add=SYS_PTRACE --security-opt seccomp=unconfined \
             --user "$(id -u):$(id -g)" --env HOME=/tmp \
             --env SWIFT_BACKTRACE=enable=yes,interactive=no,threads=all,sanitize=no,color=no \
-            --volume "$PWD:/work" --workdir /work swift:6.4 bash -c '
+            --volume "$PWD:/work" --volume "$RUNNER_TEMP/watch.sh:/watch.sh:ro" --workdir /work swift:6.4 bash -c '
               nproc
               swift build --build-tests --package-path Packages/BiathlonKit || exit 1
-              for attempt in 1 2 3; do
+              for attempt in 1 2 3 4 5; do
                 echo "=== attempt $attempt"
-                ( sleep 240
-                  for p in /proc/[0-9]*; do
-                    if tr "\0" " " < $p/cmdline 2>/dev/null | grep -q "PackageTests"; then
-                      echo "=== SIGQUIT to ${p#/proc/}: $(tr "\0" " " < $p/cmdline)"
-                      kill -QUIT ${p#/proc/}
-                    fi
-                  done ) &
+                bash /watch.sh &
                 watchdog=$!
                 swift test --skip-build --package-path Packages/BiathlonKit 2>&1 | grep --line-buffered -v "^. Test .* started\.$"
                 kill $watchdog 2>/dev/null
