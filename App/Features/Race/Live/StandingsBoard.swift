@@ -15,8 +15,11 @@ import SwiftUI
 /// - one that moves more than the eye follows (`StandingsMove.isToldInWords`), the rows it brings
 ///   counted as moved: the card fades from its order before to the new one, nothing sliding.
 ///
+/// A caller with rules of its own, as an interval start's standings at a point held, plans each update
+/// (`StandingsBoardPlan`): the board plays it as planned, at once, sliding or told in words.
+///
 /// Nothing moves under the reader's finger: while it is on the list, the board keeps its rows as they
-/// are, and once it lifts, plays everything that changed meanwhile as one update.
+/// are, and once it lifts, plays everything that changed meanwhile as one update, by its own rules.
 ///
 /// A row that folds into a single line, out of the race, fades from one form to the other in its place,
 /// the rows below rising in the slide's spring; under Reduce Motion, at once. A row that leaves goes as
@@ -36,6 +39,11 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
     /// The rows folded into a single line, out of the race: `row` draws them so. Passing one gains no
     /// place, so no mark.
     let folded: Set<String>
+    /// The rows tinted a moment, as those newly timed at a point held: the tint shows at once, a row
+    /// arriving in its place before its words.
+    let tinted: Set<String>
+    /// How the caller has the board play the change to `items`, when it has its own rules.
+    let plan: StandingsBoardPlan?
     let row: (Item) -> Row
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -57,12 +65,14 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
 
     init(
         items: [Item], context: AnyHashable, timed: Set<String> = [], folded: Set<String> = [],
-        @ViewBuilder row: @escaping (Item) -> Row
+        tinted: Set<String> = [], plan: StandingsBoardPlan? = nil, @ViewBuilder row: @escaping (Item) -> Row
     ) {
         self.items = items
         self.context = context
         self.timed = timed
         self.folded = folded
+        self.tinted = tinted
+        self.plan = plan
         self.row = row
         _shown = State(initialValue: Shown(items: items, context: context, timed: timed, folded: folded))
     }
@@ -132,7 +142,7 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
                             .id(Form(key: shown.key(of: item.id), folded: shown.folded.contains(item.id)))
                             .transition(Self.fadeThrough)
                     }
-                    .modifier(StandingsBoardRowBack(first: place == base))
+                    .modifier(StandingsBoardRowBack(first: place == base, tinted: !ghost && tinted.contains(item.id)))
                 }
             } else {
                 let keys = shown.keys
@@ -146,7 +156,9 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
                     }
                     .clipped()
                     .modifier(StandingsBoardArrival(arriving: !ghost && shown.arriving.contains(key)))
-                    .modifier(StandingsBoardRowBack(first: key == keys.first))
+                    .modifier(
+                        StandingsBoardRowBack(first: key == keys.first, tinted: !ghost && tinted.contains(item.id))
+                    )
                     // What the update brings into the row, such as the time of a row newly timed,
                     // travels with it, rather than waiting at its new place.
                     .geometryGroup()
@@ -201,6 +213,16 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
         }
         // Under the reader's finger, the rows as they are, until it lifts.
         guard !touch.held else { return }
+        // The caller's plan, if it starts from the rows shown: else, as after the finger lifts, the
+        // change since plays by the board's rules.
+        let planned = plan.flatMap { $0.from == old && $0.to == new ? $0 : nil }
+        if planned?.change == .still, new != old {
+            // A jump, as another subject's rows: in place at once.
+            marks = MoveMarks()
+            ghost = nil
+            shown = next
+            return
+        }
         next.arrivals = shown.arrivals
         // A row newly timed passes the rows still untimed, which gains no place; nor does passing a row
         // out of the race.
@@ -221,12 +243,16 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
             return
         }
         let move = StandingsMove(from: old, to: new)
-        let arrivals = move.arrivals(timed: timed)
+        let arrivals = planned?.arrivals ?? move.arrivals(timed: timed)
         let fading = Set(arrivals)
         let slide = StandingsMove(from: old.filter { !fading.contains($0) }, to: new.filter { !fading.contains($0) })
         // A list that has only the rows timed at the point brings them rather than moves them: they
-        // count as rows moved.
-        if slide.isToldInWords || slide.moved.count + arrivals.count > StandingsMove.mostMoved {
+        // count as rows moved. A planning caller lists every row, and only those that slide count.
+        let brought = plan == nil ? arrivals.count : 0
+        let tells =
+            planned.map { $0.change == .told }
+            ?? (slide.isToldInWords || slide.moved.count + brought > StandingsMove.mostMoved)
+        if tells {
             tell(next)
         } else if reduceMotion {
             next.change = .dissolve
@@ -367,6 +393,27 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
     }
 }
 
+/// How a caller has a board play one update, by rules of its own, as `HeldPointStandings.Update` tells
+/// it: from the rows `from`, by their ids, to `to`, the board's items after it. The board follows it
+/// only from the rows it shows.
+struct StandingsBoardPlan: Equatable {
+    enum Change: Equatable {
+        /// In place at once, as another subject's rows: a jump, as the race back in time.
+        case still
+        /// The rows moved slide to their places, each of `arrivals` fading into its own; under Reduce
+        /// Motion, each place whose row changes fades from one to the other.
+        case slide
+        /// The card fades from its order before to the new one, nothing sliding.
+        case told
+    }
+
+    let from: [String]
+    let to: [String]
+    let change: Change
+    /// The rows that fade into their place rather than slide, new to the board by their ids.
+    var arrivals: [String] = []
+}
+
 /// A list row's room around a row of the board: its insets and least height, as measured on the list's
 /// own rows under iOS 27, so that a board row is as tall as the row it replaces.
 nonisolated enum StandingsBoardCell {
@@ -423,13 +470,20 @@ private struct StandingsMoveMark: View {
     }
 }
 
-/// A board row's background, and the line over it but the first's.
+/// A board row's background, tinted a moment once asked, and the line over it but the first's.
 private struct StandingsBoardRowBack: ViewModifier {
     let first: Bool
+    let tinted: Bool
 
     func body(content: Content) -> some View {
         content
-            .background(Color(.secondarySystemGroupedBackground))
+            .background {
+                ZStack {
+                    Color(.secondarySystemGroupedBackground)
+                    Color.accentColor.opacity(tinted ? 0.12 : 0)
+                }
+                .animation(.easeInOut(duration: 0.3), value: tinted)
+            }
             .overlay(alignment: .top) {
                 Divider()
                     .padding(.leading, StandingsBoardCell.leading)
