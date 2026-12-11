@@ -561,6 +561,22 @@ describe("GET /v1/races/:raceId/race", () => {
     await response.text();
   });
 
+  it("keeps serving a race of a past season, which the calendar forgot and the archive keeps the results of", async () => {
+    const past = "BT2526SWRLCP03SWIN";
+    await liveRace(past).update(fed, "feed");
+    expect((await get(past)).status).toBe(404);
+    await env.IBU_ARCHIVE.put(`Results?RaceId=${past}`, "{}");
+    await runInDurableObject(liveRace(past), (_, state) => {
+      const stored = state.storage.kv.get<object>("race");
+      state.storage.kv.put("race", { ...stored, updatedAt: Date.now() - 60 * 60_000 });
+    });
+    const response = await get(past);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
+    const { race: served } = (await response.json()) as { race: LiveRaceState };
+    expect(served.points).toEqual(fed.points);
+  });
+
   it("answers 404, uncached, for a race the server doesn't watch, and for one nothing is known of yet", async () => {
     for (const raceId of ["BT2627SWRLCP03SWXX", RACE_ID, "%E0"]) {
       if (raceId === RACE_ID) await watch();
