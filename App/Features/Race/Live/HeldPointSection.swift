@@ -33,23 +33,24 @@ import SwiftUI
 /// later (`OutOfRaceLedger`), leave for a card below, "Out of the race", as in the race order; but a
 /// time at the point stands, and the lapped keep their row.
 ///
-/// VoiceOver hears, once each as it comes: who is out of the race, a later point with times, and new
-/// times told in words, no more than once every eight seconds.
+/// VoiceOver hears, once each as it comes: who is out of the race, and a later point with times. New
+/// times told in words, the navigation bar's subtitle says (`LiveSubtitle`), and VoiceOver hears them
+/// from it.
 struct HeldPointSection: View {
     let race: LiveRace
     let favorites: FavoriteSet
     /// Whose race it is, which a status agrees with in French: « Doublée » in a women's race.
     let category: RaceCategory?
     let held: HeldPoint
+    @Environment(LiveSubtitle.self) private var subtitle: LiveSubtitle?
     /// How the board plays the last update.
     @State private var plan: StandingsBoardPlan?
-    /// When VoiceOver last heard new times told in words.
-    @State private var toldAt = Date.distantPast
+    /// The new times the last update told in words, as the kit has them: the subtitle's once the board
+    /// fades to them as planned.
+    @State private var summary: UpdateSummary?
 
     /// How long a row newly timed stays tinted once the board shows it timed, in seconds of the reader's.
     private static let tint: TimeInterval = 2
-    /// The least time between two updates VoiceOver hears told in words, in seconds of the reader's.
-    private static let toldEvery: TimeInterval = 8
 
     private var women: Bool { category == .women }
 
@@ -61,7 +62,7 @@ struct HeldPointSection: View {
             if !board.main.isEmpty {
                 StandingsBoard(
                     items: board.main, context: AnyHashable(board.point?.id), timed: board.timed,
-                    folded: board.folded, tint: Self.tint, plan: plan
+                    folded: board.folded, tint: Self.tint, plan: plan, told: tell
                 ) { entry in
                     BoardAthleteLink(id: entry.athlete.athleteID, name: entry.athlete.name) {
                         // The form of the entry the board shows: under the reader's finger, it keeps its
@@ -148,7 +149,30 @@ struct HeldPointSection: View {
         let after = held.standings.main.map(\.id)
         plan = StandingsBoardPlan(
             from: before, to: after, change: StandingsBoardPlan.Change(update.change), arrivals: update.arrivals)
-        announce(update.summaries, at: now)
+        summary = update.summaries.first { if case .timed = $0 { true } else { false } }
+        announce(update.summaries)
+    }
+
+    /// The board faded to new times rather than slid: the subtitle says them. As the kit told them when
+    /// the board played its plan; else, as once the reader's finger lifts, those the board times since
+    /// the rows it showed.
+    private func tell(_ told: StandingsBoardTold) {
+        guard let subtitle, let point = held.standings.point else { return }
+        let rows = held.standings.rows
+        let summary =
+            told.planned
+            ? self.summary
+            : UpdateSummary(
+                timed: told.timed, at: point.id, order: told.to,
+                favorite: rows.first { favorites.contains($0.standing.athlete) }?.id, silence: subtitle.silence)
+        guard let summary else { return }
+        let names = Dictionary(rows.map { ($0.id, $0.standing.athlete.shortName ?? $0.standing.athlete.name) }) {
+            first, _ in first
+        }
+        let ranks = Dictionary(rows.compactMap { row in row.rank.map { (row.id, $0) } }) { first, _ in first }
+        if let words = LiveSubtitle.Words(summary, in: race, names: names, ranks: ranks) {
+            subtitle.tell(words, at: .now)
+        }
     }
 
     /// Once the reader has known a row out of the race ten seconds, sets it aside.
@@ -160,8 +184,8 @@ struct HeldPointSection: View {
     }
 
     /// Tells VoiceOver what an update tells, each once and in turn: who the reader learns is out of the
-    /// race, a later point with times, new times told in words.
-    private func announce(_ summaries: [UpdateSummary], at now: Date) {
+    /// race, a later point with times. New times told in words, the subtitle tells.
+    private func announce(_ summaries: [UpdateSummary]) {
         var words: [AttributedString] = []
         for summary in summaries {
             switch summary {
@@ -178,21 +202,7 @@ struct HeldPointSection: View {
             case .newPoint(let id):
                 guard let point = race.points.first(where: { $0.id == id }) else { continue }
                 words.append(AttributedString(localized: .newTimes(at: race.name(of: point))))
-            case .timed(let count, let id, let silence, let standout):
-                guard now.timeIntervalSince(toldAt) >= Self.toldEvery,
-                    let point = race.points.first(where: { $0.id == id })
-                else { continue }
-                toldAt = now
-                var told = AttributedString(
-                    localized: .newTimes(count, at: race.name(of: point), after: silence))
-                let row = standout.flatMap { standout in held.standings.rows.first { $0.id == standout.id } }
-                if let row, let rank = row.rank {
-                    let athlete = row.standing.athlete
-                    told += AttributedString(". ")
-                    told += AttributedString(localized: .ranked(athlete.shortName ?? athlete.name, rank: rank))
-                }
-                words.append(told)
-            case .reordered:
+            case .timed, .reordered:
                 break
             }
         }
@@ -419,10 +429,12 @@ extension LocalizedStringResource {
     }
 
     /// What VoiceOver says of new times at the point held told in words: "Shooting 2: 4 new times", "in
-    /// 30 seconds" after a silence of the feed. In `locale`'s language.
-    static func newTimes(_ count: Int, at point: String, after silence: TimeInterval?, locale: Locale = .current)
-        -> LocalizedStringResource
-    {
+    /// 30 seconds" after a silence of the feed; the navigation bar's subtitle, "in 30 sec", the
+    /// duration's `width` abbreviated. In `locale`'s language.
+    static func newTimes(
+        _ count: Int, at point: String, after silence: TimeInterval?,
+        width: Duration.UnitsFormatStyle.UnitWidth = .wide, locale: Locale = .current
+    ) -> LocalizedStringResource {
         var times = LocalizedStringResource(
             "\(count) new times",
             comment: "VoiceOver, as new times at the point held move more rows than the eye follows: how many.")
@@ -431,7 +443,7 @@ extension LocalizedStringResource {
         var resource: LocalizedStringResource
         if let silence {
             let spoken = Duration.seconds(silence.rounded()).formatted(
-                .units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(locale))
+                .units(allowed: [.hours, .minutes, .seconds], width: width).locale(locale))
             resource = LocalizedStringResource(
                 "\(point): \(counted) in \(spoken)",
                 comment:
@@ -449,11 +461,14 @@ extension LocalizedStringResource {
     }
 
     /// Who VoiceOver names after new times told in words, and their rank at the point: "BØ J., rank 1".
-    static func ranked(_ name: String, rank: Int) -> LocalizedStringResource {
-        LocalizedStringResource(
+    /// In `locale`'s language.
+    static func ranked(_ name: String, rank: Int, locale: Locale = .current) -> LocalizedStringResource {
+        var resource = LocalizedStringResource(
             "\(name), rank \(rank)",
             comment:
                 "VoiceOver, after new times told in words: the favourite among them, else the best placed, and their rank at the point."
         )
+        resource.locale = locale
+        return resource
     }
 }

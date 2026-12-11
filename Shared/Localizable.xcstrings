@@ -86,6 +86,23 @@
         }
       }
     },
+    "%@ leads": {
+      "comment": "In a race being run, in the navigation bar's subtitle and to VoiceOver, after an update told in words: who is first since. The argument is the athlete.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ führt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ en tête"
+          }
+        }
+      }
+    },
     "%@ · %@": {
       "localizations": {
         "de": {
@@ -237,6 +254,65 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld athlètes hors course"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld moved": {
+      "comment": "In a race being run, head to head, in the navigation bar's subtitle and to VoiceOver, as an update moves more rows than the eye follows: how many rows changed place.",
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Platzwechsel"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Platzwechsel"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld moved"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld moved"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld change"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld changent"
                 }
               }
             }
@@ -1410,6 +1486,23 @@
         }
       }
     },
+    "incl. %@": {
+      "comment": "In the navigation bar's subtitle of an interval start being run, after new times told in words: the reader's favourite is among them. Short. The argument is the athlete.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "darunter %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dont %@"
+          }
+        }
+      }
+    },
     "Individual": {
       "localizations": {
         "de": {
@@ -1824,6 +1917,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mixte"
+          }
+        }
+      }
+    },
+    "moved.afterSilence": {
+      "comment": "In a race being run, head to head, in the navigation bar's subtitle and to VoiceOver, as an update after the feed said nothing a while moves more rows than the eye follows. The arguments are how long the feed said nothing and how many rows moved: 30 sec, 12 moved.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In %1$@: %2$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In %1$@: %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En %1$@ : %2$@"
+          }
+        }
+      }
+    },
+    "moved.atPoint": {
+      "comment": "In a race being run, head to head, in the navigation bar's subtitle and to VoiceOver, as an update moves more rows than the eye follows. The arguments are the point most of them were last timed at and how many rows moved: Shooting 1, 10 moved.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ : %2$@"
           }
         }
       }

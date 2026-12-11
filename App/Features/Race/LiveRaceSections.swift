@@ -16,6 +16,7 @@ struct LiveRaceSections: View {
     var category: RaceCategory? = nil
     /// The point an interval start's standings hold, which the bar under the list shows and changes.
     let held: HeldPoint
+    @Environment(LiveSubtitle.self) private var subtitle: LiveSubtitle?
     /// The point the reader picked, `nil` to follow the race.
     @State private var pickedPointID: LiveRace.Point.ID?
 
@@ -75,7 +76,8 @@ struct LiveRaceSections: View {
                 if !standings.isEmpty {
                     StandingsBoard(
                         items: standings, context: point.id,
-                        timed: Set(standings.filter { $0.passing != nil }.map(\.id))
+                        timed: Set(standings.filter { $0.passing != nil }.map(\.id)),
+                        told: { tell($0, at: point, standings: standings) }
                     ) { standing in
                         BoardAthleteLink(id: standing.athlete.athleteID, name: standing.athlete.name) {
                             ResultLine(standing: standing, highlighted: favorites.contains(standing.athlete))
@@ -90,6 +92,22 @@ struct LiveRaceSections: View {
                     Text("Updated at \(updatedAt, format: .dateTime.hour().minute().second())")
                 }
             }
+        }
+    }
+
+    /// The board faded to new times at `point` rather than slid, as many came at once: the subtitle
+    /// says how many. The board lists only those timed there, so the rows it brings count as moved.
+    private func tell(_ told: StandingsBoardTold, at point: LiveRace.Point, standings: [LiveRace.Standing]) {
+        guard let subtitle else { return }
+        let summary = UpdateSummary(
+            timed: told.timed, at: point.id, order: told.to,
+            favorite: standings.first { favorites.contains($0.athlete) }?.id, silence: subtitle.silence)
+        let names = Dictionary(standings.map { ($0.id, $0.athlete.shortName ?? $0.athlete.name) }) { first, _ in first }
+        let ranks = Dictionary(standings.compactMap { standing in standing.passing.map { (standing.id, $0.rank) } }) {
+            first, _ in first
+        }
+        if let words = LiveSubtitle.Words(summary, in: race, names: names, ranks: ranks) {
+            subtitle.tell(words, at: .now)
         }
     }
 }

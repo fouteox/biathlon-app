@@ -12,15 +12,20 @@ import SwiftUI
 /// (`OutOfRaceLedger`), leave the race order for a card below it, "Out of the race", in race order as
 /// the results list them. A row folds or leaves on its own, once the rows an update slides are in
 /// their places. VoiceOver hears each batch out of the race once, as the reader learns it, never as
-/// the rows move. A relay, whose teams' rows are still to come, has none of this.
+/// the rows move. An update that moves more than the eye follows, the board fades into, and the
+/// navigation bar's subtitle says what it did (`LiveSubtitle`). A relay, whose teams' rows are still
+/// to come, has none of this.
 struct RaceOrderSection: View {
     let race: LiveRace
     let favorites: FavoriteSet
     /// Whose race it is, which a status agrees with in French: « Doublée » in a women's race.
     let category: RaceCategory?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(LiveSubtitle.self) private var subtitle: LiveSubtitle?
     /// Since when the reader knows each row is out of the race, by the reader's clock.
     @State private var ledger = OutOfRaceLedger()
+    /// The updates told in words a few seconds apart, which the subtitle tells as one.
+    @State private var burst = SummaryBurst()
     /// The rows as the board shows them, from the first update on.
     @State private var shown: RaceOrderBoard?
     /// When the next row folded leaves the race order, for the board to update then.
@@ -42,7 +47,7 @@ struct RaceOrderSection: View {
         let board = shown ?? RaceOrderBoard(race: race, favorites: favorites)
         Section {
             if !board.main.isEmpty {
-                StandingsBoard(items: board.main, context: "race-order", folded: board.folded) { entry in
+                StandingsBoard(items: board.main, context: "race-order", folded: board.folded, told: tell) { entry in
                     BoardAthleteLink(id: entry.athleteID, name: entry.name) {
                         if entry.row.isFolded {
                             RaceOrderFoldedLine(entry: entry, women: women)
@@ -132,6 +137,25 @@ struct RaceOrderSection: View {
         try? await Task.sleep(for: .seconds(max(0, nextAside.timeIntervalSinceNow)))
         guard !Task.isCancelled else { return }
         update(at: max(.now, nextAside))
+    }
+
+    /// The board faded to its new order rather than slid: the subtitle says what changed, since the
+    /// first of the updates told a few seconds apart (`SummaryBurst`). Passing a row out of the race
+    /// gains no place.
+    private func tell(_ told: StandingsBoardTold) {
+        guard let subtitle, let shown else { return }
+        let rows = shown.rows.main
+        let out = Set(rows.filter { $0.irm != nil }.map(\.id))
+        let move = burst.tell(
+            from: told.from.filter { !out.contains($0) }, to: told.to.filter { !out.contains($0) }, at: .now)
+        let points = Dictionary(rows.compactMap { row in row.point.map { (row.id, $0.id) } }) { first, _ in first }
+        let summary = UpdateSummary(
+            told: move, lastPoints: points, favorite: shown.main.first(where: \.highlighted)?.id,
+            silence: subtitle.silence)
+        let names = Dictionary(shown.main.map { ($0.id, $0.shortName ?? $0.name) }) { first, _ in first }
+        if let words = LiveSubtitle.Words(summary, in: race, names: names) {
+            subtitle.tell(words, at: .now)
+        }
     }
 
     /// Tells VoiceOver who the reader learns is out of the race, once for the batch: "DUVERNAY L. did
