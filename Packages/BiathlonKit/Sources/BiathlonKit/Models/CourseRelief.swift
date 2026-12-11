@@ -60,9 +60,9 @@ extension CourseRelief.Loop {
         case km, length, step, heights, climbs, descents, climb, heightDifference, maxClimb, maxGrade, verified
     }
 
-    /// Refuses a loop the rules below can't read, which the server's tests keep out of its data: a
-    /// length or a step that isn't positive, fewer than two heights, or a climb and a descent short
-    /// of one between each height and the next.
+    /// Refuses a loop whose profile doesn't hold, which the server's tests keep out of its data: a
+    /// length or a step that isn't positive, or fewer than two heights, which the rules below can't
+    /// read; or a climb and a descent short of one between each height and the next.
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         km = try c.decode(Double.self, forKey: .km)
@@ -107,16 +107,6 @@ extension CourseRelief {
 }
 
 extension CourseRelief.Loop {
-    /// Where a point of the race falls: the laps done before it and its metres into the next, from
-    /// the `MetersFromStart` the IBU's live feed gives each point (`LiveRace.Point.km`, in
-    /// kilometres), which counts every lap at its nominal length: the range's entry of a 2.5 km
-    /// loop's second lap at 4870 m, 2370 m into it. `lapPosition` on the server.
-    public func lapPosition(metresFromStart: Double) -> (lap: Int, metres: Double) {
-        let nominal = km * 1_000
-        let lap = max(Int((metresFromStart / nominal).rounded(.down)), 0)
-        return (lap, metresFromStart - Double(lap) * nominal)
-    }
-
     /// The loop's height `metres` into the lap, by the nominal length; linear between two `heights`,
     /// and held past the lap's ends. `heightAt` on the server.
     public func height(at metres: Double) -> Double {
@@ -126,26 +116,6 @@ extension CourseRelief.Loop {
         let end = min(start + step, length)
         let fraction = end > start ? (along - start) / (end - start) : 0
         return heights[index] + (heights[index + 1] - heights[index]) * fraction
-    }
-
-    /// The metres climbed and descended between two points of a lap, `from` and `to` metres into it
-    /// by the nominal length: what the time between two timing points is weighed by. A step the
-    /// points cut counts for the share of it they cover. `reliefBetween` on the server.
-    public func relief(from: Double, to: Double) -> (climb: Double, descent: Double) {
-        let start = alongTrace(from)
-        let end = alongTrace(to)
-        var climb = 0.0
-        var descent = 0.0
-        for index in climbs.indices {
-            let stepStart = Double(index) * step
-            let stepEnd = min(stepStart + step, length)
-            let covered = min(end, stepEnd) - max(start, stepStart)
-            guard covered > 0 else { continue }
-            let share = covered / (stepEnd - stepStart)
-            climb += climbs[index] * share
-            descent += descents[index] * share
-        }
-        return (climb, descent)
     }
 
     /// Metres along the trace of a point `metres` into the lap by the nominal length, stretched to

@@ -417,7 +417,7 @@ final class LiveRaceUITests: XCTestCase {
     /// bar floats over the standings, and through its glass the audit can read the words of a row right
     /// at its edge as text no element says, naming no element; a few points further it reads nothing
     /// there. Should that be all it finds, the list moves a little and the audit runs again, the track
-    /// and its legend still in view.
+    /// and its legend still in view. A workaround for issue #234: once it is fixed, the audit runs once.
     @MainActor private func auditClearOfTheBar(_ app: XCUIApplication) throws {
         var underTheBar = false
         try app.performAccessibilityAudit(for: Self.auditTypes) { issue in
@@ -1025,7 +1025,7 @@ final class LiveRaceUITests: XCTestCase {
         // At the last shooting, the last, followed: from the list's top, their row is below the screen,
         // their line in the player's glass, right over the chapters. Not at the finish, where the
         // folded track, a pack of eight by the line, trips the audit's check of text: the track card's,
-        // not the player's.
+        // not the player's. Issue #240 tracks it: once it is fixed, the audit can run at the finish.
         chapters["Shooting 4"].tap()
         XCTAssertTrue(chapters["Shooting 4"].isSelected)
         let last = try follow(rowOf: rows, at: .bottom, in: app)

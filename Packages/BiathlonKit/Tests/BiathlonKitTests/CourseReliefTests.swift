@@ -48,7 +48,8 @@ struct CourseReliefTests {
         #expect(loop.verified)
     }
 
-    /// The rules index the heights and climbs, and divide by the lengths.
+    /// The rules index the heights and divide by the lengths, and a climb and a descent go between
+    /// each height and the next.
     @Test(arguments: [
         #""km":0,"length":2437,"step":50,"heights":[1000,1000],"climbs":[0],"descents":[0]"#,
         #""km":2.5,"length":0,"step":50,"heights":[1000,1000],"climbs":[0],"descents":[0]"#,
@@ -156,18 +157,6 @@ struct CourseReliefTests {
         #expect(try await courses.course(venue: "Ruhpolding") == nil)
     }
 
-    // MARK: lapPosition
-
-    /// The IBU's live feed for a sprint of 3 × 2.5 km: the range's entry at 2370 m and 4870 m, the
-    /// point after it at 5000 m.
-    @Test func placesAPointOfTheRaceInItsLapCountedAtTheNominalLength() throws {
-        let loop = try Self.loop()
-        #expect(loop.lapPosition(metresFromStart: 400) == (0, 400))
-        #expect(loop.lapPosition(metresFromStart: 2370) == (0, 2370))
-        #expect(loop.lapPosition(metresFromStart: 4870) == (1, 2370))
-        #expect(loop.lapPosition(metresFromStart: 5000) == (2, 0))
-    }
-
     // MARK: heightAt
 
     @Test func readsTheHeightsAtTheLapsStartAndEndStretchedToTheTrace() throws {
@@ -186,44 +175,6 @@ struct CourseReliefTests {
         #expect(Self.close(loop.height(at: midway), (loop.heights[0] + loop.heights[1]) / 2))
         #expect(loop.height(at: -10) == loop.heights[0])
         #expect(Self.close(loop.height(at: 99_999), last))
-    }
-
-    // MARK: reliefBetween
-
-    static let splits: [Double] = [0, 400, 700, 1_000, 1_500, 1_900, 2_370, 2_500]
-
-    @Test func givesAWholeLapTheLoopsClimbAndDescent() throws {
-        let loop = try Self.loop()
-        let lap = loop.relief(from: 0, to: loop.km * 1_000)
-        #expect(Self.close(lap.climb, loop.climbs.reduce(0, +)))
-        #expect(Self.close(lap.descent, loop.descents.reduce(0, +)))
-    }
-
-    @Test func addsUpBetweenConsecutiveTimingPoints() throws {
-        let loop = try Self.loop()
-        let legs = zip(Self.splits, Self.splits.dropFirst()).map { loop.relief(from: $0, to: $1) }
-        #expect(Self.close(legs.map(\.climb).reduce(0, +), loop.climbs.reduce(0, +)))
-        #expect(Self.close(legs.map(\.descent).reduce(0, +), loop.descents.reduce(0, +)))
-    }
-
-    @Test func climbsAtLeastTheHeightGainedBumpsBetweenHeightsIncluded() throws {
-        let loop = try Self.loop()
-        for (from, to) in zip(Self.splits, Self.splits.dropFirst()) {
-            let relief = loop.relief(from: from, to: to)
-            let gain = loop.height(at: to) - loop.height(at: from)
-            // A cut step counts for its share of its climb, not for the heights it is cut at.
-            #expect(relief.climb >= gain - 0.5)
-            #expect(relief.descent >= -gain - 0.5)
-        }
-    }
-
-    @Test func countsAStepCutByThePointsForTheShareItCovers() {
-        let loop = CourseRelief.Loop(
-            km: 0.1, length: 100, step: 50, heights: [0, 4, 0], climbs: [6, 1], descents: [2, 5], climb: 7,
-            heightDifference: 4, maxClimb: 4, maxGrade: 10, verified: false)
-        #expect(loop.relief(from: 25, to: 75) == (3.5, 3.5))
-        #expect(loop.relief(from: 0, to: 100) == (7, 7))
-        #expect(loop.relief(from: 60, to: 60) == (0, 0))
     }
 }
 
