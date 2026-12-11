@@ -9,6 +9,8 @@ enum Route: Hashable {
     case raceID(String, title: String)
     /// The finished race's rankings of course, range and shooting times.
     case analysis(Competition)
+    /// The finished race replayed, as the server kept it.
+    case replay(KeptRace)
     /// An athlete, with the circuit whose standings opened their profile, if any: their nation opens on it.
     case athlete(id: String, name: String, circuit: Circuit? = nil)
     /// A nation's athletes in the standings of `circuit` and `category`.
@@ -34,6 +36,7 @@ extension View {
             case .race(let race): RaceView(race: race)
             case .raceID(let id, let title): RaceByIDView(raceID: id, title: title)
             case .analysis(let race): RaceAnalysisView(race: race)
+            case .replay(let kept): ReplayView(kept: kept)
             case .athlete(let id, let name, let circuit): AthleteView(athleteID: id, name: name, openedFrom: circuit)
             case .nation(let code, let category, let circuit):
                 NationView(nation: code, category: category, circuit: circuit)

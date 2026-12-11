@@ -526,6 +526,12 @@ struct RaceReplayTests {
                 SampleCircuits.events(of: SeasonID.containing(now), circuit: .worldCup).last?.id)
             #expect(try await kept.race(raceID: next + RaceKind.menSprint.rawValue) == nil)
             #expect(try await kept.race(raceID: "BT2627SWRLCP09SMSP") == nil)
+            // The last season's races are kept; one older, from before the server kept any, isn't.
+            let season = SeasonID.containing(now)
+            for (season, isKept) in [(season.previous, true), (season.previous.previous, false)] {
+                let event = try #require(SampleCircuits.events(of: season, circuit: .worldCup).first?.id)
+                #expect((try await kept.race(raceID: event + RaceKind.menSprint.rawValue) != nil) == isKept)
+            }
         }
     }
 #endif

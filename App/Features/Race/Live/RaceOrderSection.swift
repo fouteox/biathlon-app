@@ -26,8 +26,15 @@ struct RaceOrderSection: View {
     let sight: FavoriteSight
     /// Whether the range shows above, which the header's button changes (`RangeHeader`).
     @Binding var rangeOpen: Bool
+    /// In a replay, the reader's jumps through the race the race is as of (`ReplaySession.jumps`): at
+    /// another, the board shows the race anew, at once, as on its first update, those out of the race
+    /// already set aside.
+    var jumps = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(LiveSubtitle.self) private var subtitle: LiveSubtitle?
+    /// The reader's jumps the board shows the race as of: its context, which changes with the rows
+    /// taken after a jump, never before them.
+    @State private var shownJumps = 0
     /// Since when the reader knows each row is out of the race, by the reader's clock.
     @State private var ledger = OutOfRaceLedger()
     /// The updates told in words a few seconds apart, which the subtitle tells as one.
@@ -54,7 +61,9 @@ struct RaceOrderSection: View {
         let favorite = board.rows.favorite(in: race, favorites: favorites)?.id
         Section {
             if !board.main.isEmpty {
-                StandingsBoard(items: board.main, context: "race-order", folded: board.folded, told: tell) { entry in
+                StandingsBoard(items: board.main, context: "race-order-\(shownJumps)", folded: board.folded, told: tell)
+                {
+                    entry in
                     BoardAthleteLink(id: entry.athleteID, name: entry.name) {
                         if entry.row.isFolded {
                             RaceOrderFoldedLine(entry: entry, women: women)
@@ -65,7 +74,9 @@ struct RaceOrderSection: View {
                     .accessibilityIdentifier("race-order")
                     .favoriteRow(tracked: entry.id == favorite, sight: sight)
                 }
-                .onChange(of: Trigger(race: race, favorites: favorites), initial: true) { update(at: .now) }
+                .onChange(of: Trigger(race: race, favorites: favorites, jumps: jumps), initial: true) {
+                    update(at: .now)
+                }
                 .task(id: nextAside) { await setAside() }
                 .id(FavoritePin.Board.main.id)
             }
@@ -83,7 +94,7 @@ struct RaceOrderSection: View {
         if !board.aside.isEmpty {
             Section {
                 StandingsBoard(
-                    items: board.aside, context: "race-order-aside", folded: Set(board.aside.map(\.id))
+                    items: board.aside, context: "race-order-aside-\(shownJumps)", folded: Set(board.aside.map(\.id))
                 ) { entry in
                     BoardAthleteLink(id: entry.athleteID, name: entry.name) {
                         RaceOrderFoldedLine(entry: entry, women: women)
@@ -109,6 +120,15 @@ struct RaceOrderSection: View {
     /// its place and its look until they are in theirs.
     private func update(at now: Date) {
         updates += 1
+        if jumps != shownJumps {
+            // A jump of the reader's: the race anew, as the reader first sees it.
+            shownJumps = jumps
+            ledger = OutOfRaceLedger()
+            burst = SummaryBurst()
+            shown = nil
+            slidingUntil = .distantPast
+            waitingSince = nil
+        }
         let order = LiveRaceOrder(race, relay: false)
         let told = ledger.note(order, at: now)
         var board = order.board(ledger, at: now)
@@ -193,6 +213,7 @@ struct RaceOrderSection: View {
     private struct Trigger: Equatable {
         let race: LiveRace
         let favorites: FavoriteSet
+        let jumps: Int
     }
 }
 

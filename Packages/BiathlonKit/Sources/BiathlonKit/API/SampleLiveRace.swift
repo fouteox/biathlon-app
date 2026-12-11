@@ -41,7 +41,8 @@
     extension StoredRaceSource {
         /// The races of `IBUClient.sample(now:)`'s calendar as the server keeps them once run, without
         /// the server: each race begun by `now`, as far as it went, run as `SampleLiveRace` runs it, a
-        /// pursuit or a mass start head to head. Any other race, `nil`, as on the server.
+        /// pursuit or a mass start head to head. Any other race, `nil`, as on the server; so is a race of
+        /// a season before the one before `now`'s, as from before the server kept any.
         public static func sample(now: Date) -> StoredRaceSource {
             let circuits = SampleCircuits(now: now)
             return StoredRaceSource { raceID in circuits.keptRace(id: raceID) }
@@ -50,9 +51,11 @@
 
     extension SampleCircuits {
         /// The race of `id` as the server keeps it, once begun by `now`, as far as it went: run as
-        /// `SampleLiveRace` runs it, head to head as its format has it.
+        /// `SampleLiveRace` runs it, head to head as its format has it. Only this season's and the last
+        /// one's: an older race shows a screen without a replay.
         func keptRace(id: String) -> LiveRace? {
-            guard var race = race(id: id), race.start <= now else { return nil }
+            guard var race = race(id: id), race.start <= now, race.event.season >= SeasonID.containing(now).previous
+            else { return nil }
             race.headToHead = race.raceFormat.map { $0.start != .interval } ?? false
             let run = SampleLiveRace(race)
             return run.race(at: min(run.end, now), kept: true)

@@ -10,6 +10,11 @@ import SwiftUI
     /// The standings at the point held, as last taken.
     private(set) var standings = HeldPointStandings()
 
+    /// Takes the next race as the first: at a jump through a replay, the point picked kept.
+    func restart() {
+        standings = HeldPointStandings()
+    }
+
     /// Takes `race` at `date`, by the reader's clock, at the point picked: the board's rows before, by
     /// their ids, and what the update did.
     func update(_ race: LiveRace, at date: Date, favorites: FavoriteSet) -> (
@@ -48,7 +53,13 @@ struct HeldPointSection: View {
     let sight: FavoriteSight
     /// Whether the range shows above, which the header's button changes (`RangeHeader`).
     @Binding var rangeOpen: Bool
+    /// In a replay, the reader's jumps through the race the race is as of (`ReplaySession.jumps`): at
+    /// another, the standings show the race anew, at once, as on their first update.
+    var jumps = 0
     @Environment(LiveSubtitle.self) private var subtitle: LiveSubtitle?
+    /// The reader's jumps the standings show the race as of: their context, which changes with the
+    /// rows taken after a jump, never before them.
+    @State private var shownJumps = 0
     /// How the board plays the last update.
     @State private var plan: StandingsBoardPlan?
     /// The new times the last update told in words, as the kit has them: the subtitle's once the board
@@ -68,7 +79,7 @@ struct HeldPointSection: View {
         Section {
             if !board.main.isEmpty {
                 StandingsBoard(
-                    items: board.main, context: AnyHashable(board.point?.id), timed: board.timed,
+                    items: board.main, context: [board.point?.id ?? "", String(shownJumps)], timed: board.timed,
                     folded: board.folded, tint: Self.tint, plan: plan, told: tell
                 ) { entry in
                     BoardAthleteLink(id: entry.athlete.athleteID, name: entry.athlete.name) {
@@ -106,7 +117,7 @@ struct HeldPointSection: View {
         if !board.aside.isEmpty {
             Section {
                 StandingsBoard(
-                    items: board.aside, context: "held-point-aside", folded: Set(board.aside.map(\.id))
+                    items: board.aside, context: "held-point-aside-\(shownJumps)", folded: Set(board.aside.map(\.id))
                 ) { entry in
                     BoardAthleteLink(id: entry.athlete.athleteID, name: entry.athlete.name) {
                         folded(entry)
@@ -136,7 +147,7 @@ struct HeldPointSection: View {
     /// while the row is there.
     private func updating(while active: Bool) -> Updating {
         Updating(
-            trigger: active ? Trigger(race: race, favorites: favorites, picked: held.picked) : nil,
+            trigger: active ? Trigger(race: race, favorites: favorites, picked: held.picked, jumps: jumps) : nil,
             asideAt: active ? held.standings.nextAside : nil, update: { update(at: .now) }, setAside: setAside)
     }
 
@@ -158,6 +169,11 @@ struct HeldPointSection: View {
     /// Takes the race as it is at `now`, by the reader's clock: the board plays the update as the kit
     /// has it, and VoiceOver hears what it tells.
     private func update(at now: Date) {
+        if jumps != shownJumps {
+            // A jump of the reader's: the race anew, as the reader first sees it.
+            shownJumps = jumps
+            held.restart()
+        }
         let (before, update) = held.update(race, at: now, favorites: favorites)
         let after = held.standings.main.map(\.id)
         plan = StandingsBoardPlan(
@@ -232,6 +248,7 @@ struct HeldPointSection: View {
         let race: LiveRace
         let favorites: FavoriteSet
         let picked: LiveRace.Point.ID?
+        let jumps: Int
     }
 
     /// See `updating(while:)`: inactive, its values `nil`, it does nothing.

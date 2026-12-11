@@ -21,6 +21,9 @@ struct LiveRaceSections: View {
     /// Where the favourite's row stands, for the bar that keeps them in view: in the race order or the
     /// standings at the point held.
     let sight: FavoriteSight
+    /// In a replay, the reader's jumps through the race the race is as of (`ReplaySession.jumps`): at
+    /// each, the standings show the race anew, at once, as on the screen's first update.
+    var jumps = 0
     /// The point the reader picked, `nil` to follow the race.
     @State private var pickedPointID: LiveRace.Point.ID?
     /// Whether the reader opened the range, from the standings' header.
@@ -64,10 +67,13 @@ struct LiveRaceSections: View {
             RangeSection(athletes: shooting, favorites: favorites, open: opensRange ? $rangeOpen : nil)
         }
         if showsRaceOrder {
-            RaceOrderSection(race: race, favorites: favorites, category: category, sight: sight, rangeOpen: $rangeOpen)
+            RaceOrderSection(
+                race: race, favorites: favorites, category: category, sight: sight, rangeOpen: $rangeOpen,
+                jumps: jumps)
         } else if Self.holdsPoint(race, format: format) {
             HeldPointSection(
-                race: race, favorites: favorites, category: category, held: held, sight: sight, rangeOpen: $rangeOpen)
+                race: race, favorites: favorites, category: category, held: held, sight: sight, rangeOpen: $rangeOpen,
+                jumps: jumps)
         } else if let point {
             let standings = race.standings(at: point)
             Section {
@@ -86,7 +92,7 @@ struct LiveRaceSections: View {
                 .accessibilityIdentifier("timing-point")
                 if !standings.isEmpty {
                     StandingsBoard(
-                        items: standings, context: point.id,
+                        items: standings, context: [point.id, String(jumps)],
                         timed: Set(standings.filter { $0.passing != nil }.map(\.id)),
                         told: { tell($0, at: point, standings: standings) }
                     ) { standing in

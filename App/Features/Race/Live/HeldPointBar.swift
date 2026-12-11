@@ -19,8 +19,6 @@ struct HeldPointBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let point = held.standings.point ?? race.latestPoint ?? race.points.first
-        let offer = held.standings.offer
         GlassEffectContainer {
             VStack(spacing: 0) {
                 if let favorite {
@@ -29,14 +27,8 @@ struct HeldPointBar: View {
                         .transition(.opacity)
                     Divider()
                 }
-                HStack(spacing: 12) {
-                    if let point {
-                        menu(point)
-                    }
-                    Spacer(minLength: 0)
-                    next(offer)
-                }
-                .frame(minHeight: favorite == nil ? 48 : 44)
+                HeldPointControls(race: race, held: held)
+                    .frame(minHeight: favorite == nil ? 48 : 44)
             }
             .padding(.horizontal, 20)
             // A capsule while alone, its corners the same once the favourite's line is over it.
@@ -48,6 +40,25 @@ struct HeldPointBar: View {
         // A bar of one line, two with the favourite's: at the largest sizes, its words would leave no
         // room for the rows.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+}
+
+/// The point an interval start's standings hold, a menu to hold another, and once a later point has
+/// times, a button that holds it: the line of the bar under the list (`HeldPointBar`), or of a replay's
+/// player.
+struct HeldPointControls: View {
+    let race: LiveRace
+    let held: HeldPoint
+
+    var body: some View {
+        let point = held.standings.point ?? race.latestPoint ?? race.points.first
+        HStack(spacing: 12) {
+            if let point {
+                menu(point)
+            }
+            Spacer(minLength: 0)
+            next(held.standings.offer)
+        }
     }
 
     /// The point held, "Shooting 2", as a menu of the race's points.

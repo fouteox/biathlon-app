@@ -289,6 +289,9 @@ struct FavoriteBar: View {
     let side: FavoriteInView.Side
     let bring: () -> Void
 
+    /// A bar of its own comes and goes in a fade, which moves nothing, under Reduce Motion too.
+    static let fade = Animation.easeInOut(duration: 0.2)
+
     var body: some View {
         FavoriteLine(pin: pin, side: side, bring: bring)
             .padding(.horizontal, 20)
@@ -310,7 +313,26 @@ extension View {
     func liveRaceBars(held: HeldPoint, sight: FavoriteSight, race: LiveRace, format: RaceFormat?, shown: Bool)
         -> some View
     {
-        modifier(LiveRaceBars(held: held, sight: sight, race: race, format: format, shown: shown))
+        liveRaceBars(held: held, sight: sight, race: race, format: format, shown: shown) { below, holds in
+            ZStack {
+                if holds {
+                    HeldPointBar(race: race, held: held, favorite: below, bring: sight.bring)
+                } else if let below {
+                    FavoriteBar(pin: below, side: .below, bring: sight.bring)
+                        .transition(.opacity)
+                }
+            }
+            .animation(FavoriteBar.fade, value: below == nil)
+        }
+    }
+
+    /// The same bars, but under the list, `foot`: one glass that takes the favourite's line while their
+    /// row is below, and with an interval start (`holds`) the point held, as a replay's player does.
+    func liveRaceBars<Foot: View>(
+        held: HeldPoint, sight: FavoriteSight, race: LiveRace, format: RaceFormat?, shown: Bool,
+        @ViewBuilder foot: @escaping (_ below: FavoritePin?, _ holds: Bool) -> Foot
+    ) -> some View {
+        modifier(LiveRaceBars(held: held, sight: sight, race: race, format: format, shown: shown, foot: foot))
     }
 
     /// A row of a board of the race being run, which tells `sight` where it stands while `tracked`, as
@@ -321,17 +343,15 @@ extension View {
     }
 }
 
-/// See `liveRaceBars(held:sight:race:format:shown:)`.
-private struct LiveRaceBars: ViewModifier {
+/// See `liveRaceBars(held:sight:race:format:shown:foot:)`.
+private struct LiveRaceBars<Foot: View>: ViewModifier {
     let held: HeldPoint
     let sight: FavoriteSight
     let race: LiveRace
     let format: RaceFormat?
     let shown: Bool
+    let foot: (_ below: FavoritePin?, _ holds: Bool) -> Foot
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// A bar of its own comes and goes in a fade, which moves nothing, under Reduce Motion too.
-    private static let fade = Animation.easeInOut(duration: 0.2)
 
     func body(content: Content) -> some View {
         let holds = shown && LiveRaceSections.holdsPoint(race, format: format)
@@ -345,15 +365,7 @@ private struct LiveRaceBars: ViewModifier {
                     sight.shows(list)
                 }
                 .safeAreaBar(edge: .bottom) {
-                    ZStack {
-                        if holds {
-                            HeldPointBar(race: race, held: held, favorite: below, bring: sight.bring)
-                        } else if let below {
-                            FavoriteBar(pin: below, side: .below, bring: sight.bring)
-                                .transition(.opacity)
-                        }
-                    }
-                    .animation(Self.fade, value: below == nil)
+                    foot(below, holds)
                 }
                 .overlay(alignment: .top) {
                     ZStack {
@@ -362,7 +374,7 @@ private struct LiveRaceBars: ViewModifier {
                                 .transition(.opacity)
                         }
                     }
-                    .animation(Self.fade, value: above == nil)
+                    .animation(FavoriteBar.fade, value: above == nil)
                 }
                 .task(id: sight.bringing) {
                     guard sight.bringing > 0 else { return }

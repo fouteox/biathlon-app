@@ -1,15 +1,26 @@
 import BiathlonKit
 import SwiftUI
 
-/// What the track keeps from one frame to the next: the estimator, given each race the screen gets,
-/// and the estimates each form of the card last drew, to glide from one to the next. The athletes are
-/// placed anew twice a second, not at each frame, and at once on each race; in between, the frames
-/// glide from the estimate before to the latest.
+/// What the track keeps from one frame to the next: what places the athletes, given each race the
+/// screen gets, and the estimates each form of the card last drew, to glide from one to the next. The
+/// athletes are placed anew twice a second, not at each frame, and at once on each race; in between,
+/// the frames glide from the estimate before to the latest.
+///
+/// Replayed (`TrackPlayback`), the race's time is the player's, and the kit's `TrackReplay` places the
+/// athletes from the whole race kept, at any date, back or forth. At a jump through the replay the
+/// dots are drawn where they are at once, rather than glide there.
 final class TrackModel {
     /// How long between two estimates.
     static let interval: TimeInterval = 0.5
 
-    let estimator: TrackEstimator
+    /// What places the athletes: live, the estimator, given each race the screen gets; replayed, the
+    /// whole race kept, which keeps nothing from one date to the next. `update(_:favorites:jumps:at:)`
+    /// gives it its race, and `place(at:)` and `placement(of:at:)` read where they are, nothing else.
+    private let placing: any TrackPlacing
+    /// The race replayed and the player's clock, `nil` live.
+    let playback: TrackPlayback?
+    /// The reader's jumps through the replay the race is as of.
+    private var jumps = 0
     /// The leg's laps and a lap's length, in kilometres.
     let laps: Int
     let lapKm: Double
@@ -51,17 +62,32 @@ final class TrackModel {
         var drawn: TrackFrame?
         var estimate: (date: Date, width: CGFloat, lead: CGFloat, selection: String?)?
         let memory = TrackLabelMemory()
+
+        /// Nothing drawn yet: the next frame draws the latest estimate at once, gliding from nothing.
+        func reset() {
+            previous = nil
+            current = nil
+            drawn = nil
+            estimate = nil
+        }
     }
 
     /// `nil` for a relay, or a race whose lap's length the format doesn't tell. `scheduledStart` is the
     /// race's start in the calendar, which a race head to head is timed from. `relief` is the loop the
     /// race skis (`CourseRelief.verifiedLoop(for:)`): without it the course is taken as flat, and the
-    /// margin told is wider.
-    init?(format: RaceFormat?, scheduledStart: Date?, relief: CourseRelief.Loop? = nil) {
-        guard let format, let laps = format.laps.first, let lapKm = format.lapKm,
-            let estimator = TrackEstimator(format: format, scheduledStart: scheduledStart, relief: relief)
+    /// margin told is wider. `playback`, the race replayed and the player's clock, live without.
+    init?(
+        format: RaceFormat?, scheduledStart: Date?, relief: CourseRelief.Loop? = nil, playback: TrackPlayback? = nil
+    ) {
+        guard let format, let laps = format.laps.first, let lapKm = format.lapKm else { return nil }
+        let replayed: (any TrackPlacing)? = playback.flatMap {
+            TrackReplay(replay: $0.replay, format: format, relief: relief)
+        }
+        guard
+            let placing = replayed ?? TrackEstimator(format: format, scheduledStart: scheduledStart, relief: relief)
         else { return nil }
-        self.estimator = estimator
+        self.placing = placing
+        self.playback = playback
         self.laps = laps
         self.lapKm = lapKm
         totalKm = Double(laps) * lapKm
@@ -75,13 +101,19 @@ final class TrackModel {
         self.shootings = Dictionary(uniqueKeysWithValues: shootings.map { (Double($0.key) * lapKm, $0.value) })
     }
 
-    /// The race as the screen now has it, `favorites` among its athletes.
-    func update(_ race: LiveRace, favorites: FavoriteSet, at now: Date = .now) {
+    /// The race as the screen now has it, `favorites` among its athletes; replayed, as of the reader's
+    /// `jumps` through it.
+    func update(_ race: LiveRace, favorites: FavoriteSet, jumps: Int = 0, at now: Date = .now) {
         if let updatedAt = race.updatedAt, clock?.updatedAt != updatedAt { clock = (updatedAt, now) }
         self.favorites = Set(race.athletes.filter(favorites.contains).map(\.bib))
-        guard race != self.race else { return }
-        let first = self.race.athletes.isEmpty
-        estimator.update(race)
+        guard race != self.race || jumps != self.jumps else { return }
+        // A jump through the replay: the dots where they are at once, as on the screen's first race.
+        let first = self.race.athletes.isEmpty || jumps != self.jumps
+        if jumps != self.jumps {
+            for drawing in drawings.values { drawing.reset() }
+        }
+        self.jumps = jumps
+        placing.update(race)
         if race.points != self.race.points {
             // To the metre, once each: a split halfway round every lap is one mark across each line.
             let inLap = race.points.filter { $0.kind == .split }.compactMap(\.km).map { km in
@@ -122,10 +154,12 @@ final class TrackModel {
         TrackLapsGeometry(width: width, lead: lead, laps: laps, lapKm: lapKm)
     }
 
-    /// The race's time at `now`: as long since its latest update as the screen has had it, or the
-    /// device's, whichever is later. A device whose clock runs behind the server's still moves the
-    /// dots on between updates, and a race run faster than real time, as the sample can be, keeps up.
+    /// The race's time at `now`: replayed, the player's, never the device's. Live, as long since its
+    /// latest update as the screen has had it, or the device's, whichever is later. A device whose
+    /// clock runs behind the server's still moves the dots on between updates, and a race run faster
+    /// than real time, as the sample can be, keeps up.
     func raceDate(at now: Date) -> Date {
+        if let playback { return playback.clock.raceDate(at: now) }
         guard let clock else { return now }
         return max(now, clock.updatedAt + now.timeIntervalSince(clock.received))
     }
@@ -201,8 +235,16 @@ final class TrackModel {
         return placements
     }
 
+    /// Where the athlete of `bib` is at `now`, as `placements(at:)` places them, but anew.
+    func placement(of bib: String, at now: Date) -> TrackPlacement? {
+        placing.placement(of: bib, at: raceDate(at: now))
+    }
+
+    /// Whether the dots stand still: no one left to move, or a replay paused.
+    var standsStill: Bool { isOver || playback.map { !$0.clock.isPlaying } ?? false }
+
     private func place(at now: Date) {
-        placements = estimator.placements(at: raceDate(at: now))
+        placements = placing.placements(at: raceDate(at: now))
         placed = now
     }
 
@@ -263,6 +305,13 @@ final class TrackModel {
         }
         return frame
     }
+}
+
+/// A race kept, as the track replays it: the race whole, which places the athletes at any date
+/// (`TrackReplay`), and the player's clock, which gives the race's time.
+struct TrackPlayback {
+    let replay: RaceReplay
+    let clock: ReplayClock
 }
 
 extension TrackPlacement {

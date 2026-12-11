@@ -19,6 +19,8 @@ import os
 /// the loop the race skis, and narrows the margin told, where the server has that loop verified; the
 /// legend then names its sources, as their licences ask. Without it, until it loads, or should it fail,
 /// the course is taken as flat, its margin as wide as that makes it.
+///
+/// Replayed, the dots move as the player plays, and stand still while it pauses.
 struct TrackSection: View {
     let race: LiveRace
     let favorites: FavoriteSet
@@ -28,6 +30,10 @@ struct TrackSection: View {
     let women: Bool
     /// Where the race is held, its event's `Organizer`, which the server finds the venue's relief by.
     let venue: String?
+    /// The race replayed and the player's clock, `nil` live.
+    let playback: TrackPlayback?
+    /// The reader's jumps through the replay `race` is as of (`ReplaySession.jumps`).
+    let jumps: Int
     @Environment(\.courses) private var courses
     @State private var model: TrackModel
     /// The venue's relief once loaded, and the venue it was loaded for.
@@ -37,15 +43,18 @@ struct TrackSection: View {
     /// `nil` when the track can't be drawn: no format, a relay, or no lap's length.
     init?(
         race: LiveRace, favorites: FavoriteSet, format: RaceFormat?, scheduledStart: Date, category: RaceCategory?,
-        venue: String?
+        venue: String?, playback: TrackPlayback? = nil, jumps: Int = 0
     ) {
-        guard let format, let model = TrackModel(format: format, scheduledStart: scheduledStart) else { return nil }
+        guard let format, let model = TrackModel(format: format, scheduledStart: scheduledStart, playback: playback)
+        else { return nil }
         self.race = race
         self.favorites = favorites
         self.format = format
         self.scheduledStart = scheduledStart
         women = category == .women
         self.venue = venue
+        self.playback = playback
+        self.jumps = jumps
         _model = State(initialValue: model)
     }
 
@@ -55,7 +64,7 @@ struct TrackSection: View {
     var body: some View {
         // Given the race before the card reads it: after, as `onChange` would, the card would show the
         // race before, and the last change of all never.
-        let _ = model.update(race, favorites: favorites)
+        let _ = model.update(race, favorites: favorites, jumps: jumps)
         Section {
             TrackCard(
                 model: model, race: race, women: women, form: unfolded ? .unfolded : .folded,
@@ -75,7 +84,9 @@ struct TrackSection: View {
 
     /// The track drawn anew for the race's format and the loop it skis.
     private func rebuild() {
-        if let model = TrackModel(format: format, scheduledStart: scheduledStart, relief: loop) { self.model = model }
+        if let model = TrackModel(format: format, scheduledStart: scheduledStart, relief: loop, playback: playback) {
+            self.model = model
+        }
     }
 
     /// The venue's relief, once for the screen: the server's HTTP cache keeps it a day. The track never
@@ -201,7 +212,7 @@ private struct TrackCard: View {
     @State private var selection: String?
     @State private var visible = false
 
-    private var paused: Bool { !visible || scenePhase != .active || model.isOver }
+    private var paused: Bool { !visible || scenePhase != .active || model.standsStill }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -390,7 +401,7 @@ private struct TrackCard: View {
 
     /// The athlete tapped, as their row reads, and where they are now.
     private func selected(_ athlete: LiveRace.Athlete?, at date: Date) -> some View {
-        let placement = athlete.flatMap { model.estimator.placement(of: $0.bib, at: model.raceDate(at: date)) }
+        let placement = athlete.flatMap { model.placement(of: $0.bib, at: date) }
         let parts = athlete.flatMap { athlete in
             placement.map {
                 TrackWords.parts(
