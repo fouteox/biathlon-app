@@ -496,11 +496,12 @@ final class LiveRaceUITests: XCTestCase {
 
     /// The range takes no room in the list until the reader opens it, from the button in the standings'
     /// header that says how many shoot: a tap shows whoever is shooting above the standings, another
-    /// hides them. Closed, athletes come onto the range and leave it while the standings hold still.
+    /// hides them. Closed, athletes come onto the range and leave it while the standings hold still;
+    /// open, the button holds its place, where the reader tapped.
     @MainActor func testTheRangeOpensOnDemandAndTheStandingsHoldStillWhileItIsClosed() throws {
-        // Ten times faster (`--sample-speed`): someone on the range as the app starts, then athletes
-        // coming and going for a minute and more (`SampleLiveRace`).
-        try checkRangeOnDemand(arguments: ["--sample-speed", "10"], rows: "standing")
+        // Five times faster (`--sample-speed`): someone on the range as the app starts, then athletes
+        // coming and going every few seconds, for the first minute (`SampleLiveRace`).
+        try checkRangeOnDemand(arguments: ["--sample-speed", "5"], rows: "standing")
     }
 
     /// Head to head as well, from the race order's header: a mass start's field comes onto the range
@@ -510,10 +511,11 @@ final class LiveRaceUITests: XCTestCase {
             arguments: ["--sample-format", "mass-start", "--sample-speed", "10"], rows: "race-order")
     }
 
-    /// Opens the range once someone shoots, and closes it, the track card above holding still, then reads
-    /// the list from one snapshot at a time, once it stands still, as
-    /// `testStandingsRowsKeepTheirPlaceAsTheOrderChangesElsewhere` reads it: whenever the button's count
-    /// changes, the header and the standings' first row keep their frames.
+    /// Reads the list from one snapshot at a time, once it stands still, as
+    /// `testStandingsRowsKeepTheirPlaceAsTheOrderChangesElsewhere` reads it. Closed, whenever the
+    /// button's count changes, the button and the standings' first row keep their frames. Then open once
+    /// someone shoots, the track card above holding still: the button in the range's own header, in the
+    /// place it had, which it keeps as the count changes. Closed again, the button back in that place.
     @MainActor private func checkRangeOnDemand(arguments: [String], rows: String) throws {
         let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live"] + arguments)
         let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
@@ -529,44 +531,14 @@ final class LiveRaceUITests: XCTestCase {
         let card = track.frame
         let shooting = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "of 5 targets hit"))
         XCTAssertFalse(app.staticTexts["Range"].exists)
-        XCTAssertFalse(shooting.firstMatch.exists)
-        let someone = app.buttons.matching(
-            NSPredicate(format: "identifier == 'range-toggle' AND value MATCHES '[0-9]+ shooting'")
-        ).firstMatch
-        XCTAssertTrue(someone.waitForExistence(timeout: 90), "\(toggle.value ?? "")")
-
-        // Open: whoever is shooting, read as one element with the shooting, the lane and the targets.
-        // Ten times faster, a range can empty within seconds: then the next to come.
-        toggle.tap()
-        XCTAssertTrue(app.staticTexts["Range"].waitForExistence(timeout: 5))
-        XCTAssertEqual(toggle.label, "Hide the range")
-        XCTAssertEqual(track.frame, card, "The track moved as the range opened")
-        XCTAssertTrue(shooting.firstMatch.waitForExistence(timeout: 90))
-        XCTAssertTrue(shooting.firstMatch.label.contains("Lane"), shooting.firstMatch.label)
-        keepScreenshot(of: app, named: "Live race, range open (\(rows))")
-        try app.performAccessibilityAudit(for: Self.auditTypes)
-
-        // Closed again.
-        toggle.tap()
-        XCTAssertTrue(app.staticTexts["Range"].waitForNonExistence(timeout: 5))
-        XCTAssertEqual(toggle.label, "Show the range")
-        XCTAssertEqual(track.frame, card, "The track moved as the range closed")
-        XCTAssertFalse(shooting.firstMatch.exists)
 
         let list = app.collectionViews.containing(.button, identifier: "range-toggle").firstMatch
-        var last: RangeScreen?
-        var still: RangeScreen?
         var arrived = false
         var left = false
-        let end = Date.now + 120
-        while Date.now < end, !(arrived && left) {
-            let screen = try RangeScreen(list.snapshot(), rows: rows)
-            defer { last = screen }
-            guard screen == last else { continue }
-            defer { still = screen }
+        try readStill(list, rows: rows, for: 120, until: arrived && left) { screen, before in
             XCTAssertEqual(screen.shown, 0, "The range shows while closed")
             XCTAssertNotNil(screen.firstRow, "No row under the header")
-            guard let before = still, screen.shooting != before.shooting else { continue }
+            guard let before, screen.shooting != before.shooting else { return }
             if screen.shooting > before.shooting { arrived = true } else { left = true }
             XCTAssertEqual(
                 screen.toggle, before.toggle,
@@ -577,6 +549,63 @@ final class LiveRaceUITests: XCTestCase {
         }
         XCTAssertTrue(arrived, "No athlete came onto the range")
         XCTAssertTrue(left, "No athlete left the range")
+
+        // Open, once someone shoots: whoever is shooting, read as one element with the shooting, the lane
+        // and the targets, and the button where the reader tapped it.
+        let someone = app.buttons.matching(
+            NSPredicate(format: "identifier == 'range-toggle' AND value MATCHES '[0-9]+ shooting'")
+        ).firstMatch
+        XCTAssertTrue(someone.waitForExistence(timeout: 90), "\(toggle.value ?? "")")
+        let closed = try stillScreen(list, rows: rows)
+        toggle.tap()
+        XCTAssertTrue(app.staticTexts["Range"].waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.label, "Hide the range")
+        XCTAssertEqual(track.frame, card, "The track moved as the range opened")
+        // Read in one go: ten times faster, the range can empty between two reads.
+        let lane = shooting.matching(NSPredicate(format: "label CONTAINS %@", "Lane")).firstMatch
+        XCTAssertTrue(lane.waitForExistence(timeout: 90), "No one on the range read with their lane")
+        var changed = false
+        try readStill(list, rows: rows, for: 60, until: changed) { screen, before in
+            XCTAssertEqual(screen.toggle, closed.toggle, "The button moved with the range open, at \(screen.shooting)")
+            guard let before, screen.shooting != before.shooting else { return }
+            changed = true
+        }
+        XCTAssertTrue(changed, "No athlete came onto the range or left it while it was open")
+        keepScreenshot(of: app, named: "Live race, range open (\(rows))")
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+
+        // Closed again: the button back in the standings' header, in the same place.
+        toggle.tap()
+        XCTAssertTrue(app.staticTexts["Range"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(toggle.label, "Show the range")
+        XCTAssertEqual(try stillScreen(list, rows: rows).toggle, closed.toggle, "The button moved as the range closed")
+        XCTAssertEqual(track.frame, card, "The track moved as the range closed")
+        XCTAssertFalse(shooting.firstMatch.exists)
+    }
+
+    /// Reads `list` from one snapshot at a time, for `seconds` at most or until `done`, and hands `read`
+    /// each screen that stands still, with the one that stood still before it.
+    @MainActor private func readStill(
+        _ list: XCUIElement, rows: String, for seconds: TimeInterval, until done: @autoclosure () -> Bool,
+        _ read: (RangeScreen, RangeScreen?) -> Void
+    ) throws {
+        var last: RangeScreen?
+        var still: RangeScreen?
+        let end = Date.now + seconds
+        while Date.now < end, !done() {
+            let screen = try RangeScreen(list.snapshot(), rows: rows)
+            defer { last = screen }
+            guard screen == last else { continue }
+            read(screen, still)
+            still = screen
+        }
+    }
+
+    /// The first screen of `list` that stands still.
+    @MainActor private func stillScreen(_ list: XCUIElement, rows: String) throws -> RangeScreen {
+        var still: RangeScreen?
+        try readStill(list, rows: rows, for: 10, until: still != nil) { screen, _ in still = screen }
+        return try XCTUnwrap(still, "The list never stood still")
     }
 
     /// As `AccessibilityUITests` audits: the text sizes, clipping and contrast are the system's.
