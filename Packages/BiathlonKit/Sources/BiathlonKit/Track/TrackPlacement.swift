@@ -44,15 +44,3 @@ public struct TrackPlacement: Hashable, Sendable {
         self.band = band
     }
 }
-
-/// A loop's heights every `step` metres from its start, as the server's course relief gives them.
-/// Not read yet: the estimator takes the course as flat, and its band as wide as that makes it.
-public struct LapHeights: Hashable, Sendable {
-    public let step: Double
-    public let heights: [Double]
-
-    public init(step: Double, heights: [Double]) {
-        self.step = step
-        self.heights = heights
-    }
-}

@@ -21,6 +21,21 @@ struct GeneratedRace {
         0.70, 1.24, 1.85, 1.89, 1.36, 0.81, 0.54, 0.71, 1.09, 1.08, 1.02, 0.95, 0.72, 0.54, 0.59, 0.72, 0.61, 0.66,
         1.13, 1.33, 0.96, 0.67, 0.60, 0.96, 1.00, 0.60, 0.65, 0.75, 0.80, 0.86, 0.94, 1.30,
     ]
+    /// Östersund's loop as `server/src/courses.json` has it, unverified, its terrain model reading the
+    /// forest's canopy in part; the server serves Hochfilzen's, `Fixtures/course.json`.
+    static let oestersundRelief: CourseRelief.Loop = {
+        let heights = [
+            362.3, 362.6, 364.0, 364.3, 364.6, 369.3, 374.4, 369.4, 369.4, 373.2, 380.9, 386.2, 381.9, 377.2, 383.0,
+            389.3, 388.6, 387.0, 378.4, 377.2, 382.7, 386.8, 395.9, 400.7, 399.5, 385.8, 383.0, 388.8, 390.4, 393.1,
+            393.4, 392.3, 385.1, 377.9, 377.3, 377.5, 370.5, 371.6, 376.9, 380.9, 377.1, 371.6, 367.5, 372.7, 374.6,
+            366.2, 365.6, 365.1, 365.2, 365.2, 364.4, 362.3, 362.3,
+        ]
+        let rises = zip(heights, heights.dropFirst()).map { $1 - $0 }
+        return CourseRelief.Loop(
+            km: 2.5, length: 2580, step: 50, heights: heights, climbs: rises.map { max($0, 0) },
+            descents: rises.map { max(-$0, 0) }, climb: 106, heightDifference: 39, maxClimb: 28, maxGrade: 23,
+            verified: false)
+    }()
     static let lapKm = 2.5
     static let delay: TimeInterval = 1
     static let scheduled = Date(timeIntervalSince1970: 1_800_000_000)
