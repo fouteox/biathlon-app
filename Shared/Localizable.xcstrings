@@ -816,6 +816,65 @@
         }
       }
     },
+    "gains %lld places": {
+      "comment": "VoiceOver, after a row of the live standings that just moved up: the places it gained.",
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "gewinnt %lld Platz"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "gewinnt %lld Plätze"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "gains %lld place"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "gains %lld places"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "gagne %lld place"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "gagne %lld places"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Headlines from Google News in %@. Each article opens on its outlet's site.": {
       "comment": "Below a list of press headlines. The argument is the press's language, or a list of them, in the app's language (German; French, German, and English).",
       "localizations": {
@@ -1087,6 +1146,65 @@
           "stringUnit": {
             "state": "translated",
             "value": "En direct à la télévision ou en streaming chez le diffuseur. Les programmes peuvent changer."
+          }
+        }
+      }
+    },
+    "loses %lld places": {
+      "comment": "VoiceOver, after a row of the live standings that just moved down: the places it lost.",
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "verliert %lld Platz"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "verliert %lld Plätze"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "loses %lld place"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "loses %lld places"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "perd %lld place"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "perd %lld places"
+                }
+              }
+            }
           }
         }
       }

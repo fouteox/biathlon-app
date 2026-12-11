@@ -3,7 +3,8 @@ import Foundation
 import SwiftUI
 
 /// A race as it is run, shot by shot: who is on the range, then the standings at a timing point,
-/// the last one anyone passed until the reader picks another.
+/// the last one anyone passed until the reader picks another, in one card whose rows slide to their
+/// new places (`StandingsBoard`).
 struct LiveRaceSections: View {
     let race: LiveRace
     let favorites: FavoriteSet
@@ -27,6 +28,7 @@ struct LiveRaceSections: View {
             }
         }
         if let point {
+            let standings = race.standings(at: point)
             Section {
                 Picker(
                     "Timing point",
@@ -41,9 +43,15 @@ struct LiveRaceSections: View {
                     }
                 }
                 .accessibilityIdentifier("timing-point")
-                ForEach(race.standings(at: point)) { standing in
-                    AthleteLink(id: standing.athlete.athleteID, name: standing.athlete.name) {
-                        ResultLine(standing: standing, highlighted: favorites.contains(standing.athlete))
+                if !standings.isEmpty {
+                    StandingsBoard(
+                        items: standings, context: point.id,
+                        timed: Set(standings.filter { $0.passing != nil }.map(\.id))
+                    ) { standing in
+                        BoardAthleteLink(id: standing.athlete.athleteID, name: standing.athlete.name) {
+                            ResultLine(standing: standing, highlighted: favorites.contains(standing.athlete))
+                        }
+                        .accessibilityIdentifier("standing")
                     }
                 }
             } header: {
@@ -64,6 +72,35 @@ extension ResultLine {
             rank: standing.rank, nation: standing.athlete.nation,
             name: standing.athlete.shortName ?? standing.athlete.name, shootings: standing.shootings,
             time: standing.passing?.time.raceTime, behind: standing.gap?.raceGap, highlighted: highlighted)
+    }
+}
+
+/// A row of a standings board leading to the athlete `id`, when there is one, as a list row does: a
+/// chevron at its end, grey while pressed.
+private struct BoardAthleteLink<Label: View>: View {
+    let id: String?
+    /// The athlete's screen's title until it loads.
+    let name: String
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        if let id {
+            NavigationLink(value: Route.athlete(id: id, name: name)) {
+                HStack(spacing: 8) {
+                    label
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+                .standingsBoardCell()
+            }
+            .buttonStyle(StandingsBoardPress())
+            // The list would add its own at the card's edge.
+            .navigationLinkIndicatorVisibility(.hidden)
+        } else {
+            label.standingsBoardCell()
+        }
     }
 }
 
