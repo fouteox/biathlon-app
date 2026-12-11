@@ -13,6 +13,8 @@ struct RaceView: View {
     @State private var loader = Loader<RaceResults>()
     /// The race as it is run, shot by shot, while it is live.
     @State private var live = LiveRace()
+    /// The point an interval start's standings hold while it is live, in the bar under the list.
+    @State private var held = HeldPoint()
     @State private var tvGuide = Loader<TVGuide>()
     /// When the results last loaded, which the list says while the race is live.
     @State private var updatedAt: Date?
@@ -61,7 +63,7 @@ struct RaceView: View {
                 if isLive, live.tellsMoreThanResults {
                     LiveRaceSections(
                         race: live, favorites: FavoriteSet(favorites), format: RaceFormat(competition),
-                        category: competition.category)
+                        category: competition.category, held: held)
                 } else if !results.rows.isEmpty {
                     Section {
                         ForEach(results.standings) { row in
@@ -97,6 +99,7 @@ struct RaceView: View {
                 }
             }
             .refreshable { await load() }
+            .heldPointBar(held, race: live, format: RaceFormat(competition), shown: isLive && live.tellsMoreThanResults)
         }
         .navigationTitle(race.title)
         .navigationBarTitleDisplayMode(.inline)

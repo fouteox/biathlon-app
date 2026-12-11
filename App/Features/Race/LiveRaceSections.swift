@@ -2,9 +2,11 @@ import BiathlonKit
 import Foundation
 import SwiftUI
 
-/// A race as it is run, shot by shot: who is on the range, then the standings at a timing point,
-/// the last one anyone passed until the reader picks another, in one card whose rows slide to their
-/// new places (`StandingsBoard`). Head to head, the race order instead (`RaceOrderSection`).
+/// A race as it is run, shot by shot: who is on the range, then the standings. From an interval start,
+/// at the point the reader holds, in the bar under the list (`HeldPointSection`, `HeldPointBar`); head
+/// to head, the race order (`RaceOrderSection`). A relay, or a race whose format can't be told: at a
+/// timing point, the last one anyone passed until the reader picks another, in one card whose rows
+/// slide to their new places (`StandingsBoard`).
 struct LiveRaceSections: View {
     let race: LiveRace
     let favorites: FavoriteSet
@@ -12,6 +14,8 @@ struct LiveRaceSections: View {
     var format: RaceFormat? = nil
     /// Whose race it is, which the race order's words agree with.
     var category: RaceCategory? = nil
+    /// The point an interval start's standings hold, which the bar under the list shows and changes.
+    let held: HeldPoint
     /// The point the reader picked, `nil` to follow the race.
     @State private var pickedPointID: LiveRace.Point.ID?
 
@@ -29,6 +33,14 @@ struct LiveRaceSections: View {
         return !LiveRaceOrder.isRelay(race)
     }
 
+    /// Whether `race` shows the standings at a point held, with the bar under the list: a sprint or an
+    /// individual, one at a time from an interval start. Not a relay, nor a race whose format can't be
+    /// told.
+    static func holdsPoint(_ race: LiveRace, format: RaceFormat?) -> Bool {
+        guard let format, format.start == .interval, format.legs == 1 else { return false }
+        return !LiveRaceOrder.isRelay(race) && !race.points.isEmpty
+    }
+
     var body: some View {
         let shooting = race.onRange
         if !shooting.isEmpty {
@@ -42,6 +54,8 @@ struct LiveRaceSections: View {
         }
         if showsRaceOrder {
             RaceOrderSection(race: race, favorites: favorites, category: category)
+        } else if Self.holdsPoint(race, format: format) {
+            HeldPointSection(race: race, favorites: favorites, category: category, held: held)
         } else if let point {
             let standings = race.standings(at: point)
             Section {
