@@ -125,17 +125,19 @@ jobs:
       # The build the UI tests' job runs on, set once uploaded, whatever the tests below find.
       build: ${{ steps.upload-build.outputs.artifact-id }}
     steps:
-      # Checked out before the boot: started first, the boot slowed the checkout from seconds to
-      # four minutes.
-      - uses: actions/checkout@v7
       # The image's newest iPhone simulator. `simctl boot` returns once the boot has started,
       # and the boot, about two minutes, goes on during the build.
+      # A fresh simulator's first boot keeps the runner busy for about four minutes, whatever runs
+      # meanwhile: booted first, it slows the checkout, 4.3 minutes, and the job took 16 to 17
+      # minutes; booted after the checkout, it slowed `xcodebuild -version`, 5.4 minutes, and the
+      # build, 9.6 rather than 6.7, and the job took 21 (#226).
       - name: Boot the simulator
         run: |
           device=$(xcrun simctl list devices available --json \
             | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
           echo "device=$device" >> "$GITHUB_ENV"
           xcrun simctl boot "$device" || true
+      - uses: actions/checkout@v7
       - run: xcodebuild -version && swift --version
       # The server's address, which the repository leaves out (Configs/Project.xcconfig), from the
       # script Xcode Cloud runs: the tests never reach a server, so a reserved name does.
