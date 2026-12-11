@@ -1,0 +1,44 @@
+{
+  "configurations" : [
+    {
+      "id" : "62BE9761-B3AF-455F-B7AA-792A57840669",
+      "name" : "Configuration 1",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "targetForVariableExpansion" : {
+      "containerPath" : "container:Biathlon.xcodeproj",
+      "identifier" : "B929537D5C5472FBEA585959",
+      "name" : "Biathlon"
+    }
+  },
+  "testTargets" : [
+    {
+      "parallelizable" : false,
+      "target" : {
+        "containerPath" : "container:Biathlon.xcodeproj",
+        "identifier" : "CF6497E2B2E48E0EFEB27D02",
+        "name" : "BiathlonTests"
+      }
+    },
+    {
+      "parallelizable" : false,
+      "selectedTests" : [
+        "AccessibilityUITests\/testHomeRowsReadAsOneElement()",
+        "DeepLinkUITests\/testARaceLinkOpensTheRace()",
+        "HomeUITests\/testEventComesFirstAndOpensItsRaces()",
+        "LiveAccessoryUITests\/testLiveRaceShowsOnEveryTabAndOpens()",
+        "LiveRaceUITests\/testRaceShowsTheRangeAndTheStandingsAtThePointPicked()"
+      ],
+      "target" : {
+        "containerPath" : "container:Biathlon.xcodeproj",
+        "identifier" : "5E1D0C8A3B7F42D19A6C2E06",
+        "name" : "BiathlonUITests"
+      }
+    }
+  ],
+  "version" : 1
+}

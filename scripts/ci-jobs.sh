@@ -39,10 +39,13 @@ reads() {
       ;;
     # The Xcode project's folders are App, Shared, Widgets, the two test bundles, Configs and
     # Packages/BiathlonKit (Biathlon.xcodeproj/project.xcproj), and ci_scripts writes its server
-    # address: nothing of the server's, and none of the scripts, which run containers.
+    # address: nothing of the server's, and none of the scripts, which run containers. Nor
+    # BiathlonKit's tests, which the kit job runs: the CI's test plans (Configs/CI-*.xctestplan)
+    # leave them out, and do not build them. The UI tests' job runs on this job's build, so this
+    # answer stands for both.
     ios)
       case "$path" in
-        server/* | scripts/server.sh | scripts/swift.sh)
+        server/* | scripts/server.sh | scripts/swift.sh | Packages/BiathlonKit/Tests/*)
           return 1
           ;;
       esac

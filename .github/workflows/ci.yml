@@ -4,6 +4,12 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Main every night, for the whole UI suite: the sample data the UI tests read is placed around
+  # the day's date, so a test can break on a day when nothing changed.
+  schedule:
+    - cron: '17 3 * * *'
+  # By hand, on any branch: Actions > CI > Run workflow.
+  workflow_dispatch:
 
 # A pull request's new commit cancels the run of the one before. On main every run finishes.
 concurrency:
@@ -12,11 +18,13 @@ concurrency:
 
 jobs:
   # Which jobs the change can affect (scripts/ci-jobs.sh): a pull request that only updates the
-  # server's dependencies leaves out the 25 minutes of the iOS tests.
+  # server's dependencies leaves out the two iOS jobs, and their macOS runners.
   #
   # Main checks each merge again, as a pull request is tested on main as it was when its checks
   # ran, and may merge after main has changed. A job runs there when the merge changed a path it
   # reads: otherwise its files are those of main's previous commit, which it has already checked.
+  # A run on a schedule or by hand has no commit to compare with: every job runs, but the
+  # server's deployment, which only a push to main makes.
   #
   # The jobs below run unless this one answers "false": if it fails, or answers nothing, they
   # all run. One that is left out is reported as skipped, which the ruleset's required checks
@@ -96,16 +104,35 @@ jobs:
         env:
           SERVER_NPM_HOME: ${{ runner.temp }}/npm
 
+  # The required check, in about a quarter of an hour: the app's build, its tests (BiathlonTests)
+  # and five UI tests, one for each part of the app, from the plan Configs/CI-Smoke.xctestplan:
+  # home, a race link, a live race, the live race's accessory on every tab, and VoiceOver. The
+  # whole UI suite runs in the next job, on this job's build. BiathlonKit's tests run in the Linux
+  # job only: neither plan builds them, and the scheme's default plan keeps them for ⌘U.
+  #
+  # The simulator boots while the app builds, so the build and the tests are two xcodebuild
+  # commands, build-for-testing and test-without-building, with the end of the boot in between.
   app-ios:
     name: App (iOS Simulator)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.ios != 'false' }}
     # Xcode 27 (Swift 6.4), the version the app is developed with.
     runs-on: xcode-27
-    # About 25 minutes, 41 at most over the 113 runs from November 8 to December 8, 2026: a
-    # simulator that hangs frees one of the account's five macOS runners after an hour, not six.
-    timeout-minutes: 60
+    # About 15 minutes: a simulator that hangs frees one of the account's five macOS runners after
+    # 40 minutes, not six hours.
+    timeout-minutes: 40
+    outputs:
+      # The build the UI tests' job runs on, set once uploaded, whatever the tests below find.
+      build: ${{ steps.upload-build.outputs.artifact-id }}
     steps:
+      # The image's newest iPhone simulator. `simctl boot` returns once the boot has started,
+      # and the boot, about two minutes, goes on during the build.
+      - name: Boot the simulator
+        run: |
+          device=$(xcrun simctl list devices available --json \
+            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          echo "device=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device" || true
       - uses: actions/checkout@v7
       - run: xcodebuild -version && swift --version
       # The server's address, which the repository leaves out (Configs/Project.xcconfig), from the
@@ -113,38 +140,66 @@ jobs:
       - run: ci_scripts/ci_post_clone.sh
         env:
           BIATHLON_SERVER_URL: https://example.invalid
-      # The image's newest iPhone simulator, booted before the tests: left to xcodebuild, the
-      # boot went on while the UI tests ran, and an app launch or the test runner's own start
-      # could stall for minutes ("does not have a process ID", "Failed to terminate").
-      # bootstatus -b boots the device and returns once its boot is complete.
-      - name: Boot the simulator
-        run: |
-          device=$(xcrun simctl list devices available --json \
-            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
-          echo "device=$device" >> "$GITHUB_ENV"
-          xcrun simctl bootstatus "$device" -b
-      # The scheme's tests: the app's (BiathlonTests), hosted by the app, its UI tests
-      # (BiathlonUITests), and BiathlonKit's.
-      - name: Build and test
+      # The app, its widget extension and the two test bundles, which both CI plans run, and the
+      # .xctestrun file of the plan, in build/Build/Products.
+      - name: Build for testing
         run: |
           set -o pipefail
-          xcodebuild test \
+          xcodebuild build-for-testing \
             -project Biathlon.xcodeproj \
             -scheme Biathlon \
+            -testPlan CI-Smoke \
             -destination "id=$device" \
             -derivedDataPath build \
-            -resultBundlePath build/Tests.xcresult \
             CODE_SIGNING_ALLOWED=NO | tee build.log
-      # The screenshots the UI tests keep, of screens a cloud session can't run, and those of
-      # failures: an artifact of the run, with the manifest that names each one.
+      # The products, for the UI tests' job: in a tar, which keeps the executables' permissions
+      # where an artifact's zip drops them, uploaded as is.
+      - name: Pack the build
+        run: tar -czf build-for-testing.tgz -C build/Build Products
+      - id: upload-build
+        uses: actions/upload-artifact@v7
+        with:
+          path: build-for-testing.tgz
+          archive: false
+          overwrite: true
+          retention-days: 7
+      # Left to xcodebuild, the boot went on while the UI tests ran, and an app launch or the test
+      # runner's own start could stall for minutes ("does not have a process ID", "Failed to
+      # terminate"). bootstatus -b returns once the boot is complete, and boots the device if the
+      # first step could not.
+      - name: Wait for the simulator
+        run: xcrun simctl bootstatus "$device" -b
+      # Each test has five minutes, the longest UI test about a minute and a half. A test that
+      # fails runs once more, and fails the job only if it fails again: the result bundle keeps
+      # both attempts.
+      - name: Test
+        run: |
+          xcodebuild test-without-building \
+            -xctestrun build/Build/Products/Biathlon_CI-Smoke_*.xctestrun \
+            -destination "id=$device" \
+            -resultBundlePath results/Smoke.xcresult \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 300 \
+            -retry-tests-on-failure \
+            -test-iterations 2
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && hashFiles('results/Smoke.xcresult/Info.plist') != '' }}
+        with:
+          name: smoke-test-results
+          path: results
+          overwrite: true
+          retention-days: 14
+      # The screenshots of failures, for a session without Xcode: an artifact of the run, with the
+      # manifest that names each one.
       - name: Export test attachments
-        if: ${{ !cancelled() && hashFiles('build/Tests.xcresult/Info.plist') != '' }}
-        run: xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path attachments
+        if: ${{ !cancelled() && hashFiles('results/Smoke.xcresult/Info.plist') != '' }}
+        run: xcrun xcresulttool export attachments --path results/Smoke.xcresult --output-path attachments
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && hashFiles('attachments/manifest.json') != '' }}
         with:
-          name: ui-test-attachments
+          name: smoke-test-attachments
           path: attachments
+          overwrite: true
           retention-days: 14
       # The concurrency and language settings come from Configs/*.xcconfig:
       # check that the compiler actually received them.
@@ -168,6 +223,74 @@ jobs:
         run: |
           plist=build/Build/Products/Debug-iphonesimulator/Biathlon.app/Info.plist
           test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = 1.0.0
+
+  # The whole UI suite, from the plan Configs/CI-UI.xctestplan, on the required job's build rather
+  # than a build of its own, which saves a macOS runner about 12 minutes. It starts once that job
+  # is over, and ends about as late as the UI tests did when they ran in it. No ruleset requires
+  # it, and nothing waits for it. It runs whenever the build was uploaded, even when the required
+  # job's tests failed, to show every UI test that fails.
+  app-ui-tests:
+    name: App UI tests
+    needs: app-ios
+    if: ${{ !cancelled() && needs.app-ios.outputs.build != '' }}
+    runs-on: xcode-27
+    # About half an hour, the 39 tests 15 to 24 minutes of it: a simulator that hangs frees one of
+    # the account's five macOS runners after an hour.
+    timeout-minutes: 60
+    steps:
+      - name: Boot the simulator
+        run: |
+          device=$(xcrun simctl list devices available --json \
+            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          echo "device=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device" || true
+      # The project, which xcodebuild reads for the scheme and its plans, and the products, where
+      # the required job built them.
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.app-ios.outputs.build }}
+      - name: Unpack the build
+        run: |
+          mkdir -p build/Build
+          tar -xzf build-for-testing.tgz -C build/Build
+      - name: Wait for the simulator
+        run: xcrun simctl bootstatus "$device" -b
+      # The required job's .xctestrun is its own plan's. From the scheme and this plan, xcodebuild
+      # finds the same bundles in build/Build/Products, and builds nothing. Time limit and retry
+      # as in that job.
+      - name: Test
+        run: |
+          xcodebuild test-without-building \
+            -project Biathlon.xcodeproj \
+            -scheme Biathlon \
+            -testPlan CI-UI \
+            -destination "id=$device" \
+            -derivedDataPath build \
+            -resultBundlePath results/UI.xcresult \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 300 \
+            -retry-tests-on-failure \
+            -test-iterations 2
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && hashFiles('results/UI.xcresult/Info.plist') != '' }}
+        with:
+          name: ui-test-results
+          path: results
+          overwrite: true
+          retention-days: 14
+      # The screenshots the UI tests keep, of screens a cloud session can't run, and those of
+      # failures: an artifact of the run, with the manifest that names each one.
+      - name: Export test attachments
+        if: ${{ !cancelled() && hashFiles('results/UI.xcresult/Info.plist') != '' }}
+        run: xcrun xcresulttool export attachments --path results/UI.xcresult --output-path attachments
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && hashFiles('attachments/manifest.json') != '' }}
+        with:
+          name: ui-test-attachments
+          path: attachments
+          overwrite: true
+          retention-days: 14
 
   # Deploys the Cloudflare Worker when a push to main changes what it runs, once the server's job
   # has passed on that commit: `npm run deploy` applies the pending D1 migrations, then deploys

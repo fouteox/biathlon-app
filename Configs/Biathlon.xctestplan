@@ -1,0 +1,45 @@
+{
+  "configurations" : [
+    {
+      "id" : "7E3C482A-FDDD-42B5-94B1-1573F4F17568",
+      "name" : "Configuration 1",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "targetForVariableExpansion" : {
+      "containerPath" : "container:Biathlon.xcodeproj",
+      "identifier" : "B929537D5C5472FBEA585959",
+      "name" : "Biathlon"
+    }
+  },
+  "testTargets" : [
+    {
+      "parallelizable" : false,
+      "target" : {
+        "containerPath" : "container:Biathlon.xcodeproj",
+        "identifier" : "CF6497E2B2E48E0EFEB27D02",
+        "name" : "BiathlonTests"
+      }
+    },
+    {
+      "parallelizable" : false,
+      "target" : {
+        "containerPath" : "container:Biathlon.xcodeproj",
+        "identifier" : "5E1D0C8A3B7F42D19A6C2E06",
+        "name" : "BiathlonUITests"
+      }
+    },
+    {
+      "parallelizable" : false,
+      "target" : {
+        "containerPath" : "container:Packages\/BiathlonKit",
+        "identifier" : "BiathlonKitTests",
+        "name" : "BiathlonKitTests"
+      }
+    }
+  ],
+  "version" : 1
+}

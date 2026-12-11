@@ -36,41 +36,18 @@
             ReferencedContainer = "container:Biathlon.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
-      <Testables>
-         <TestableReference
-            skipped = "NO"
-            parallelizable = "NO">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "CF6497E2B2E48E0EFEB27D02"
-               BuildableName = "BiathlonTests.xctest"
-               BlueprintName = "BiathlonTests"
-               ReferencedContainer = "container:Biathlon.xcodeproj">
-            </BuildableReference>
-         </TestableReference>
-         <TestableReference
-            skipped = "NO"
-            parallelizable = "NO">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "5E1D0C8A3B7F42D19A6C2E06"
-               BuildableName = "BiathlonUITests.xctest"
-               BlueprintName = "BiathlonUITests"
-               ReferencedContainer = "container:Biathlon.xcodeproj">
-            </BuildableReference>
-         </TestableReference>
-         <TestableReference
-            skipped = "NO"
-            parallelizable = "NO">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "BiathlonKitTests"
-               BuildableName = "BiathlonKitTests"
-               BlueprintName = "BiathlonKitTests"
-               ReferencedContainer = "container:Packages/BiathlonKit">
-            </BuildableReference>
-         </TestableReference>
-      </Testables>
+      <TestPlans>
+         <TestPlanReference
+            reference = "container:Configs/Biathlon.xctestplan"
+            default = "YES">
+         </TestPlanReference>
+         <TestPlanReference
+            reference = "container:Configs/CI-Smoke.xctestplan">
+         </TestPlanReference>
+         <TestPlanReference
+            reference = "container:Configs/CI-UI.xctestplan">
+         </TestPlanReference>
+      </TestPlans>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"
