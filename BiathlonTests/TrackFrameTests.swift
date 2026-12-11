@@ -210,6 +210,54 @@ struct TrackFrameTests {
         #expect(going.opacity == 0.5)
     }
 
+    /// However many shoot on one range, each stands apart in its block, clear of the range's mark, of
+    /// the dots riding its penalty loop beneath, of the lap above's loop or, over the first lap, of the
+    /// count of those yet to start, and within the card: thirty there on a mass start's first range,
+    /// and on a later one, closer to the lap above. A few as large as on the line, a column of three
+    /// where there is room; past what the room holds at the smallest, each still in its own place.
+    @Test func standsEveryShooterApartOnACrowdedRange() {
+        let geometry = TrackLapsGeometry(width: 330, lead: 40, laps: 5, lapKm: 3)
+        func expectWithinTheRoom(_ block: (radius: CGFloat, points: [CGPoint]), at lap: Int) {
+            let extent = block.points.reduce(CGRect.null) { extent, point in
+                extent.union(
+                    CGRect(
+                        x: point.x - block.radius, y: point.y - block.radius, width: 2 * block.radius,
+                        height: 2 * block.radius))
+            }
+            let above = lap > 1 ? geometry.penaltyLoop(lap - 1).maxY : geometry.waitingFrame.maxY
+            #expect(extent.minY >= above + 1, "\(extent)")
+            #expect(extent.maxY <= geometry.penaltyLoop(lap).minY - TrackLapsGeometry.radius, "\(extent)")
+            #expect(extent.minX >= geometry.range(lap).x + 8, "\(extent)")
+            #expect(extent.maxX <= geometry.width, "\(extent)")
+        }
+        for lap in [1, 3] {
+            let block = geometry.block(30, at: lap)
+            #expect(block.points.count == 30)
+            #expect(block.radius >= TrackLapsGeometry.smallest)
+            for (index, point) in block.points.enumerated() {
+                for other in block.points[(index + 1)...] {
+                    #expect(hypot(point.x - other.x, point.y - other.y) >= 2 * block.radius, "\(point) \(other)")
+                }
+            }
+            expectWithinTheRoom(block, at: lap)
+        }
+
+        let few = geometry.block(3, at: 3)
+        #expect(few.radius == TrackLapsGeometry.radius)
+        #expect(Set(few.points.map(\.x)).count == 2)
+        let sprint = TrackLapsGeometry(width: 330, lead: 40, laps: 3, lapKm: 3.3)
+        let column = sprint.block(3, at: 2)
+        #expect(column.radius == TrackLapsGeometry.radius)
+        #expect(column.points.allSatisfy { $0.x == sprint.range(2).x + 14 })
+        #expect(
+            column.points.map(\.y) == [0, 1, 2].map { column.points[0].y - CGFloat($0) * TrackLapsGeometry.rowSpacing })
+
+        let past = geometry.block(60, at: 3)
+        #expect(past.radius == TrackLapsGeometry.smallest)
+        #expect(Set(past.points.map { [$0.x, $0.y] }).count == 60)
+        expectWithinTheRoom(past, at: 3)
+    }
+
     /// Unfolded, a name stacks over the dots of its own lap's line, not over those of the lap above,
     /// and stays clear of the course's marks.
     @Test func namesADotOverItsOwnLapsLine() throws {

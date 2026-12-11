@@ -105,7 +105,7 @@ struct TrackModelTests {
     }
 
     /// Unfolded, each athlete is on their lap's line: on the first lap's line before the range, in a
-    /// block past its mark while shooting, on the second lap's line past it, faded there rather than
+    /// block past its mark while shooting, clear of its penalty loop, on the second lap's line past it, faded there rather than
     /// glided back across the card. The folded line keeps its own frame: a tap on either finds the dot
     /// where that form draws it.
     @Test func drawsEachAthleteOnTheirLapUnfolded() throws {
@@ -136,7 +136,11 @@ struct TrackModelTests {
         let shooting = Self.now + 0.6
         model.update(try Self.race(shooting: true, at: shooting), favorites: favorites, at: shooting)
         let onRange = try #require(unfolded(at: shooting))
-        #expect(onRange.point == CGPoint(x: geometry.range(1).x + 14, y: geometry.baseline(1)))
+        // Clear of the dots riding the penalty loop beneath.
+        #expect(
+            onRange.point
+                == CGPoint(
+                    x: geometry.range(1).x + 14, y: geometry.penaltyLoop(1).minY - 2 * TrackLapsGeometry.radius - 1))
 
         let later = Self.now + 1.2
         model.update(try Self.raceTimedFarOn(at: later), favorites: favorites, at: later)

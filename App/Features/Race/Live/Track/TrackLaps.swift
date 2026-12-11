@@ -20,8 +20,8 @@ struct TrackLapsGeometry: Hashable {
     static let top: CGFloat = 54
     /// The room past a lap's end: its range, then the block of those shooting.
     static let trailing: CGFloat = 66
-    /// More shooting on one range than this, the block's dots smaller and four rows high.
-    static let crowded = 9
+    /// The smallest a dot gets in a crowded range's block: still a dot to see.
+    static let smallest: CGFloat = 2
 
     let width: CGFloat
     /// The room before the lines, for the laps' names.
@@ -59,6 +59,37 @@ struct TrackLapsGeometry: Hashable {
         CGRect(x: right + 26, y: baseline(lap) + 6, width: 24, height: 12)
     }
 
+    /// Where `count` shooting on the range at the end of `lap` stand, in turn, and how large: a block
+    /// past its mark, a column at a time from the bottom up, three high while that holds them all, the
+    /// dots as large as on the line while there is room, then smaller, down to `smallest`, as far apart
+    /// for their size. Its room runs to the card's edge, from the dots riding the range's own penalty
+    /// loop beneath up to the loop of the lap above, or over the first lap to the count of those yet to
+    /// start. More than that room holds at the smallest, the columns closer together, a dot over the
+    /// edge of the one beside, each still in its own place.
+    func block(_ count: Int, at lap: Int) -> (radius: CGFloat, points: [CGPoint]) {
+        let left = range(lap).x + 14
+        // Clear of the dots riding the loop beneath, as large as on a lap's line, which the bottom row
+        // would meet whenever both are crowded; clear of the loop above, its line a point wide.
+        let bottom = penaltyLoop(lap).minY - Self.radius - 1
+        let top = (lap > 1 ? penaltyLoop(lap - 1).maxY : waitingFrame.maxY) + 2
+        func step(_ radius: CGFloat) -> CGFloat { radius * Self.rowSpacing / Self.radius }
+        func across(_ radius: CGFloat) -> Int { max(1, Int((width - 1 - left - radius) / step(radius)) + 1) }
+        func high(_ radius: CGFloat) -> Int { max(1, Int((bottom - top - 2 * radius) / step(radius)) + 1) }
+        let radius =
+            stride(from: Self.radius, to: Self.smallest, by: -0.1).first { across($0) * high($0) >= count }
+            ?? Self.smallest
+        let rows = min(high(radius), max(3, (count + across(radius) - 1) / across(radius)))
+        let columns = (count + rows - 1) / rows
+        let apart =
+            columns > across(radius) ? (width - 1 - left - radius) / CGFloat(columns - 1) : step(radius)
+        let points = (0..<count).map { index in
+            CGPoint(
+                x: left + CGFloat(index / rows) * apart,
+                y: bottom - radius - CGFloat(index % rows) * step(radius))
+        }
+        return (radius, points)
+    }
+
     /// The heights of the dots a name over a dot of `lap`'s line stacks over: its own line's, up to
     /// the line above.
     func stack(_ lap: Int) -> ClosedRange<CGFloat> {
@@ -94,7 +125,7 @@ extension TrackFrame {
     /// Each athlete where `placements` puts them on the unfolded track: on their lap's line, stacked
     /// where they would overlap, the leader and the favourites on top, more than its rows show apart a
     /// pack on that line, as on the folded one; on a range in a block past its mark, by bib, smaller
-    /// where more than nine shoot; on a penalty loop around it. Those waiting, through or out of the
+    /// the more shoot there; on a penalty loop around it. Those waiting, through or out of the
     /// race not drawn. `previous` keeps each lap's packs until they clearly break up. `labelled` tells
     /// the dots that get a name, from `names`, over their stack on their lap's line or under it, clear
     /// of the course's marks; `memory` keeps each name where it was until another place is clearly
@@ -126,7 +157,6 @@ extension TrackFrame {
         }
         var dots: [TrackDot] = []
         var packs: [TrackPack] = []
-        let room = geometry.width - geometry.right - 26
         for lap in 1...geometry.laps {
             let line = geometry.line(lap)
             let course = onCourse[lap] ?? []
@@ -145,19 +175,11 @@ extension TrackFrame {
                 previous: previous?.packs.filter { $0.line.lap == lap }.map(\.members) ?? [])
             packs += packed
             dots += Self.dots(placed, on: packed)
-            // A block past the range's mark, a column of three at a time, of four and smaller once crowded.
+            // A block past the range's mark, every one shooting there in it.
             let shooting = (onRange[lap] ?? []).sorted(by: byBib)
-            let crowded = shooting.count > TrackLapsGeometry.crowded
-            let rowsHigh = crowded ? 4 : 3
-            let radius = crowded ? 3.2 : TrackLapsGeometry.radius
-            let step = crowded ? 2 * radius + 0.6 : TrackLapsGeometry.rowSpacing
-            let columns = max(1, Int(room / step))
-            let mark = geometry.range(lap)
-            dots += shooting.enumerated().map { index, athlete in
-                let column = min(index / rowsHigh, columns - 1)
-                let point = CGPoint(
-                    x: mark.x + 14 + CGFloat(column) * step, y: mark.y - CGFloat(index % rowsHigh) * step)
-                return dot(athlete.bib, athlete.placement, at: point, radius: radius)
+            let block = geometry.block(shooting.count, at: lap)
+            dots += zip(shooting, block.points).map { athlete, point in
+                dot(athlete.bib, athlete.placement, at: point, radius: block.radius)
             }
             // Around the loop, from its near end, as many apart: the feed doesn't tell how far round.
             let looping = (onLoop[lap] ?? []).sorted(by: byBib)
