@@ -1,5 +1,5 @@
 import { isEnvironment, probe } from "./apns";
-import { archivedResponse, archiveKey } from "./archive";
+import { archivedResponse, archiveKey, bestEffort } from "./archive";
 import { ARCHIVER_NAME } from "./archiver";
 import {
   deleteOwnedDevice,
@@ -20,6 +20,7 @@ import {
 import { isPurpose, issueChallenge } from "./challenges";
 import { courseRoute } from "./courses";
 import { authorize, pruneKeys, registerKey } from "./keys";
+import type { RaceStatus } from "./ibu";
 import { channelFor, pruneChannels } from "./live";
 import { TV_COVERAGE } from "./tvCoverage";
 import { claimCronRun, pruneCalendars, pruneRaces, runCron } from "./watcher";
@@ -65,6 +66,9 @@ export default {
 
     const live = url.pathname.match(/^\/v1\/races\/([^/]+)\/live$/);
     if (live && request.method === "GET") return followLive(request, env, decodeURIComponent(live[1] ?? ""));
+
+    const race = url.pathname.match(/^\/v1\/races\/([^/]+)\/race$/);
+    if (race && request.method === "GET") return storedRace(request, url, env, ctx, race[1] ?? "");
 
     if (url.pathname === "/v1/tv-coverage" && request.method === "GET") {
       // Changes only with a deploy: an hour of staleness is harmless.
@@ -231,6 +235,78 @@ async function followLive(request: Request, env: Env, raceId: string): Promise<R
   const known = await env.DB.prepare("SELECT 1 FROM races WHERE id = ?1").bind(raceId).first();
   if (!known) return json({ error: "no such race" }, 404);
   return env.LIVE_RACE.getByName(raceId).fetch(request);
+}
+
+/** How long a race is cached while it is run, or may still change: as long as its results are (`/ibu/Results`). */
+const RACE_LIVE_SECONDS = 15;
+/**
+ * How long once it is finished, unchanged for `RACE_SETTLED_MS`: nothing tells it anything more. Not
+ * a cancelled race, which the calendar can reinstate (`RaceActivity`): it stays on `RACE_LIVE_SECONDS`.
+ */
+const RACE_SETTLED_SECONDS = 3600;
+/**
+ * The live feed can hand a race its last change sets for 3 minutes after the calendar ends it
+ * (`FOLLOW_MS`), and the results tell a race the feed built anything 3 minutes after the feed's
+ * last at the earliest (`FEED_FRESH_MS`): a race over and unchanged this long, with a margin, is settled.
+ */
+const RACE_SETTLED_MS = 10 * 60_000;
+
+/**
+ * A race of the calendar as its object (src/liveRace.ts) stores it, live or over, as the first
+ * message of its WebSocket: for the app to replay it. Only the races the server watches, as for
+ * the WebSocket, or watched in a past season (`replayableStatus`), and a 404 until anything is
+ * known of the race, neither cached. Cached for
+ * `RACE_LIVE_SECONDS` while it can change, then once finished for `RACE_SETTLED_SECONDS`, whatever the query:
+ * a request the cache can't answer reads the race whole from its object, a Durable Object request
+ * of the Free plan's 100,000 a day, so it counts against the limiter of the connections to a race.
+ */
+async function storedRace(
+  request: Request,
+  url: URL,
+  env: Env,
+  ctx: ExecutionContext,
+  encodedId: string,
+): Promise<Response> {
+  let raceId: string;
+  try {
+    raceId = decodeURIComponent(encodedId);
+  } catch {
+    // A stray "%": no race is named so.
+    return json({ error: "no such race" }, 404, NO_STORE);
+  }
+  const cache = caches.default;
+  const cacheKey = new Request(new URL(url.pathname, url).toString());
+  const hit = await cache.match(cacheKey);
+  if (hit) return hit;
+  const limited = await rateLimited(env.LIVE_RATE_LIMITER, request);
+  if (limited) return limited;
+
+  const status = await replayableStatus(env, raceId);
+  if (!status) return json({ error: "no such race" }, 404, NO_STORE);
+  const message = await env.LIVE_RACE.getByName(raceId).race();
+  if (!message) return json({ error: "nothing known of this race yet" }, 404, NO_STORE);
+  const over = status === "finished" || status === "past";
+  const settled = over && Date.now() - (message.updatedAt ?? 0) >= RACE_SETTLED_MS;
+  const response = json(message, 200, {
+    "cache-control": `public, max-age=${settled ? RACE_SETTLED_SECONDS : RACE_LIVE_SECONDS}`,
+  });
+  ctx.waitUntil(cache.put(cacheKey, response.clone()));
+  return response;
+}
+
+/**
+ * The status in the calendar of a race the server watches, or `past` for one of a past season,
+ * which `pruneRaces` drops from the calendar once its season is over while its object keeps it:
+ * the archive keeps its results (`Results?RaceId=`), as of every race the IBU API told. None for
+ * any other id, nor when the archive fails, which is logged.
+ */
+async function replayableStatus(env: Env, raceId: string): Promise<RaceStatus | "past" | undefined> {
+  const known = await env.DB.prepare("SELECT status FROM races WHERE id = ?1")
+    .bind(raceId)
+    .first<{ status: RaceStatus }>();
+  if (known) return known.status;
+  const results = archiveKey("Results", new URLSearchParams({ RaceId: raceId }));
+  return (await bestEffort(env.IBU_ARCHIVE).head(results)) ? "past" : undefined;
 }
 
 /**

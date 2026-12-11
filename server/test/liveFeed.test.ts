@@ -568,21 +568,23 @@ describe("Following a session of the live feed", () => {
     await letGo(closed);
   });
 
-  it("hands the race whole again at the next cron run once its results replaced it", async () => {
-    const { closed } = hub();
+  it("leaves the race it built to its object once it stops following it, which its results don't replace", async () => {
+    const { changeSet, closed } = hub();
     server();
     const app = await follower();
     await feed().follow(SERVER, [RACE], Date.now());
     await app.next();
 
-    // No cron run followed the race for 3 minutes, and its results replaced it.
+    // No cron run followed the race for 3 minutes, and its results came, which know none of its athletes.
     await runInDurableObject(liveRace(RACE), (_, state) => state.storage.kv.put("fedAt", Date.now() - FEED_FRESH_MS));
     const results: LiveUpdate = { points: [{ id: "finish", kind: "finish" }], athletes: [] };
     await liveRace(RACE).update(results);
-    expect(await app.next()).toMatchObject({ type: "race", race: { points: results.points } });
+    expect(await (await connect(RACE)).next()).toEqual(raceMessage([onRange, ...others]));
 
+    // The feed back hands the race on as it changes.
     await feed().follow(SERVER, [RACE], Date.now());
-    expect(await app.next()).toEqual(raceMessage([onRange, ...others]));
+    await changeSet(rangeLeft!);
+    expect(await app.next()).toEqual(athletesMessage([offRange]));
     await letGo(closed);
   });
 

@@ -25,7 +25,7 @@ import {
   type LiveContent,
   type LiveState,
 } from "../src/live";
-import { activityOf, type LiveAthlete, type LivePoint, type LiveRaceState } from "../src/liveRace";
+import { activityOf, FEED_FRESH_MS, type LiveAthlete, type LivePoint, type LiveRaceState } from "../src/liveRace";
 import { parseStartRegistration, pruneStarts, saveStartToken } from "../src/liveStarts";
 import { ProviderTokens } from "../src/providerTokens";
 import { SubrequestBudget } from "../src/subrequests";
@@ -418,6 +418,30 @@ describe("Live Activity channels", () => {
     expect(broadcasts(sent)).toEqual([]);
     const shown = { phase: "live", startTime: referenceSeconds(START), ...activityOf(shared) };
     expect((await channels(env)).map(({ state }) => JSON.parse(state))).toEqual([shown, shown]);
+  });
+
+  it("shows the results' leaders at the cron runs once the feed that built the race stops, as when they replaced it", async () => {
+    const env = await makeEnv();
+    stubNetwork();
+    await sync(env, [race({ IsLive: true })], NOW);
+    const built = liveRaceFixture.activities[0]!.race as LiveRaceState;
+    await testEnv.LIVE_RACE.getByName(RACE_ID).update(built, "feed");
+    const shown = { phase: "live", startTime: referenceSeconds(START), ...activityOf(built) };
+    await sync(env, [race({ IsLive: true })], NOW + MINUTE);
+    expect((await channels(env)).map(({ state }) => JSON.parse(state))).toEqual([shown, shown]);
+
+    // The feed no longer follows the race: the race's live object keeps it, and the results it is
+    // handed after this run make the next show their leaders.
+    await runInDurableObject(testEnv.LIVE_RACE.getByName(RACE_ID), (_, state) =>
+      state.storage.kv.put("fedAt", Date.now() - FEED_FRESH_MS),
+    );
+    await sync(env, [race({ IsLive: true })], NOW + 2 * MINUTE);
+    const sent = stubNetwork();
+    await sync(env, [race({ IsLive: true })], NOW + 3 * MINUTE);
+    expect(
+      broadcasts(sent).map((request) => (request.body as { aps: { "content-state": unknown } }).aps["content-state"]),
+    ).toEqual([liveRaceState, liveRaceState]);
+    expect((await testEnv.LIVE_RACE.getByName(RACE_ID).race())?.race.points).toEqual(built.points);
   });
 
   it("ends the activity with the final results rather than the race as it was run", async () => {

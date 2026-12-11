@@ -148,7 +148,7 @@ export class LiveFeed extends DurableObject<Env> {
   /**
    * Hands each followed race the race as the session tells it, whole: its object stores and sends
    * what changed, whatever wrote the race last, and learns that the feed lives, which keeps the
-   * race's results from replacing it. A failure waits for the next change, or the next cron run.
+   * race's results out of it. A failure waits for the next change, or the next cron run.
    */
   private async publish(): Promise<void> {
     const updates = this.feed?.updates() ?? [];

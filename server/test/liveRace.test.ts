@@ -1,7 +1,8 @@
-import { runInDurableObject } from "cloudflare:test";
+import { createExecutionContext, runInDurableObject, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import fixture from "../../Packages/BiathlonKit/Tests/BiathlonKitTests/Fixtures/live-race.json";
+import worker from "../src/index";
 import type { IBUResults, LiveContent } from "../src/live";
 import {
   activityOf,
@@ -12,6 +13,7 @@ import {
   parseRaceTime,
   type LiveAthlete,
   type LiveRaceState,
+  type LiveUpdate,
 } from "../src/liveRace";
 import { RaceActivity } from "../src/raceActivity";
 import { snapshot } from "../src/ibu";
@@ -227,21 +229,148 @@ describe("The race's connections", () => {
   });
 });
 
+/**
+ * The fixture's race as the feed tells it: the finish under the feed's code for it, and nobody
+ * dated out of the race, which the race's object does itself.
+ */
+const fed: LiveRaceState = {
+  points: race.points.map((point) => (point.kind === "finish" ? { ...point, id: "FINN" } : point)),
+  athletes: race.athletes.map(({ outAt: _outAt, ...athlete }) => ({
+    ...athlete,
+    passings: athlete.passings.map((passing) => (passing.point === "finish" ? { ...passing, point: "FINN" } : passing)),
+  })),
+};
+
+/** The fixture's race as its results tell it once it is over, as `liveUpdateFromResults` writes them. */
+const finalResults: LiveUpdate = {
+  points: [{ id: "finish", kind: "finish" }],
+  athletes: [
+    // First at the finish in the feed, second once a minute is added for a penalty loop skipped.
+    {
+      bib: "1",
+      ibuId: "BTFRA00000000011",
+      name: "MARTIN Lou",
+      shortName: "MARTIN L.",
+      nation: "FRA",
+      start: 1796908500000,
+      passings: [{ point: "finish", time: 1_361_200, rank: 2, behind: 48_000 }],
+      shootings: [
+        { penalties: 0, done: true },
+        { penalties: 1, done: true },
+      ],
+    },
+    // Finished while the feed was lost.
+    {
+      bib: "2",
+      ibuId: "BTGER00000000012",
+      name: "WEBER Anna",
+      shortName: "WEBER A.",
+      nation: "GER",
+      start: 1796908530000,
+      passings: [{ point: "finish", time: 1_313_200, rank: 1, behind: 0 }],
+      shootings: [
+        { penalties: 0, done: true },
+        { penalties: 1, done: true },
+      ],
+    },
+    {
+      bib: "3",
+      ibuId: "BTNOR00000000013",
+      name: "HAUGEN Ida",
+      shortName: "HAUGEN I.",
+      nation: "NOR",
+      start: 1796908560000,
+      irm: "DNF",
+      passings: [],
+      shootings: [],
+    },
+    {
+      bib: "4",
+      ibuId: "BTSWE00000000014",
+      name: "LUND Elin",
+      shortName: "LUND E.",
+      nation: "SWE",
+      start: 1796908590000,
+      irm: "DNF",
+      passings: [],
+      shootings: [{ penalties: 3, done: true }],
+    },
+    // Not on the feed's start list.
+    {
+      bib: "99",
+      name: "LATE Entry",
+      passings: [{ point: "finish", time: 1_400_000, rank: 3, behind: 86_800 }],
+      shootings: [],
+    },
+  ],
+};
+
+/** The feed handed the race nothing for as long as three cron runs: it no longer follows it. */
+const feedStopped = (raceId = RACE_ID) =>
+  runInDurableObject(liveRace(raceId), (_, state) => state.storage.kv.put("fedAt", Date.now() - FEED_FRESH_MS));
+
+/** The athlete as the race's object stores it now. */
+async function stored(bib: string, raceId = RACE_ID): Promise<LiveAthlete | undefined> {
+  return (await liveRace(raceId).race())?.race.athletes.find((athlete) => athlete.bib === bib);
+}
+
+const fedAthlete = (bib: string) => fed.athletes.find((athlete) => athlete.bib === bib)!;
+
 describe("The race's sources", () => {
-  it("keep the results from replacing what the feed tells, until the feed stops", async () => {
+  it("keep the results out of what the feed tells while it follows the race", async () => {
     await watch();
     await liveRace().update(race, "feed");
     const { next } = await connect();
     expect(await next()).toMatchObject({ type: "race", race });
 
-    const results = liveUpdateFromResults(cases[0]!.results);
-    await liveRace().update(results);
+    await liveRace().update(liveUpdateFromResults(cases[0]!.results));
+    await liveRace().update(finalResults);
     expect(await (await connect()).next()).toMatchObject({ type: "race", race });
+  });
 
-    // The feed handed the race nothing for as long as three cron runs: it no longer follows it.
-    await runInDurableObject(liveRace(), (_, state) => state.storage.kv.put("fedAt", Date.now() - FEED_FRESH_MS));
-    await liveRace().update(results);
-    expect(await next()).toMatchObject({ type: "race", race: { points: results.points } });
+  it("keep the race the feed built once it stops: the results tell only who is out, and the ranks and gaps at the finish", async () => {
+    await watch();
+    await liveRace().update(fed, "feed");
+    const { next } = await connect();
+    await next();
+
+    await feedStopped();
+    const before = Date.now();
+    await liveRace().update(finalResults);
+    const [martin, weber, haugen] = ["1", "2", "3"].map(fedAthlete);
+    expect(await next()).toEqual({
+      type: "athletes",
+      athletes: [
+        // Her time at the finish stays the feed's, and every shot.
+        {
+          ...martin,
+          passings: [...martin!.passings.slice(0, -1), { point: "FINN", time: 1_301_200, rank: 2, behind: 48_000 }],
+        },
+        // The finish the feed missed, under its code.
+        { ...weber, passings: [...weber!.passings, { point: "FINN", time: 1_313_200, rank: 1, behind: 0 }] },
+        { ...haugen, irm: "DNF", outAt: expect.any(Number) },
+      ],
+      updatedAt: expect.any(Number),
+    });
+    expect((await stored("3"))?.outAt).toBeGreaterThanOrEqual(before);
+
+    // The same results again change nothing; the athletes the feed doesn't know stay out.
+    await liveRace().update(finalResults);
+    const { race: kept } = (await liveRace().race())!;
+    expect(kept.points).toEqual(fed.points);
+    expect(kept.athletes.map((athlete) => athlete.bib)).toEqual(["1", "2", "3", "4"]);
+    expect(kept.athletes[3]).toEqual({ ...fedAthlete("4"), outAt: expect.any(Number) });
+  });
+
+  it("leave a race the feed never told to its results, times included", async () => {
+    await watch();
+    await liveRace().update(finalResults);
+    const corrected: LiveAthlete = {
+      ...finalResults.athletes[0]!,
+      passings: [{ point: "finish", time: 1_301_200, rank: 1, behind: 0 }],
+    };
+    await liveRace().update({ ...finalResults, athletes: [corrected] });
+    expect(await stored("1")).toEqual(corrected);
   });
 
   it("note when the feed last handed the race anything at most every 30 seconds, a row written each time", async () => {
@@ -261,6 +390,203 @@ describe("The race's sources", () => {
     const now = Date.now();
     await liveRace().update(race, "feed");
     expect(await fedAt()).toBeGreaterThanOrEqual(now);
+  });
+});
+
+describe("An athlete out of the race", () => {
+  const out = (bib: string, irm: string | undefined) =>
+    fed.athletes.map((athlete) => {
+      if (athlete.bib !== bib) return athlete;
+      const { irm: _irm, ...rest } = athlete;
+      return irm ? { ...rest, irm } : rest;
+    });
+  const later = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+  it("is dated the first time the race's object knows it, and keeps that date", async () => {
+    await watch();
+    const before = Date.now();
+    await liveRace().update(fed, "feed");
+    const after = Date.now();
+    const outAt = (await stored("4"))?.outAt;
+    expect(outAt).toBeGreaterThanOrEqual(before);
+    expect(outAt).toBeLessThanOrEqual(after);
+    expect(await stored("3")).toEqual(fedAthlete("3"));
+
+    // The feed tells her out again and again, undated: nothing changes, nothing is sent.
+    const { next } = await connect();
+    await next();
+    await later();
+    await liveRace().update(fed, "feed");
+    // Then disqualified.
+    await later();
+    await liveRace().update({ athletes: out("4", "DSQ") }, "feed");
+    expect(await next()).toEqual({
+      type: "athletes",
+      athletes: [{ ...fedAthlete("4"), irm: "DSQ", outAt }],
+      updatedAt: expect.any(Number),
+    });
+
+    // The results once the feed stops, which tell her out too, then a ruling that clears it.
+    await feedStopped();
+    await later();
+    await liveRace().update(finalResults);
+    expect((await stored("4"))?.outAt).toBe(outAt);
+    await liveRace().update({
+      athletes: finalResults.athletes.map(({ irm: _irm, ...athlete }) => athlete),
+    });
+    const cleared = await stored("4");
+    expect(cleared?.irm).toBeUndefined();
+    expect(cleared?.outAt).toBe(outAt);
+  });
+
+  it("is dated by the source that tells when, should one", async () => {
+    await watch();
+    await liveRace().update(race, "feed");
+    expect(await stored("4")).toEqual(race.athletes[3]);
+    await liveRace().update({ athletes: out("4", "DNF") }, "feed");
+    expect((await stored("4"))?.outAt).toBe(race.athletes[3]!.outAt);
+  });
+});
+
+describe("The race's Live Activity, once the feed stops", () => {
+  it("shows the results' leaders once they tell a race the feed built, as when they replaced it", async () => {
+    const shown = vi.spyOn(RaceActivity.prototype, "showLive");
+    await liveRace().update(fed, "feed");
+    expect(await liveRace().activity()).toEqual(activityOf(fed));
+
+    await feedStopped();
+    await liveRace().update(finalResults);
+    // What the results showed when they replaced the race: nothing of the race as it is run, the
+    // activity showing their leaders, which it reads itself (`currentState`).
+    const replaced = {
+      points: finalResults.points!,
+      athletes: fed.athletes.map((athlete) => finalResults.athletes.find((other) => other.bib === athlete.bib)!),
+    };
+    expect(activityOf(replaced)).toBeUndefined();
+    expect(await liveRace().activity()).toBeUndefined();
+
+    // The feed back shows the race as it tells it again, the dates out of the race left out.
+    await liveRace().update(fed, "feed");
+    expect(await liveRace().activity()).toEqual(activityOf(fed));
+    expect(shown.mock.calls.map(([content]) => content)).toEqual([activityOf(fed), activityOf(fed)]);
+  });
+
+  it("shows the race again once the feed is back, though it changed nothing", async () => {
+    const shown = vi.spyOn(RaceActivity.prototype, "showLive");
+    await liveRace().update(fed, "feed");
+    await feedStopped();
+    await liveRace().update({ points: finalResults.points, athletes: [] });
+    expect(await liveRace().activity()).toBeUndefined();
+
+    await liveRace().update(fed, "feed");
+    expect(await liveRace().activity()).toEqual(activityOf(fed));
+    expect(shown).toHaveBeenCalledTimes(2);
+  });
+
+  it("is the same with the athletes' dates out of the race as without", () => {
+    const dated = { ...fed, athletes: fed.athletes.map((athlete) => ({ ...athlete, outAt: 1_796_909_190_000 })) };
+    expect(activityOf(dated)).toEqual(activityOf(fed));
+    expect(JSON.stringify(activityOf(race))).not.toContain("outAt");
+  });
+});
+
+describe("GET /v1/races/:raceId/race", () => {
+  async function get(raceId = RACE_ID): Promise<Response> {
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+      new Request(`https://server.test/v1/races/${raceId}/race`, { headers: { "cf-connecting-ip": "192.0.2.10" } }),
+      env,
+      ctx,
+    );
+    // The cache is filled once the response is sent.
+    await waitOnExecutionContext(ctx);
+    return response;
+  }
+
+  it("serves the race as stored, as the WebSocket's first message, from the cache for 15 seconds while it is run", async () => {
+    await watch();
+    await liveRace().update(fed, "feed");
+    const served = await get();
+    expect(served.status).toBe(200);
+    expect(served.headers.get("cache-control")).toBe("public, max-age=15");
+    const message = await served.json();
+    expect(message).toEqual(await (await connect()).next());
+    expect(message).toEqual({
+      type: "race",
+      race: { ...fed, athletes: expect.any(Array) },
+      updatedAt: expect.any(Number),
+    });
+
+    // Changed meanwhile: the cache still answers.
+    await liveRace().update({ athletes: [{ ...fedAthlete("3"), irm: "DNF" }] }, "feed");
+    expect(await (await get()).json()).toEqual(message);
+  });
+
+  it("keeps serving the race the feed built once it is over, for an hour once nothing changed it for 10 minutes", async () => {
+    const [settled, recent] = ["BT2627SWRLCP03SWIN", "BT2627SWRLCP03SMIN"];
+    for (const raceId of [settled, recent]) {
+      await watch(raceId);
+      await env.DB.prepare("UPDATE races SET status = 'finished' WHERE id = ?1").bind(raceId).run();
+      await liveRace(raceId).update(fed, "feed");
+      await feedStopped(raceId);
+      await liveRace(raceId).update(finalResults);
+    }
+    await runInDurableObject(liveRace(settled), (_, state) => {
+      const stored = state.storage.kv.get<object>("race");
+      state.storage.kv.put("race", { ...stored, updatedAt: Date.now() - 10 * 60_000 });
+    });
+
+    const [old, fresh] = [await get(settled), await get(recent)];
+    expect(old.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(fresh.headers.get("cache-control")).toBe("public, max-age=15");
+    for (const response of [old, fresh]) {
+      expect(response.status).toBe(200);
+      const { race: served } = (await response.json()) as { race: LiveRaceState };
+      expect(served.points).toEqual(fed.points);
+      expect(served.athletes[0]?.passings.at(-1)).toEqual({ point: "FINN", time: 1_301_200, rank: 2, behind: 48_000 });
+    }
+  });
+
+  it("keeps a cancelled race on 15 seconds however long unchanged: the calendar can reinstate it", async () => {
+    await watch();
+    await env.DB.prepare("UPDATE races SET status = 'cancelled' WHERE id = ?1").bind(RACE_ID).run();
+    await liveRace().update(fed, "feed");
+    await runInDurableObject(liveRace(), (_, state) => {
+      const stored = state.storage.kv.get<object>("race");
+      state.storage.kv.put("race", { ...stored, updatedAt: Date.now() - 60 * 60_000 });
+    });
+    const response = await get();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=15");
+    await response.text();
+  });
+
+  it("keeps serving a race of a past season, which the calendar forgot and the archive keeps the results of", async () => {
+    const past = "BT2526SWRLCP03SWIN";
+    await liveRace(past).update(fed, "feed");
+    expect((await get(past)).status).toBe(404);
+    await env.IBU_ARCHIVE.put(`Results?RaceId=${past}`, "{}");
+    await runInDurableObject(liveRace(past), (_, state) => {
+      const stored = state.storage.kv.get<object>("race");
+      state.storage.kv.put("race", { ...stored, updatedAt: Date.now() - 60 * 60_000 });
+    });
+    const response = await get(past);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
+    const { race: served } = (await response.json()) as { race: LiveRaceState };
+    expect(served.points).toEqual(fed.points);
+  });
+
+  it("answers 404, uncached, for a race the server doesn't watch, and for one nothing is known of yet", async () => {
+    for (const raceId of ["BT2627SWRLCP03SWXX", RACE_ID, "%E0"]) {
+      if (raceId === RACE_ID) await watch();
+      const response = await get(raceId);
+      expect(response.status).toBe(404);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      await response.text();
+    }
+    await liveRace().update(fed, "feed");
+    expect((await get()).status).toBe(200);
   });
 });
 
