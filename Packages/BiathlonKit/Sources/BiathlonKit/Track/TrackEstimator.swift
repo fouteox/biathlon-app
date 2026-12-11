@@ -17,7 +17,7 @@ public final class TrackEstimator {
     /// The quantiles of the arrival the band's ends take, slow and fast.
     static let quantiles = (slow: 0.9, fast: 0.1)
     /// How far off a guess may be, as a share of the time, a tenth of the athletes beyond it on each
-    /// side, before five guesses of its kind could be checked.
+    /// side, before enough guesses could be checked.
     static let defaultSpread = 0.04
     /// The latest of those who skied a stretch whose errors tell the spread.
     static let spreadSample = 20
@@ -263,11 +263,12 @@ public final class TrackEstimator {
 
     /// How unsure a guess from `source` is, as a share of the time: from how far off the same kind of
     /// guess was for those who skied the stretch last, each made as they set off on it, the band that
-    /// held eight of ten of them; failing enough of them, on the stretches before; failing those, any
+    /// held eight of ten of them; failing five of them, on the stretches before; failing those, any
     /// kind of guess; failing all, `defaultSpread`. For the band, the error of rank ⌈(n + 1) × 0.8⌉
     /// among n, packs counting once head to head, as split conformal prediction has it (Vovk et al.
     /// 2005, Angelopoulos and Bates 2021): drawn from few errors, it still holds the next athlete
-    /// eight times out of ten.
+    /// eight times out of ten. Short of four errors, or four packs, that rank isn't among them: the
+    /// band falls back to `defaultSpread`, or to the largest error seen if wider.
     private func scale(of run: Run, _ bib: String, stretch: Int, by cutoff: Date, source: Source) -> (
         plain: Double, widened: Double
     ) {
@@ -292,17 +293,22 @@ public final class TrackEstimator {
         }
         var found = errors(alike: true)
         if found.count < 5 { found = errors(alike: false) }
-        guard found.count >= 5 else { return (Self.defaultSpread / log(9), Self.defaultSpread / log(9)) }
-        let band = Self.conformal(found, setOffs: setOffs, packGap: course.format.start == .mass ? Self.packGap : nil)
-        return (max(quantile(found, 0.8), 0.004) / log(9), max(band, 0.004) / log(9))
+        let plain = found.count < 5 ? Self.defaultSpread : max(quantile(found, 0.8), 0.004)
+        let packGap = course.format.start == .mass ? Self.packGap : nil
+        // Too few to tell: no narrower than the errors at hand show.
+        let band =
+            Self.conformal(found, setOffs: setOffs, packGap: packGap).map { max($0, 0.004) }
+            ?? max(Self.defaultSpread, found.max() ?? 0)
+        return (plain / log(9), band / log(9))
     }
 
-    /// The error of rank ⌈(n + 1) × 0.8⌉ among n. With `packGap`, those who set off on a stretch
-    /// within it of the one before make a pack, whose errors move together: n counts the packs, and
-    /// each weighs one among the errors, its members sharing that weight, as Dunn, Wasserman and
-    /// Ramdas pool groups (2023). A large pack then tells the spread no more than an athlete alone.
+    /// The error of rank ⌈(n + 1) × 0.8⌉ among n, `nil` when n is under four and the rank past
+    /// them. With `packGap`, those who set off on a stretch within it of the one before make a pack,
+    /// whose errors move together: n counts the packs, and each weighs one among the errors, its
+    /// members sharing that weight, as Dunn, Wasserman and Ramdas pool groups (2023). A large pack
+    /// then tells the spread no more than an athlete alone.
     static func conformal(_ errors: [Double], setOffs: [(stretch: Int, date: Date)], packGap: TimeInterval?)
-        -> Double
+        -> Double?
     {
         var weights = Array(repeating: 1.0, count: errors.count)
         var count = errors.count
@@ -323,7 +329,8 @@ public final class TrackEstimator {
             for pack in packs { for index in pack { weights[index] = 1 / Double(pack.count) } }
             count = packs.count
         }
-        let rank = min(Double(count), (Double(count + 1) * 0.8).rounded(.up))
+        let rank = (Double(count + 1) * 0.8).rounded(.up)
+        guard rank <= Double(count) else { return nil }
         var reached = 0.0
         for index in errors.indices.sorted(by: { errors[$0] < errors[$1] }) {
             reached += weights[index]

@@ -352,6 +352,22 @@ struct TrackEstimatorTests {
         #expect(TrackEstimator.conformal(errors, setOffs: setOffs, packGap: 2) == 0.7)
     }
 
+    /// The band's rank ⌈(n + 1) × 0.8⌉ is among the errors only from four on, packs counting once
+    /// head to head: short of it, the band falls back to the default spread.
+    @Test func takesTheBandFromFourPacksOn() {
+        let start = GeneratedRace.scheduled
+        let errors = [0.005, 0.01, 0.015, 0.02, 0.025, 0.03]
+        func setOffs(_ seconds: [Double]) -> [(stretch: Int, date: Date)] { seconds.map { (3, start + $0) } }
+        // Two packs of three; four packs, two of two and two alone.
+        let two = setOffs([0, 1, 2, 30, 31, 32])
+        let four = setOffs([0, 1, 30, 31, 60, 90])
+        #expect(TrackEstimator.conformal(errors, setOffs: two, packGap: 2) == nil)
+        #expect(TrackEstimator.conformal(errors, setOffs: four, packGap: 2) == 0.03)
+        // One by one, six athletes have it, ⌈7 × 0.8⌉ = 6, three don't.
+        #expect(TrackEstimator.conformal(errors, setOffs: two, packGap: nil) == 0.03)
+        #expect(TrackEstimator.conformal(Array(errors.prefix(3)), setOffs: Array(two.prefix(3)), packGap: nil) == nil)
+    }
+
     /// Head to head, the race starts when scheduled until the passings, as they come, tell it
     /// started later.
     @Test(arguments: [0.0, 40.0])
