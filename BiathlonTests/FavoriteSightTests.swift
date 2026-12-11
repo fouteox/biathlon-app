@@ -1,6 +1,7 @@
 import BiathlonKit
 import Foundation
 import Testing
+import UIKit
 
 @testable import Biathlon
 
@@ -71,6 +72,45 @@ import Testing
         #expect(!sight.shows(at: .below))
     }
 
+    /// Set aside once out of the race, the favourite's row lies on the board below the one they left:
+    /// below, whichever side the row they left was on, once its view lets it go.
+    @Test func aFavoriteSetAsideIsBelow() throws {
+        let sight = FavoriteSight()
+        sight.keep(try Self.pin("1"))
+        sight.shows(Self.list)
+        let view = UUID()
+        sight.appeared(view)
+        // Above the screen, then back on it.
+        sight.report(CGRect(x: 16, y: 40, width: 370, height: 66), by: view)
+        #expect(sight.shows(at: .above))
+        sight.report(CGRect(x: 16, y: 400, width: 370, height: 66), by: view)
+        #expect(sight.side == .onScreen)
+
+        sight.keep(try Self.pin("1", on: .aside))
+        // The row they left still draws them until its view lets go.
+        #expect(sight.side == .onScreen)
+        sight.lost(view)
+        #expect(sight.frame == nil)
+        #expect(sight.shows(at: .below))
+    }
+
+    /// The list to scroll for the row is the one its board lies in, as the row last told: not another
+    /// race's, open under a sheet. Another favourite's row is still to tell it.
+    @Test func theListIsTheOneTheRowLiesIn() throws {
+        let sight = FavoriteSight()
+        sight.keep(try Self.pin("1"))
+        #expect(sight.list == nil)
+        let list = UICollectionView(frame: Self.list, collectionViewLayout: UICollectionViewFlowLayout())
+        let board = StandingsBoardMeasure()
+        board.list = list
+        let view = UUID()
+        sight.appeared(view)
+        sight.report(CGRect(x: 16, y: 400, width: 370, height: 66), by: view, on: board)
+        #expect(sight.list === list)
+        sight.keep(try Self.pin("2"))
+        #expect(sight.list == nil)
+    }
+
     /// A tap asks the list for the row, and once brought, VoiceOver's focus.
     @Test func aTapBringsTheRowThenFocus() {
         let sight = FavoriteSight()
@@ -97,10 +137,10 @@ import Testing
         #expect(passed.targets == nil)
     }
 
-    private static func pin(_ bib: String, rank: Int = 2) throws -> FavoritePin {
+    private static func pin(_ bib: String, rank: Int = 2, on board: FavoritePin.Board = .main) throws -> FavoritePin {
         let race = try race()
         let athlete = try #require(race.athletes.first { $0.bib == bib })
-        return FavoritePin(athlete, rank: rank, of: race, on: .main, women: false)
+        return FavoritePin(athlete, rank: rank, of: race, on: board, women: false)
     }
 
     private static func race() throws -> LiveRace {

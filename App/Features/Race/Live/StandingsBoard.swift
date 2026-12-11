@@ -115,6 +115,7 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
             .overlay {
                 StandingsBoardPlacement(footed: hold.footed) {
                     rows(shown, ghost: false)
+                        .environment(\.standingsBoardMeasure, measured)
                         .fixedSize(horizontal: false, vertical: true)
                         .onGeometryChange(for: CGFloat.self) {
                             $0.size.height
@@ -496,6 +497,8 @@ extension EnvironmentValues {
     /// Whether a standings board draws the rows of its order before an update told in words, fading
     /// over the new one: copies of the rows, which stand for nothing.
     @Entry var standingsBoardGhost = false
+    /// The board a row lies on, which knows the list it lies in (`StandingsBoardList`).
+    @Entry var standingsBoardMeasure: StandingsBoardMeasure?
 }
 
 extension View {

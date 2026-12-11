@@ -86,12 +86,13 @@ import UIKit
         }
     }
 
-    /// Scrolls the list by `delta` points of its content, within its ends: for a row inside a board,
-    /// which a scroll to the board's id reaches only by its top, middle or bottom. In a spring unless
-    /// not `animated`, the offset set at once and its change drawn: the list's update every second
-    /// would stop a scroll view's own animation on its way, the offset left between. Whether there was
-    /// a list to scroll.
-    static func scroll(by delta: CGFloat, animated: Bool) -> Bool {
+    /// Scrolls `list` by `delta` points of its content, within its ends: for a row inside a board,
+    /// which a scroll to the board's id reaches only by its top, middle or bottom. The list the row lies
+    /// in, not the one the last board to change lies in: a race open in a sheet over another leaves two.
+    /// In a spring unless not `animated`, the offset set at once and its change drawn: the list's update
+    /// every second would stop a scroll view's own animation on its way, the offset left between.
+    /// Whether there was a list to scroll.
+    static func scroll(_ list: UICollectionView?, by delta: CGFloat, animated: Bool) -> Bool {
         guard let list else { return false }
         let insets = list.adjustedContentInset
         let lowest = -insets.top

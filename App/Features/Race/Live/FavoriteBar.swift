@@ -1,5 +1,6 @@
 import BiathlonKit
 import SwiftUI
+import UIKit
 
 /// Where the favourite's row stands on the list of a race being run, as the row and the list tell it,
 /// for the bar that stands in for it while it is off screen (`FavoriteInView`), and the tap that brings
@@ -30,6 +31,12 @@ import SwiftUI
     @ObservationIgnored private var visible: ClosedRange<Double>?
     /// The side the row last left by, where it stays while no view draws it.
     @ObservationIgnored private var lastOff = FavoriteInView.Side.below
+    /// The board the row last told its frame from, which knows the list it lies in.
+    @ObservationIgnored private weak var board: StandingsBoardMeasure?
+
+    /// The list the row lies in, to scroll for it: this race's, where a race open in a sheet over
+    /// another leaves two.
+    var list: UICollectionView? { board?.list }
 
     /// The row's frame, in `space`, while a view draws it.
     var frame: CGRect? { reports.frame }
@@ -46,13 +53,19 @@ import SwiftUI
         return FavoriteInView.scroll(centering: Self.span(frame), in: visible)
     }
 
-    /// Takes `pin` as the favourite, if it changed.
+    /// Takes `pin` as the favourite, if it changed. Set aside, their row lies below the board it left,
+    /// on whichever side that row was: there until a view of it tells where it stands.
     func keep(_ pin: FavoritePin?) {
         guard pin != self.pin else { return }
         let another = pin?.bib != self.pin?.bib
+        let setAside = pin?.board == .aside && self.pin?.board == .main
         self.pin = pin
-        guard another else { return }
-        reports = FavoriteInView.Reports()
+        if another {
+            reports = FavoriteInView.Reports()
+            board = nil
+        } else if !setAside {
+            return
+        }
         lastOff = .below
         reassess()
     }
@@ -73,8 +86,9 @@ import SwiftUI
         if reports.appeared(view) { reassess() }
     }
 
-    /// `view` tells the row's frame, in `space`.
-    func report(_ frame: CGRect, by view: UUID) {
+    /// `view` tells the row's frame, in `space`, from the `board` it lies on.
+    func report(_ frame: CGRect, by view: UUID, on board: StandingsBoardMeasure? = nil) {
+        if let board { self.board = board }
         if reports.report(frame, by: view) { reassess() }
     }
 
@@ -368,7 +382,8 @@ private struct LiveRaceBars: ViewModifier {
             proxy.scrollTo(pin.board.id, anchor: sight.side == .above ? .bottom : .top)
             try? await Task.sleep(for: .milliseconds(300))
         }
-        let scrolled = sight.centering.map { StandingsBoardList.scroll(by: $0, animated: !reduceMotion) } ?? false
+        let scrolled =
+            sight.centering.map { StandingsBoardList.scroll(sight.list, by: $0, animated: !reduceMotion) } ?? false
         if !scrolled {
             withAnimation(reduceMotion ? nil : .smooth) { proxy.scrollTo(pin.board.id, anchor: .center) }
         }
@@ -379,11 +394,14 @@ private struct LiveRaceBars: ViewModifier {
 
 /// See `favoriteRow(tracked:sight:)`. Two views of the row may be at once, as a place on the board
 /// fades from one row to another: the one in the old place fading out, which leaves last, and the one
-/// in the new place. The one that came last speaks for the row (`FavoriteInView.Reports`).
+/// in the new place. The one that came last speaks for the row (`FavoriteInView.Reports`). A view that
+/// stops tracking the row, as the favourite goes to another board or another athlete becomes it,
+/// leaves it as one that disappears does: its frame, which no longer stands for the row, goes with it.
 private struct FavoriteRowTracker: ViewModifier {
     let tracked: Bool
     let sight: FavoriteSight
     @Environment(\.standingsBoardGhost) private var ghost
+    @Environment(\.standingsBoardMeasure) private var board
     @State private var token = UUID()
     @AccessibilityFocusState private var focused: Bool
 
@@ -394,13 +412,13 @@ private struct FavoriteRowTracker: ViewModifier {
             .onGeometryChange(for: CGRect?.self) { geometry in
                 active ? geometry.frame(in: FavoriteSight.space) : nil
             } action: { frame in
-                if let frame { sight.report(frame, by: token) }
+                if let frame { sight.report(frame, by: token, on: board) }
             }
             .onAppear {
                 if active { sight.appeared(token) }
             }
             .onChange(of: active) {
-                if active { sight.appeared(token) }
+                if active { sight.appeared(token) } else { sight.lost(token) }
             }
             .onDisappear {
                 if active { sight.lost(token) }
