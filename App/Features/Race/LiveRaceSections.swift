@@ -4,16 +4,29 @@ import SwiftUI
 
 /// A race as it is run, shot by shot: who is on the range, then the standings at a timing point,
 /// the last one anyone passed until the reader picks another, in one card whose rows slide to their
-/// new places (`StandingsBoard`).
+/// new places (`StandingsBoard`). Head to head, the race order instead (`RaceOrderSection`).
 struct LiveRaceSections: View {
     let race: LiveRace
     let favorites: FavoriteSet
+    /// How the race runs, from its calendar entry: `nil` when it can't be told.
+    var format: RaceFormat? = nil
+    /// Whose race it is, which the race order's words agree with.
+    var category: RaceCategory? = nil
     /// The point the reader picked, `nil` to follow the race.
     @State private var pickedPointID: LiveRace.Point.ID?
 
     /// The point picked, as long as the race has it.
     private var point: LiveRace.Point? {
         race.points.first { $0.id == pickedPointID } ?? race.latestPoint
+    }
+
+    /// Whether the race shows in race order: a pursuit or a mass start, where a point to pick would
+    /// rank some at a point long passed and leave out those yet to reach it. Not a relay, whose
+    /// teams' rows are still to come, nor a race whose format can't be told: the standings at a
+    /// point, as before.
+    private var showsRaceOrder: Bool {
+        guard let format, format.start != .interval, format.legs == 1 else { return false }
+        return !LiveRaceOrder.isRelay(race)
     }
 
     var body: some View {
@@ -27,7 +40,9 @@ struct LiveRaceSections: View {
                 }
             }
         }
-        if let point {
+        if showsRaceOrder {
+            RaceOrderSection(race: race, favorites: favorites, category: category)
+        } else if let point {
             let standings = race.standings(at: point)
             Section {
                 Picker(
@@ -77,7 +92,7 @@ extension ResultLine {
 
 /// A row of a standings board leading to the athlete `id`, when there is one, as a list row does: a
 /// chevron at its end, grey while pressed.
-private struct BoardAthleteLink<Label: View>: View {
+struct BoardAthleteLink<Label: View>: View {
     let id: String?
     /// The athlete's screen's title until it loads.
     let name: String

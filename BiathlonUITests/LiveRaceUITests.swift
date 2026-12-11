@@ -1,6 +1,7 @@
 import XCTest
 
-/// A race being run, shot by shot: who is on the range, then the standings at the timing point picked.
+/// A race being run, shot by shot: who is on the range, then the standings at the timing point picked,
+/// or head to head the race order.
 final class LiveRaceUITests: XCTestCase {
     @MainActor func testRaceShowsTheRangeAndTheStandingsAtThePointPicked() {
         // The sample's race being run (`--sample-live`), with someone on its range as the app starts
@@ -72,6 +73,53 @@ final class LiveRaceUITests: XCTestCase {
         XCTAssertTrue(left, "No athlete left the range")
         XCTAssertTrue(reordered, "The standings never changed order")
         keepScreenshot(of: app, named: "Live race, standings at the finish")
+
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+    }
+
+    /// Head to head, the race shows in race order, with no point to pick: each row ranked by its place
+    /// among those still ranked, the ranks without gaps, and an athlete out of the race at their place,
+    /// unranked, with their status.
+    @MainActor func testHeadToHeadRaceShowsTheRaceOrder() throws {
+        // A mass start (`--sample-format`) twenty times faster: within half a minute bib 7 gives up,
+        // told DNF (`SampleLiveRace`).
+        let app = XCUIApplication.launchInEnglish(arguments: [
+            "--sample-live", "--sample-format", "mass-start", "--sample-speed", "20",
+        ])
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+
+        let rows = app.descendants(matching: .any).matching(identifier: "race-order")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        XCTAssertTrue(app.staticTexts["Race order"].exists)
+        XCTAssertFalse(app.buttons["timing-point"].exists, "A point to pick, head to head")
+
+        let out = rows.matching(NSPredicate(format: "label CONTAINS %@", "Did not finish")).firstMatch
+        XCTAssertTrue(out.waitForExistence(timeout: 90), "No athlete told out of the race")
+        keepScreenshot(of: app, named: "Live race, race order")
+
+        // From one snapshot: the ranks, from the top, those out of the race without one.
+        let list = app.collectionViews.containing(.any, identifier: "race-order").firstMatch
+        var found: [(label: String, top: CGFloat)] = []
+        func walk(_ element: any XCUIElementSnapshot) {
+            if element.identifier == "race-order" {
+                found.append((element.label, element.frame.minY))
+            } else {
+                element.children.forEach(walk)
+            }
+        }
+        walk(try list.snapshot())
+        let labels = found.sorted { $0.top < $1.top }.map(\.label)
+        XCTAssertEqual(labels.count, 10, "\(labels)")
+        let ranks = labels.compactMap { Int($0.components(separatedBy: ", ")[0]) }
+        XCTAssertEqual(ranks.first, 1, "\(labels)")
+        for (rank, next) in zip(ranks, ranks.dropFirst()) {
+            XCTAssertTrue(next == rank || next == rank + 1, "A gap from \(rank) to \(next): \(labels)")
+        }
+        let outLabels = labels.filter { $0.contains("Did not finish") }
+        XCTAssertEqual(outLabels.count, 1, "\(labels)")
+        XCTAssertEqual(ranks.count, labels.count - outLabels.count, "\(labels)")
 
         try app.performAccessibilityAudit(for: Self.auditTypes)
     }

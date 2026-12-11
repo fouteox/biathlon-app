@@ -687,6 +687,63 @@
         }
       }
     },
+    "Did not finish": {
+      "comment": "The status of an athlete who gave up during a race being run.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufgegeben"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abandon"
+          }
+        }
+      }
+    },
+    "Did not start": {
+      "comment": "The status of an athlete on the start list of a race being run who didn't start.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht gestartet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non partant"
+          }
+        }
+      }
+    },
+    "didNotStart.woman": {
+      "comment": "The status of a woman on the start list of a race being run who didn't start.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht gestartet"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Did not start"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non partante"
+          }
+        }
+      }
+    },
     "Discipline": {
       "localizations": {
         "de": {
@@ -699,6 +756,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Épreuve"
+          }
+        }
+      }
+    },
+    "Disqualified": {
+      "comment": "The status of an athlete disqualified from a race being run.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disqualifiziert"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disqualifié"
+          }
+        }
+      }
+    },
+    "disqualified.woman": {
+      "comment": "The status of a woman disqualified from a race being run.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disqualifiziert"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disqualified"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disqualifiée"
           }
         }
       }
@@ -1001,6 +1098,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tour ou tir"
+          }
+        }
+      }
+    },
+    "Lapped": {
+      "comment": "The status of an athlete lapped by the leader, and so out of a pursuit being run.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Überrundet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doublé"
+          }
+        }
+      }
+    },
+    "lapped.woman": {
+      "comment": "The status of a woman lapped by the leader, and so out of a pursuit being run.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Überrundet"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lapped"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doublée"
           }
         }
       }
@@ -1515,6 +1652,23 @@
         }
       }
     },
+    "No time yet": {
+      "comment": "In a race being run, an athlete not yet timed at any point.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch keine Zeit"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas encore de temps"
+          }
+        }
+      }
+    },
     "Not ranked": {
       "localizations": {
         "de": {
@@ -1736,6 +1890,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Course annulée"
+          }
+        }
+      }
+    },
+    "Race order": {
+      "comment": "Header of a pursuit or a mass start being run, everyone in the order they race in.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reihenfolge im Rennen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordre de course"
           }
         }
       }
