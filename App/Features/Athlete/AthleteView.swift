@@ -129,9 +129,11 @@ struct AthleteView: View {
                 if let nation = bio.nation {
                     // The nation opens on the athlete's standings, the men's when the IBU gives no gender.
                     NavigationLink(
-                        Nation.namedTitle(nation),
                         value: Route.nation(
-                            code: nation, category: bio.gender?.category ?? .men, circuit: nationCircuit))
+                            code: nation, category: bio.gender?.category ?? .men, circuit: nationCircuit)
+                    ) {
+                        Text.namedNation(nation)
+                    }
                 }
                 if let article = wikipedia.state.value?.article(preferring: Locale.preferredLanguages) {
                     Link("Wikipedia", destination: article)

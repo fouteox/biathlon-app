@@ -31,12 +31,18 @@ struct TVCoverageSection: View {
             LabeledContent {
                 Link(coverage.broadcaster, destination: coverage.url)
             } label: {
+                // By the country's name alone, whose flag would say it twice.
                 Text(verbatim: Self.name(of: listing.country))
+                    .accessibilityLabel(Self.countryName(listing.country))
             }
         }
     }
 
     private static func name(of country: String) -> String {
-        Nation.titled(Locale.current.localizedString(forRegionCode: country) ?? country, region: country)
+        Nation.titled(countryName(country), region: country)
+    }
+
+    private static func countryName(_ country: String) -> String {
+        Locale.current.localizedString(forRegionCode: country) ?? country
     }
 }

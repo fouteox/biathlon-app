@@ -14,7 +14,7 @@ struct NewsView: View {
     var body: some View {
         PressList(state: loader.state, retry: load)
             .refreshable { await load() }
-            .navigationTitle(subject.title)
+            .navigationTitle(Text(verbatim: subject.title).accessibilityLabel(subject.spokenTitle))
             .pressSubtitle(subject != .biathlon)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -74,6 +74,7 @@ struct PressList: View {
         Section {
             NavigationLink(value: Route.news(team)) {
                 Text("Team news · \(team.title)")
+                    .accessibilityLabel(Text("Team news · \(team.spokenTitle)"))
             }
         }
     }

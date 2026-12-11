@@ -22,6 +22,15 @@ enum NewsSubject: Hashable {
         }
     }
 
+    /// The title as VoiceOver reads it: a team's by its nation's name alone, whose flag would say the
+    /// name twice. An event's flag tells the country of its place, which its name doesn't.
+    var spokenTitle: String {
+        switch self {
+        case .team(let nation, _, _): Nation.localizedName(nation)
+        default: title
+        }
+    }
+
     /// The articles, in the language picked for the press. A team's search names the athletes of
     /// its nation in the standings, which it loads first.
     func headlines(ibu: IBUClient, news: NewsClient, in language: PressLanguage) async throws -> [Headline] {
