@@ -59,7 +59,9 @@ struct RaceView: View {
                 }
                 // Once the race being run tells more than the results, which it does sooner.
                 if isLive, live.tellsMoreThanResults {
-                    LiveRaceSections(race: live, favorites: FavoriteSet(favorites))
+                    LiveRaceSections(
+                        race: live, favorites: FavoriteSet(favorites), format: RaceFormat(competition),
+                        category: competition.category)
                 } else if !results.rows.isEmpty {
                     Section {
                         ForEach(results.standings) { row in
