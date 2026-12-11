@@ -4,8 +4,8 @@ import Testing
 @testable import Biathlon
 
 /// The track's layout: folded, dots stacked three rows high at most, packs in numbered pills; unfolded, a
-/// line for each lap; names that never cover nor touch one another, and the glide from one estimate to
-/// the next.
+/// line for each lap, its own packs; names that never cover nor touch one another, and the glide from one
+/// estimate to the next.
 struct TrackFrameTests {
     static func dot(_ id: String, x: CGFloat, row: Int = 0, favorite: Bool = false) -> TrackDot {
         TrackDot(
@@ -178,6 +178,36 @@ struct TrackFrameTests {
         let two = halfway.dots.filter { $0.id == "2" }
         #expect(two.map(\.point.x) == [(before.dots[1].point.x + after.dots[1].point.x) / 2])
         #expect(two.map(\.opacity) == [1])
+    }
+
+    /// Unfolded, a pack belongs to its lap's line: the same group a lap on is a new pack there, fading
+    /// in rather than gliding down from the line above, where the one it was fades out.
+    @Test func keepsAPackToItsLapsLine() throws {
+        let geometry = TrackLapsGeometry(width: 330, lead: 40, laps: 3, lapKm: 3.3)
+        func packs(lap: Int, km: Double) -> [TrackPack] {
+            let group = (1...6).map { id in
+                TrackDot(
+                    id: String(id), point: CGPoint(x: geometry.x(inLap: km) + CGFloat(id), y: geometry.baseline(lap)),
+                    favorite: false, leader: false, estimated: true, radius: TrackLapsGeometry.radius, line: lap)
+            }
+            return TrackFrame.packs(of: group, on: geometry.line(lap), selection: nil, previous: [])
+        }
+        var before = TrackFrame()
+        before.packs = packs(lap: 1, km: 3.2)
+        var after = TrackFrame()
+        after.packs = packs(lap: 2, km: 0.1)
+        let was = try #require(before.packs.first)
+        let now = try #require(after.packs.first)
+        #expect(was.line.lap == 1)
+        #expect(now.line.lap == 2)
+        let halfway = after.glided(from: before, share: 0.5)
+        #expect(halfway.packs.count == 2)
+        let coming = try #require(halfway.packs.first { $0.line.lap == 2 })
+        #expect(coming.minX == now.minX)
+        #expect(coming.opacity == 0.5)
+        let going = try #require(halfway.packs.first { $0.line.lap == 1 })
+        #expect(going.minX == was.minX)
+        #expect(going.opacity == 0.5)
     }
 
     /// Unfolded, a name stacks over the dots of its own lap's line, not over those of the lap above,

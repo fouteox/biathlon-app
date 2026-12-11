@@ -241,7 +241,8 @@ final class TrackModel {
             case .unfolded:
                 drawing.current = TrackFrame(
                     laps: onTrack, names: names, favorites: favorites, leader: leader, labelled: labelled,
-                    geometry: lapsGeometry(width: width, lead: lead), memory: drawing.memory, measure: measure)
+                    selection: selection, geometry: lapsGeometry(width: width, lead: lead),
+                    previous: drawing.current, memory: drawing.memory, measure: measure)
             }
             drawing.estimate = (now, width, lead, selection)
         }

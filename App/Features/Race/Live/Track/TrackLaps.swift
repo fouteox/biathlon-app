@@ -44,6 +44,11 @@ struct TrackLapsGeometry: Hashable {
         Self.top + CGFloat(min(max(lap, 1), laps) - 1) * gap
     }
 
+    /// The line of `lap`, its dots stacked over it as high as `maxRow`.
+    func line(_ lap: Int) -> TrackLine {
+        TrackLine(y: baseline(lap), rowSpacing: Self.rowSpacing, maxRow: maxRow, radius: Self.radius, lap: lap)
+    }
+
     /// The range at the end of `lap`, past its line; past the last, the finish.
     func range(_ lap: Int) -> CGPoint {
         CGPoint(x: right + 12, y: baseline(lap))
@@ -87,15 +92,17 @@ struct TrackLapsGeometry: Hashable {
 
 extension TrackFrame {
     /// Each athlete where `placements` puts them on the unfolded track: on their lap's line, stacked
-    /// where they would overlap, the leader and the favourites on top; on a range in a block past its
-    /// mark, by bib, smaller where more than nine shoot; on a penalty loop around it. Those waiting,
-    /// through or out of the race not drawn. `labelled` tells the dots that get a name, from `names`,
-    /// over their stack on their lap's line or under it, clear of the course's marks; `memory` keeps
-    /// each name where it was until another place is clearly better, and `measure` a name's size.
+    /// where they would overlap, the leader and the favourites on top, more than its rows show apart a
+    /// pack on that line, as on the folded one; on a range in a block past its mark, by bib, smaller
+    /// where more than nine shoot; on a penalty loop around it. Those waiting, through or out of the
+    /// race not drawn. `previous` keeps each lap's packs until they clearly break up. `labelled` tells
+    /// the dots that get a name, from `names`, over their stack on their lap's line or under it, clear
+    /// of the course's marks; `memory` keeps each name where it was until another place is clearly
+    /// better, and `measure` a name's size.
     init(
         laps placements: [String: TrackPlacement], names: [String: String], favorites: Set<String>, leader: String?,
-        labelled: [String], geometry: TrackLapsGeometry, memory: TrackLabelMemory,
-        measure: (TrackLabelText) -> CGSize
+        labelled: [String], selection: String?, geometry: TrackLapsGeometry, previous: TrackFrame?,
+        memory: TrackLabelMemory, measure: (TrackLabelText) -> CGSize
     ) {
         func dot(_ bib: String, _ placement: TrackPlacement, at point: CGPoint, radius: CGFloat) -> TrackDot {
             TrackDot(
@@ -118,21 +125,26 @@ extension TrackFrame {
             (Int(first.bib) ?? .max, first.bib) < (Int(second.bib) ?? .max, second.bib)
         }
         var dots: [TrackDot] = []
+        var packs: [TrackPack] = []
         let room = geometry.width - geometry.right - 26
         for lap in 1...geometry.laps {
-            let baseline = geometry.baseline(lap)
+            let line = geometry.line(lap)
             let course = onCourse[lap] ?? []
             let rows = Self.rows(
                 course.map {
                     ($0.bib, geometry.x(inLap: $0.placement.kmInLap), favorites.contains($0.bib) || $0.bib == leader)
                 },
-                spacing: TrackLapsGeometry.rowSpacing, maxRow: geometry.maxRow)
-            dots += course.map { bib, placement in
-                let point = CGPoint(
-                    x: geometry.x(inLap: placement.kmInLap),
-                    y: baseline - CGFloat(rows[bib] ?? 0) * TrackLapsGeometry.rowSpacing)
-                return dot(bib, placement, at: point, radius: TrackLapsGeometry.radius)
+                on: line)
+            let placed = course.map { bib, placement in
+                let point = CGPoint(x: geometry.x(inLap: placement.kmInLap), y: line.y(row: rows[bib] ?? 0))
+                return dot(bib, placement, at: point, radius: line.radius)
             }
+            // A lap's packs from its own before: one on the lap ahead is never the same.
+            let packed = Self.packs(
+                of: placed, on: line, selection: selection,
+                previous: previous?.packs.filter { $0.line.lap == lap }.map(\.members) ?? [])
+            packs += packed
+            dots += Self.dots(placed, on: packed)
             // A block past the range's mark, a column of three at a time, of four and smaller once crowded.
             let shooting = (onRange[lap] ?? []).sorted(by: byBib)
             let crowded = shooting.count > TrackLapsGeometry.crowded
@@ -160,6 +172,7 @@ extension TrackFrame {
         }
         self.init()
         self.dots = dots
+        self.packs = packs
         let named = labelled.compactMap { id in dots.first { $0.id == id } }.map { dot in
             (dot: dot, text: TrackLabelText(name: names[dot.id] ?? dot.id, favorite: dot.favorite, leader: dot.leader))
         }

@@ -4,7 +4,7 @@ import os
 
 /// Where everyone is on the course, above the standings: a dot for each athlete placed by
 /// `TrackEstimator` between the timing points, the ranges marked with how many shoot there. Where more
-/// ski together than three rows show apart on the folded line, a numbered pill; the leader and the
+/// ski together than a line's rows show apart, a numbered pill on that line; the leader and the
 /// favourite furthest along named above. A tap on a dot or a pill tells who it is and how sure their
 /// place is, « estimé · à 20 m près », in the line beneath.
 ///
@@ -567,24 +567,26 @@ extension GraphicsContext {
         }
     }
 
-    /// A pack: a pill three rows high along the group, within the track `trackWidth` wide, its count in
-    /// it, low enough that the dots on its top row leave it legible.
+    /// A pack: a pill on its line as high as the line's rows along the group, within the track
+    /// `trackWidth` wide, its count in it, low enough that the dots on its top row leave it legible.
     private func drawPack(_ pack: TrackPack, within trackWidth: CGFloat) {
-        let radius = TrackGeometry.radius
-        let lineY = TrackGeometry.lineY
+        let line = pack.line
+        let radius = line.radius
         let count = resolve(
             Text(verbatim: "\(pack.members.count)")
                 .font(.system(size: 10, weight: .semibold).monospacedDigit())
                 .foregroundStyle(TrackStyle.text))
-        let height = 2 * TrackGeometry.rowSpacing + 2 * radius
+        let rows = CGFloat(line.maxRow) * line.rowSpacing
+        let height = rows + 2 * radius
         let width = max(pack.maxX - pack.minX + 2 * radius, count.measure(in: CGSize(width: 60, height: 20)).width + 10)
         let midX = min(max((pack.minX + pack.maxX) / 2, width / 2), trackWidth - width / 2)
-        let frame = CGRect(x: midX - width / 2, y: lineY + radius - height, width: width, height: height)
+        let frame = CGRect(x: midX - width / 2, y: line.y + radius - height, width: width, height: height)
         let pill = Path(roundedRect: frame, cornerRadius: radius + 1)
         fill(pill, with: .color(TrackStyle.card))
         fill(pill, with: .color(TrackStyle.others.opacity(0.22)))
         stroke(pill, with: .color(TrackStyle.others.opacity(0.8)), lineWidth: 1.2)
-        draw(count, at: CGPoint(x: frame.midX, y: lineY - 4.5), anchor: .center)
+        // Halfway between the top row's dots and the pill's foot, a hair higher.
+        draw(count, at: CGPoint(x: frame.midX, y: line.y + radius - rows / 2 - 0.5), anchor: .center)
     }
 
     private func drawCaption(_ string: String, at point: CGPoint, anchor: UnitPoint, faint: Bool = false) {

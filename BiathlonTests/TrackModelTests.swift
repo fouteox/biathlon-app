@@ -159,6 +159,59 @@ struct TrackModelTests {
         }
     }
 
+    /// Unfolded, more skiing together than a lap's rows show apart make a pack on that lap's line, as on
+    /// the folded one: a pill on the second lap's line, the leader, the favourite and the athlete tapped
+    /// still dots on its top row, the others hidden in it, where a tap still finds one.
+    @Test func packsADenseGroupOnItsLapsLine() throws {
+        let model = try Self.model()
+        let start = Int64((Self.now.timeIntervalSince1970 - 400) * 1_000)
+        let athletes = (1...7).map { bib in
+            """
+            {"bib": "\(bib)", "name": "ATHLETE \(bib).", "nation": "\(bib == 4 ? "FRA" : "NOR")", "start": \(start),
+             "passings": [
+               {"point": "I1", "time": 300000, "rank": \(bib), "behind": 0},
+               {"point": "ST1", "time": 350000, "rank": \(bib), "behind": 0},
+               {"point": "I2", "time": 395000, "rank": \(bib), "behind": 0}
+             ],
+             "shootings": [{"lane": \(bib), "penalties": 0, "done": true}]}
+            """
+        }
+        let json = """
+            {
+              "points": [
+                {"id": "I1", "kind": "split", "km": 1.65},
+                {"id": "ST1", "kind": "shooting"},
+                {"id": "I2", "kind": "split", "km": 4.95},
+                {"id": "ST2", "kind": "shooting"},
+                {"id": "I3", "kind": "split", "km": 8.25},
+                {"id": "finish", "kind": "finish"}
+              ],
+              "athletes": [\(athletes.joined(separator: ","))]
+            }
+            """
+        var race = try JSONDecoder().decode(LiveRace.self, from: Data(json.utf8))
+        race.updatedAt = Self.now
+        model.update(race, favorites: FavoriteSet(athleteIDs: [], nations: ["FRA"]), at: Self.now)
+        let frame = model.frame(.unfolded, at: Self.now, width: 330, lead: 40, selection: "6", glides: false) { _ in
+            CGSize(width: 60, height: 16)
+        }
+        let geometry = model.lapsGeometry(width: 330, lead: 40)
+        let pack = try #require(frame.packs.first)
+        #expect(frame.packs.count == 1)
+        #expect(pack.line == geometry.line(2))
+        #expect(pack.members == Set((1...7).map(String.init)))
+        #expect(pack.hidden == ["2", "3", "5", "7"])
+        let dots = Dictionary(frame.dots.map { ($0.id, $0) }) { first, _ in first }
+        let shown = try ["1", "4", "6"].map { try #require(dots[$0]) }
+        #expect(shown.allSatisfy { $0.opacity == 1 && $0.point.y == geometry.line(2).y(row: geometry.maxRow) })
+        #expect(Set(shown.map(\.point.x)).count == 3)
+        #expect(pack.hidden.allSatisfy { dots[$0]?.opacity == 0 })
+        // A tap on the pill's foot finds one it stands for.
+        let tapped = model.drawn(.unfolded)?.athlete(
+            near: CGPoint(x: (pack.minX + pack.maxX) / 2, y: geometry.baseline(2)))
+        #expect(tapped.map(pack.hidden.contains) == true)
+    }
+
     /// Unfolded, VoiceOver hears how many are on each lap, every lap told, as the lines show them;
     /// folded, none.
     @Test func tellsEveryLapUnfolded() throws {
