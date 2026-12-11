@@ -1,0 +1,143 @@
+{
+  "type": "race",
+  "updatedAt": 1796999680920,
+  "race": {
+    "points": [
+      {"id": "I12N", "kind": "split", "km": 0.7},
+      {"id": "I14N", "kind": "split", "km": 1.5},
+      {"id": "R1SN", "kind": "split", "km": 3.203},
+      {"id": "I1SN", "kind": "shooting", "shooting": 1, "km": 3.333},
+      {"id": "I22N", "kind": "split", "km": 4.033},
+      {"id": "I24N", "kind": "split", "km": 4.833},
+      {"id": "R2SN", "kind": "split", "km": 6.536},
+      {"id": "I2SN", "kind": "shooting", "shooting": 2, "km": 6.666},
+      {"id": "I32N", "kind": "split", "km": 7.366},
+      {"id": "I34N", "kind": "split", "km": 8.166},
+      {"id": "FINN", "kind": "finish", "km": 9.999}
+    ],
+    "athletes": [
+      {
+        "bib": "1", "ibuId": "BTCZE00000000021", "name": "NOVAK Petr", "shortName": "NOVAK P.", "nation": "CZE", "start": 1796994930000,
+        "passings": [
+          {"point": "I12N", "time": 116300, "rank": 2, "behind": 2700},
+          {"point": "I14N", "time": 235700, "rank": 2, "behind": 5000},
+          {"point": "R1SN", "time": 453000, "rank": 3, "behind": 12600},
+          {"point": "I1SN", "time": 511100, "rank": 3, "behind": 18500},
+          {"point": "I22N", "time": 627900, "rank": 3, "behind": 30700},
+          {"point": "I24N", "time": 746600, "rank": 3, "behind": 36500},
+          {"point": "R2SN", "time": 964700, "rank": 3, "behind": 49900},
+          {"point": "I2SN", "time": 1042700, "rank": 3, "behind": 83100},
+          {"point": "I32N", "time": 1151800, "rank": 3, "behind": 86000},
+          {"point": "I34N", "time": 1268800, "rank": 2, "behind": 89000},
+          {"point": "FINN", "time": 1462600, "rank": 2, "behind": 87200}
+        ],
+        "shootings": [
+          {"lane": 9, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true, "arrival": 1796995395879, "departure": 1796995431384},
+          {"lane": 18, "shots": [true, true, true, true, false], "targets": [true, true, true, true, false], "penalties": 1, "done": true, "arrival": 1796995903154, "departure": 1796995940544}
+        ]
+      },
+      {
+        "bib": "2", "ibuId": "BTGER00000000022", "name": "BERG Max", "shortName": "BERG M.", "nation": "SWE", "start": 1796994960000,
+        "passings": [
+          {"point": "I12N", "time": 122800, "rank": 5, "behind": 9200},
+          {"point": "I14N", "time": 243300, "rank": 4, "behind": 12600},
+          {"point": "R1SN", "time": 459300, "rank": 4, "behind": 18900},
+          {"point": "I1SN", "time": 511800, "rank": 4, "behind": 19200},
+          {"point": "I22N", "time": 631900, "rank": 4, "behind": 34700},
+          {"point": "I24N", "time": 752900, "rank": 4, "behind": 42800},
+          {"point": "R2SN", "time": 970500, "rank": 4, "behind": 55700},
+          {"point": "I2SN", "time": 1030700, "rank": 2, "behind": 71100},
+          {"point": "I32N", "time": 1148100, "rank": 2, "behind": 82300},
+          {"point": "I34N", "time": 1277500, "rank": 3, "behind": 97700},
+          {"point": "FINN", "time": 1484800, "rank": 3, "behind": 109400}
+        ],
+        "shootings": [
+          {"lane": 1, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true, "arrival": 1796995436140, "departure": 1796995465660},
+          {"lane": 16, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true, "arrival": 1796995941521, "departure": 1796995978703}
+        ]
+      },
+      {
+        "bib": "3", "ibuId": "BTNOR00000000023", "name": "HOLM Jon", "shortName": "HOLM J.", "nation": "CRO", "start": 1796994990000, "irm": "DNS",
+        "passings": [],
+        "shootings": []
+      },
+      {
+        "bib": "4", "ibuId": "BTFRA00000000024", "name": "ROUX Paul", "shortName": "ROUX P.", "nation": "ITA", "start": 1796995020000,
+        "passings": [
+          {"point": "I12N", "time": 121800, "rank": 4, "behind": 8200},
+          {"point": "I14N", "time": 239800, "rank": 3, "behind": 9100},
+          {"point": "R1SN", "time": 452300, "rank": 2, "behind": 11900},
+          {"point": "I1SN", "time": 500800, "rank": 2, "behind": 8200},
+          {"point": "I22N", "time": 613700, "rank": 2, "behind": 16500},
+          {"point": "I24N", "time": 737300, "rank": 2, "behind": 27200},
+          {"point": "R2SN", "time": 959800, "rank": 2, "behind": 45000},
+          {"point": "I2SN", "time": 1073100, "rank": 4, "behind": 113500},
+          {"point": "I32N", "time": 1190400, "rank": 4, "behind": 124600},
+          {"point": "I34N", "time": 1312400, "rank": 4, "behind": 132600},
+          {"point": "FINN", "time": 1518800, "rank": 4, "behind": 143400}
+        ],
+        "shootings": [
+          {"lane": 3, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true, "arrival": 1796995486602, "departure": 1796995513186},
+          {"lane": 18, "shots": [true, true, false, false, false], "targets": [true, true, false, false, false], "penalties": 3, "done": true, "arrival": 1796995989114, "departure": 1796996012820}
+        ]
+      },
+      {
+        "bib": "40", "ibuId": "BTNOR00000000025", "name": "LIE Ola", "shortName": "LIE O.", "nation": "SWE", "start": 1796996100000,
+        "passings": [
+          {"point": "I12N", "time": 113600, "rank": 1, "behind": 0},
+          {"point": "I14N", "time": 230700, "rank": 1, "behind": 0},
+          {"point": "R1SN", "time": 440400, "rank": 1, "behind": 0},
+          {"point": "I1SN", "time": 492600, "rank": 1, "behind": 0},
+          {"point": "I22N", "time": 597200, "rank": 1, "behind": 0},
+          {"point": "I24N", "time": 710100, "rank": 1, "behind": 0},
+          {"point": "R2SN", "time": 914800, "rank": 1, "behind": 0},
+          {"point": "I2SN", "time": 959600, "rank": 1, "behind": 0},
+          {"point": "I32N", "time": 1065800, "rank": 1, "behind": 0},
+          {"point": "I34N", "time": 1179800, "rank": 1, "behind": 0},
+          {"point": "FINN", "time": 1375400, "rank": 1, "behind": 0}
+        ],
+        "shootings": [
+          {"lane": 1, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true, "arrival": 1796996556638, "departure": 1796996586685},
+          {"lane": 20, "shots": [true, true, true, true, true], "targets": [true, true, true, true, true], "penalties": 0, "done": true, "arrival": 1796997024484, "departure": 1796997047596}
+        ]
+      },
+      {
+        "bib": "89", "ibuId": "BTITA00000000026", "name": "ROSSI Luca", "shortName": "ROSSI L.", "nation": "KOR", "start": 1796997570000, "irm": "DNF",
+        "passings": [
+          {"point": "I12N", "time": 121700, "rank": 3, "behind": 8100},
+          {"point": "I14N", "time": 259300, "rank": 6, "behind": 28600},
+          {"point": "R1SN", "time": 485300, "rank": 5, "behind": 44900},
+          {"point": "I1SN", "time": 575900, "rank": 6, "behind": 83300},
+          {"point": "I22N", "time": 697500, "rank": 6, "behind": 100300},
+          {"point": "I24N", "time": 831400, "rank": 6, "behind": 121300},
+          {"point": "R2SN", "time": 1079800, "rank": 6, "behind": 165000},
+          {"point": "I2SN", "time": 1163800, "rank": 6, "behind": 204200}
+        ],
+        "shootings": [
+          {"lane": 12, "shots": [false, true, true, true, true], "targets": [true, true, true, true, false], "penalties": 1, "done": true, "arrival": 1796998064978, "departure": 1796998111128},
+          {"lane": 18, "shots": [true, true, true, true, false], "targets": [false, true, true, true, true], "penalties": 1, "done": true, "arrival": 1796998658416, "departure": 1796998692357}
+        ]
+      },
+      {
+        "bib": "105", "ibuId": "BTKOR00000000027", "name": "KIM Joon", "shortName": "KIM J.", "nation": "DEN", "start": 1796998050000,
+        "passings": [
+          {"point": "I12N", "time": 132900, "rank": 6, "behind": 19300},
+          {"point": "I14N", "time": 259200, "rank": 5, "behind": 28500},
+          {"point": "R1SN", "time": 488800, "rank": 6, "behind": 48400},
+          {"point": "I1SN", "time": 569100, "rank": 5, "behind": 76500},
+          {"point": "I22N", "time": 695800, "rank": 5, "behind": 98600},
+          {"point": "I24N", "time": 829700, "rank": 5, "behind": 119600},
+          {"point": "R2SN", "time": 1069700, "rank": 5, "behind": 154900},
+          {"point": "I2SN", "time": 1146700, "rank": 5, "behind": 187100},
+          {"point": "I32N", "time": 1273900, "rank": 5, "behind": 208100},
+          {"point": "I34N", "time": 1408900, "rank": 5, "behind": 229100},
+          {"point": "FINN", "time": 1630400, "rank": 5, "behind": 255000}
+        ],
+        "shootings": [
+          {"lane": 3, "shots": [true, true, false, true, true], "targets": [true, true, false, true, true], "penalties": 1, "done": true, "arrival": 1796998568035, "departure": 1796998584705},
+          {"lane": 16, "shots": [true, true, true, true, false], "targets": [true, true, true, true, false], "penalties": 1, "done": true, "arrival": 1796999127818, "departure": 1796999157152}
+        ]
+      }
+    ]
+  }
+}

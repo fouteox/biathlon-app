@@ -53,6 +53,19 @@ struct LiveRaceTests {
         #expect(race.updatedAt == nil)
     }
 
+    /// When the server first knew an athlete out of the race, in milliseconds since 1970; absent
+    /// otherwise, and from a race the server kept before it dated them.
+    @Test func anAthleteOutOfTheRaceTellsSinceWhen() throws {
+        let fixture = try Self.fixture()
+        #expect(fixture.race.athletes.map(\.outAt) == [nil, nil, nil, Date(timeIntervalSince1970: 1_796_909_190)])
+        #expect(fixture.fromResults.flatMap(\.update.athletes).allSatisfy { $0.outAt == nil })
+        let athlete = try JSONDecoder().decode(
+            LiveRace.Athlete.self,
+            from: Data(
+                #"{"bib":"7","name":"X","irm":"DNF","outAt":1796909190500,"passings":[],"shootings":[]}"#.utf8))
+        #expect(athlete.outAt == Date(timeIntervalSince1970: 1_796_909_190.5))
+    }
+
     /// The live feed times each shooting from the range's entry to its exit, in milliseconds since 1970.
     @Test func shootingsTellTheirTimesOnTheRange() throws {
         let martin = try Self.fixture().race.athletes[0]

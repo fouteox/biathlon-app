@@ -241,7 +241,7 @@
             return Circuit.allCases.lazy.flatMap { Self.events(of: season, circuit: $0) }.first { $0.id == id }
         }
 
-        private func race(id: String) -> Race? {
+        func race(id: String) -> Race? {
             event(id: Competition.eventID(ofRace: id)).flatMap { races(of: $0).first { $0.id == id } }
         }
 

@@ -45,6 +45,41 @@ struct ServerClientTests {
         }
     }
 
+    /// The race the server keeps, as the WebSocket's first message has it: `Fixtures/stored-sprint.json`.
+    @Test func readsTheRaceTheServerKeeps() async throws {
+        let url = try #require(
+            Bundle.module.url(forResource: "stored-sprint", withExtension: "json", subdirectory: "Fixtures"))
+        let server = ServerStub([
+            "GET /v1/races/BT2627SWRLCP03SMSP/race": [.init(200, try String(contentsOf: url, encoding: .utf8))]
+        ])
+        let race = try #require(try await server.client.storedRaces.race(raceID: "BT2627SWRLCP03SMSP"))
+        #expect(race.points.count == 11)
+        #expect(race.athletes.map(\.bib) == ["1", "2", "3", "4", "40", "89", "105"])
+        #expect(race.updatedAt == Date(timeIntervalSince1970: 1_796_999_680.92))
+    }
+
+    /// A race the server never kept, or knows nothing of yet: nothing to replay.
+    @Test func aRaceNeverKeptIsNone() async throws {
+        let server = ServerStub([
+            "GET /v1/races/R1/race": [.init(404, #"{"error":"nothing known of this race yet"}"#)],
+            "GET /v1/races/R2/race": [.init(429, #"{"error":"too many requests"}"#)],
+            "GET /v1/races/R3/race": [
+                .init(200, #"{"type":"athletes","athletes":[],"updatedAt":1796999680920}"#)
+            ],
+        ])
+        #expect(try await server.client.storedRace(raceID: "R1") == nil)
+        let refused = await #expect(throws: ServerError.self) { try await server.client.storedRace(raceID: "R2") }
+        guard case .http(429, "too many requests"?) = refused else {
+            Issue.record("Unexpected error \(String(describing: refused))")
+            return
+        }
+        let unread = await #expect(throws: ServerError.self) { try await server.client.storedRace(raceID: "R3") }
+        guard case .decoding("v1/races/R3/race", _) = unread else {
+            Issue.record("Unexpected error \(String(describing: unread))")
+            return
+        }
+    }
+
     @Test func findsTheOpenChannelOfTheEnvironment() async throws {
         let server = ServerStub([
             "GET /v1/races/R1/channels/sandbox": [

@@ -38,6 +38,27 @@
         }
     }
 
+    extension StoredRaceSource {
+        /// The races of `IBUClient.sample(now:)`'s calendar as the server keeps them once run, without
+        /// the server: each race begun by `now`, as far as it went, run as `SampleLiveRace` runs it, a
+        /// pursuit or a mass start head to head. Any other race, `nil`, as on the server.
+        public static func sample(now: Date) -> StoredRaceSource {
+            let circuits = SampleCircuits(now: now)
+            return StoredRaceSource { raceID in circuits.keptRace(id: raceID) }
+        }
+    }
+
+    extension SampleCircuits {
+        /// The race of `id` as the server keeps it, once begun by `now`, as far as it went: run as
+        /// `SampleLiveRace` runs it, head to head as its format has it.
+        func keptRace(id: String) -> LiveRace? {
+            guard var race = race(id: id), race.start <= now else { return nil }
+            race.headToHead = race.raceFormat.map { $0.start != .interval } ?? false
+            let run = SampleLiveRace(race)
+            return run.race(at: min(run.end, now), kept: true)
+        }
+    }
+
     /// The sample's live race as it is run, the same on every run. One at a time, its athletes start
     /// 20 seconds apart, in the order of the standings, for as many laps, as long, as its calendar
     /// entry's format has them, 4 km failing it, timed halfway, each athlete a little slower than the
@@ -103,8 +124,17 @@
         /// When a shot is fired, after the athlete reaches the range.
         static func shotTime(_ shot: Int) -> TimeInterval { 8 + 4 * TimeInterval(shot) }
 
-        /// The race as it is at `date`.
-        func race(at date: Date) -> LiveRace {
+        /// When the race last changes: the last finish, or the last athlete told out of the race.
+        var end: Date {
+            runs.flatMap { run in
+                run.passings.map(\.at) + run.shootings.map(\.leave) + [run.out?.told].compactMap(\.self)
+            }.max() ?? start
+        }
+
+        /// The race as it is at `date`. `kept`, as the server keeps it, tells what the IBU's live feed
+        /// tells and the server adds: when each athlete reached each range and left it, and when the
+        /// server first knew them out of the race (`outAt`).
+        func race(at date: Date, kept: Bool = false) -> LiveRace {
             // Each point's race times so far, fastest first, which rank its passings.
             var times: [String: [Int64]] = [:]
             for run in runs {
@@ -113,12 +143,15 @@
                 }
             }
             for point in times.keys { times[point]?.sort() }
+            /// To the millisecond, as the server tells a date.
+            func told(_ date: Date) -> Date { Date(millisecondsSince1970: date.millisecondsSince1970) }
             let athletes = zip(athletes, runs).enumerated().map { index, pair in
                 let (athlete, run) = pair
                 return LiveRace.Athlete(
                     bib: String(index + 1), athleteID: athlete.id, name: athlete.name, shortName: athlete.shortName,
                     nation: athlete.nation, start: headToHead ? nil : run.start,
                     irm: run.out.flatMap { $0.told <= date ? $0.irm : nil },
+                    outAt: run.out.flatMap { kept && $0.told <= date ? told($0.told) : nil },
                     passings: run.passings.filter { $0.at <= date }.map { passing in
                         let time = milliseconds(of: run, to: passing.at)
                         let fastest = times[passing.point] ?? [time]
@@ -129,9 +162,11 @@
                     shootings: run.shootings.filter { $0.arrival <= date }.map { shooting in
                         let fired = shooting.shots.filter { $0.at <= date }.map { $0.hit }
                         let targets = shooting.shots.map { $0.at <= date && $0.hit }
+                        let done = shooting.leave <= date
                         return LiveRace.Shooting(
                             lane: shooting.lane, shots: fired, targets: targets, penalties: targets.count { !$0 },
-                            done: shooting.leave <= date)
+                            done: done, arrival: kept ? told(shooting.arrival) : nil,
+                            departure: kept && done ? told(shooting.leave) : nil)
                     })
             }
             return LiveRace(points: points, athletes: athletes, updatedAt: date)

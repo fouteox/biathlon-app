@@ -52,6 +52,9 @@ public struct ResultRow: Decodable, Identifiable, Hashable, Sendable {
     public var id: String { "\(teamID ?? "")-\(athleteID ?? name)-\(leg ?? 0)" }
 
     public let athleteID: String?
+    /// The bib, as the live race writes it: a relay team's for its row, "3", and a leg's for theirs,
+    /// "3-2".
+    public let bib: String?
     public let isTeam: Bool
     public let teamID: String?
     public let name: String
@@ -69,6 +72,7 @@ public struct ResultRow: Decodable, Identifiable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case athleteID = "IBUId"
+        case bib = "Bib"
         case isTeam = "IsTeam"
         case teamID = "TeamId"
         case name = "Name"
@@ -87,6 +91,7 @@ public struct ResultRow: Decodable, Identifiable, Hashable, Sendable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         athleteID = try c.decodeIfPresent(String.self, forKey: .athleteID)
+        bib = try c.decodeLooseString(forKey: .bib)
         isTeam = try c.decodeIfPresent(Bool.self, forKey: .isTeam) ?? false
         teamID = try c.decodeLooseString(forKey: .teamID)
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""

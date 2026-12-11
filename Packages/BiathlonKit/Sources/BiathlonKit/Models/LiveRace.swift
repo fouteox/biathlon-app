@@ -64,6 +64,10 @@ public struct LiveRace: Decodable, Hashable, Sendable {
         public let start: Date?
         /// Why the athlete is out of the race: DNF, DNS, DSQ, LAP…
         public let irm: String?
+        /// When the server first knew the athlete out of the race, which no source dates: it never
+        /// changes after, whether `irm` changes or a ruling clears it. Without `irm`, it means nothing;
+        /// absent from a race the server kept before it dated them (server/src/liveRace.ts).
+        public let outAt: Date?
         /// The points passed, in race order.
         public let passings: [Passing]
         /// The shootings begun, in order: the last one is still under way unless `done`.
@@ -71,7 +75,7 @@ public struct LiveRace: Decodable, Hashable, Sendable {
 
         init(
             bib: String, athleteID: String?, name: String, shortName: String?, nation: String?, start: Date?,
-            irm: String? = nil, passings: [Passing], shootings: [Shooting]
+            irm: String? = nil, outAt: Date? = nil, passings: [Passing], shootings: [Shooting]
         ) {
             self.bib = bib
             self.athleteID = athleteID
@@ -80,6 +84,7 @@ public struct LiveRace: Decodable, Hashable, Sendable {
             self.nation = nation
             self.start = start
             self.irm = irm
+            self.outAt = outAt
             self.passings = passings
             self.shootings = shootings
         }
@@ -87,7 +92,7 @@ public struct LiveRace: Decodable, Hashable, Sendable {
         private enum CodingKeys: String, CodingKey {
             case bib
             case athleteID = "ibuId"
-            case name, shortName, nation, start, irm, passings, shootings
+            case name, shortName, nation, start, irm, outAt, passings, shootings
         }
 
         public init(from decoder: any Decoder) throws {
@@ -99,6 +104,7 @@ public struct LiveRace: Decodable, Hashable, Sendable {
             nation = try c.decodeIfPresent(String.self, forKey: .nation)
             start = try c.decodeIfPresent(Int64.self, forKey: .start).map(Date.init(millisecondsSince1970:))
             irm = try c.decodeIfPresent(String.self, forKey: .irm)
+            outAt = try c.decodeIfPresent(Int64.self, forKey: .outAt).map(Date.init(millisecondsSince1970:))
             passings = try c.decode([Passing].self, forKey: .passings)
             shootings = try c.decode([Shooting].self, forKey: .shootings)
         }
@@ -245,6 +251,35 @@ extension LiveRace {
             }
             self.updatedAt = updatedAt
         }
+    }
+}
+
+extension LiveRace.Athlete {
+    /// The athlete with what the race tells of them replaced: who they are and their start kept.
+    func replacing(
+        irm: String?, outAt: Date?, passings: [LiveRace.Passing], shootings: [LiveRace.Shooting]
+    ) -> Self {
+        Self(
+            bib: bib, athleteID: athleteID, name: name, shortName: shortName, nation: nation, start: start, irm: irm,
+            outAt: outAt, passings: passings, shootings: shootings)
+    }
+}
+
+extension Duration {
+    /// A race time or a gap as the IBU writes it, "23:15.6", "1:07:49.9", "+1:20.1", to the
+    /// millisecond; `nil` for anything else, as `parseRaceTime` in server/src/liveRace.ts reads it.
+    init?(raceTime text: String) {
+        guard let match = text.wholeMatch(of: /\+?(?:(?:(\d+):)?(\d+):)?(\d+(?:\.\d+)?)/),
+            let seconds = Double(match.output.3)
+        else { return nil }
+        let hours = match.output.1.flatMap { Double($0) } ?? 0
+        let minutes = match.output.2.flatMap { Double($0) } ?? 0
+        self = .milliseconds(Int64((((hours * 60 + minutes) * 60 + seconds) * 1_000).rounded()))
+    }
+
+    /// To the millisecond, as the server gives race times.
+    var milliseconds: Int64 {
+        components.seconds * 1_000 + components.attoseconds / 1_000_000_000_000_000
     }
 }
 
