@@ -18,6 +18,10 @@ import SwiftUI
 /// Nothing moves under the reader's finger: while it is on the list, the board keeps its rows as they
 /// are, and once it lifts, plays everything that changed meanwhile as one update.
 ///
+/// A row that folds into a single line, out of the race, fades from one form to the other in its place,
+/// the rows below rising in the slide's spring; under Reduce Motion, at once. A row that leaves goes as
+/// any other: the rows below rise into its place, or at the list's foot those above come down.
+///
 /// The card's height follows its rows' in the same spring, and the list holds still as it shrinks: see
 /// `StandingsBoardHold`. Each row fills the card's width with `standingsBoardCell()`, and is one
 /// accessibility element, whose label a mark adds to.
@@ -29,6 +33,9 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
     /// The rows timed at the point, which a time brings or takes far: they fade into their place rather
     /// than slide, and keep no mark, the places they pass being those of the rows still untimed.
     let timed: Set<String>
+    /// The rows folded into a single line, out of the race: `row` draws them so. Passing one gains no
+    /// place, so no mark.
+    let folded: Set<String>
     let row: (Item) -> Row
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -49,13 +56,15 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
     @State private var touch = StandingsBoardTouch()
 
     init(
-        items: [Item], context: AnyHashable, timed: Set<String> = [], @ViewBuilder row: @escaping (Item) -> Row
+        items: [Item], context: AnyHashable, timed: Set<String> = [], folded: Set<String> = [],
+        @ViewBuilder row: @escaping (Item) -> Row
     ) {
         self.items = items
         self.context = context
         self.timed = timed
+        self.folded = folded
         self.row = row
-        _shown = State(initialValue: Shown(items: items, context: context, timed: timed))
+        _shown = State(initialValue: Shown(items: items, context: context, timed: timed, folded: folded))
     }
 
     var body: some View {
@@ -74,7 +83,7 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
             }
             .alignmentGuide(.listRowSeparatorLeading) { _ in StandingsBoardCell.leading }
             .listRowInsets(EdgeInsets())
-            .onChange(of: Update(items: items, context: context, held: touch.held)) { update() }
+            .onChange(of: Update(items: items, context: context, folded: folded, held: touch.held)) { update() }
             .task(id: marks.nextExpiry) { await pruneMarks() }
     }
 
@@ -120,7 +129,7 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
                     let item = shown.items[place - base]
                     ZStack {
                         line(item, marked: !ghost)
-                            .id(shown.key(of: item.id))
+                            .id(Form(key: shown.key(of: item.id), folded: shown.folded.contains(item.id)))
                             .transition(Self.fadeThrough)
                     }
                     .modifier(StandingsBoardRowBack(first: place == base))
@@ -128,14 +137,21 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
             } else {
                 let keys = shown.keys
                 ForEach(Array(zip(keys, shown.items)), id: \.0) { key, item in
-                    line(item, marked: !ghost)
-                        .modifier(StandingsBoardArrival(arriving: !ghost && shown.arriving.contains(key)))
-                        .modifier(StandingsBoardRowBack(first: key == keys.first))
-                        // What the update brings into the row, such as the time of a row newly timed,
-                        // travels with it, rather than waiting at its new place.
-                        .geometryGroup()
-                        // The row on its way to its new place passes over the others.
-                        .zIndex(shown.moving.contains(item.id) ? 1 : 0)
+                    // A row that folds: one form fades out, then the other in, both at the row's top
+                    // and within it as its height changes. Crossfaded, the name would show twice.
+                    ZStack(alignment: .top) {
+                        line(item, marked: !ghost)
+                            .id(shown.folded.contains(item.id))
+                            .transition(Self.fadeThrough)
+                    }
+                    .clipped()
+                    .modifier(StandingsBoardArrival(arriving: !ghost && shown.arriving.contains(key)))
+                    .modifier(StandingsBoardRowBack(first: key == keys.first))
+                    // What the update brings into the row, such as the time of a row newly timed,
+                    // travels with it, rather than waiting at its new place.
+                    .geometryGroup()
+                    // The row on its way to its new place passes over the others.
+                    .zIndex(shown.moving.contains(item.id) ? 1 : 0)
                 }
             }
         }
@@ -176,7 +192,7 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
     private func update() {
         let old = shown.items.map(\.id)
         let new = items.map(\.id)
-        var next = Shown(items: items, context: context, timed: timed)
+        var next = Shown(items: items, context: context, timed: timed, folded: folded)
         guard context == shown.context, !old.isEmpty else {
             marks = MoveMarks()
             ghost = nil
@@ -186,16 +202,22 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
         // Under the reader's finger, the rows as they are, until it lifts.
         guard !touch.held else { return }
         next.arrivals = shown.arrivals
-        // A row newly timed passes the rows still untimed, which gains no place.
-        let untimed = timed.subtracting(shown.timed)
+        // A row newly timed passes the rows still untimed, which gains no place; nor does passing a row
+        // out of the race.
+        let unmarked = timed.subtracting(shown.timed).union(folded).union(shown.folded)
         marks.record(
-            StandingsMove(from: old.filter { !untimed.contains($0) }, to: new.filter { !untimed.contains($0) }),
+            StandingsMove(from: old.filter { !unmarked.contains($0) }, to: new.filter { !unmarked.contains($0) }),
             at: .now)
         guard new != old else {
             // Rows still sliding stay over the others, and rows arriving keep fading in.
             next.moving = shown.moving
             next.arriving = shown.arriving
-            shown = next
+            if next.folded != shown.folded, !reduceMotion {
+                // A row that folds, in the slide's spring: the rows below rise as it does.
+                withAnimation(Change.slide.animation) { shown = next }
+            } else {
+                shown = next
+            }
             return
         }
         let move = StandingsMove(from: old, to: new)
@@ -289,7 +311,14 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
     private struct Update: Equatable {
         let items: [Item]
         let context: AnyHashable
+        let folded: Set<String>
         let held: Bool
+    }
+
+    /// What a place on the card shows under Reduce Motion: a row, folded or not.
+    private struct Form: Hashable {
+        let key: String
+        let folded: Bool
     }
 
     /// How an update plays.
@@ -307,7 +336,7 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
         var animation: Animation? {
             switch self {
             case .still, .told: nil
-            case .slide: .snappy(duration: 0.35)
+            case .slide: .snappy(duration: StandingsBoardSlide.duration)
             case .dissolve: .easeInOut(duration: 0.3)
             }
         }
@@ -318,6 +347,7 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
         var items: [Item]
         var context: AnyHashable
         var timed: Set<String>
+        var folded: Set<String>
         /// How many times each row arrived from afar: a row the board takes for another, so that it
         /// fades out of its place and into its new one rather than slide past every row between.
         var arrivals: [String: Int] = [:]
@@ -343,6 +373,12 @@ nonisolated enum StandingsBoardCell {
     static let leading: CGFloat = 20
     static let vertical: CGFloat = 14.83
     static let height: CGFloat = 44
+}
+
+/// How long a board's rows take to slide to their new places, in seconds: for a change that waits for
+/// them, such as a row out of the race folding.
+nonisolated enum StandingsBoardSlide {
+    static let duration: TimeInterval = 0.35
 }
 
 extension View {

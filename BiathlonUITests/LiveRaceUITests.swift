@@ -124,6 +124,93 @@ final class LiveRaceUITests: XCTestCase {
         try app.performAccessibilityAudit(for: Self.auditTypes)
     }
 
+    /// In a mass start, the athlete who gives up folds in place into a single line, then leaves the race
+    /// order for the "Out of the race" card below it, the rows above keeping their frames.
+    @MainActor func testInAMassStartWhoGivesUpFoldsThenMovesAside() throws {
+        try checkOutOfTheRace(format: "mass-start", lapped: false)
+    }
+
+    /// In a pursuit as well, while the lapped athlete keeps their place in the race order.
+    @MainActor func testInAPursuitWhoGivesUpMovesAsideAndTheLappedKeepTheirPlace() throws {
+        try checkOutOfTheRace(format: "pursuit", lapped: true)
+    }
+
+    /// Head to head (`--sample-format`) ten times faster: within a minute bib 7 is told DNF, and in a
+    /// pursuit bib 10 LAP (`SampleLiveRace`). Read from one snapshot of the list at a time, once it
+    /// stands still, as `testStandingsRowsKeepTheirPlaceAsTheOrderChangesElsewhere` reads it.
+    @MainActor private func checkOutOfTheRace(format: String, lapped: Bool) throws {
+        let app = XCUIApplication.launchInEnglish(arguments: [
+            "--sample-live", "--sample-format", format, "--sample-speed", "10",
+        ])
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+        let rows = app.descendants(matching: .any).matching(identifier: "race-order")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
+
+        // At the list's foot, where the athlete out of the race folds and leaves.
+        let list = app.collectionViews.containing(.any, identifier: "race-order").firstMatch
+        list.swipeUp(velocity: .fast)
+        list.swipeUp(velocity: .fast)
+        var last: RaceOrderScreen?
+        var still: RaceOrderScreen?
+        var folded = false
+        var left = false
+        var compared = 0
+        var lappedSince: Date?
+        func done() -> Bool {
+            left && (!lapped || lappedSince.map { Date.now.timeIntervalSince($0) > 15 } == true)
+        }
+        let end = Date.now + 150
+        while Date.now < end, !done() {
+            let screen = RaceOrderScreen(try list.snapshot())
+            defer { last = screen }
+            guard screen == last, screen.isWhole else { continue }
+            defer { still = screen }
+            let height = screen.main.filter { !$0.isOut }.map(\.frame.height).min() ?? 0
+            if let out = screen.main.first(where: \.gaveUp) {
+                XCTAssertLessThan(out.frame.height, height * 0.75, "Not folded: \(out.label)")
+                folded = true
+            }
+            if let row = screen.main.first(where: \.isLapped) {
+                XCTAssertGreaterThanOrEqual(row.frame.height, height - 0.5, "The lapped athlete folded: \(row.label)")
+                lappedSince = lappedSince ?? .now
+            } else {
+                XCTAssertNil(lappedSince, "The lapped athlete left the race order")
+            }
+            // The athlete out of the race leaves the race order: the rows above keep their frames, the list
+            // still. Its range above may change meanwhile: then the rows keep theirs on the card.
+            guard let before = still, let place = before.main.firstIndex(where: \.gaveUp),
+                !screen.main.contains(where: \.gaveUp)
+            else { continue }
+            left = true
+            let onCard = screen.range != before.range
+            for above in 0..<place where screen.main.indices.contains(above) {
+                guard screen.main[above].name == before.main[above].name else { continue }
+                XCTAssertEqual(
+                    screen.frame(of: above, onCard: onCard), before.frame(of: above, onCard: onCard),
+                    "\(screen.main[above].name) moved as the athlete out of the race left")
+                compared += 1
+            }
+        }
+        XCTAssertTrue(folded, "No athlete folded out of the race")
+        XCTAssertTrue(left, "No athlete left the race order")
+        XCTAssertGreaterThan(compared, 0, "No row above the athlete who left to compare")
+        if lapped { XCTAssertNotNil(lappedSince, "No athlete lapped") }
+
+        // Below the race order, the athlete who gave up, the lapped athlete still in it.
+        list.swipeUp(velocity: .fast)
+        list.swipeUp(velocity: .fast)
+        let card = app.descendants(matching: .any).matching(identifier: "out-of-race")
+        let gaveUp = card.matching(NSPredicate(format: "label CONTAINS %@", "Did not finish")).firstMatch
+        XCTAssertTrue(gaveUp.waitForExistence(timeout: 10), "Not in the Out of the race card")
+        XCTAssertTrue(app.staticTexts["Out of the race"].exists)
+        XCTAssertFalse(card.matching(NSPredicate(format: "label CONTAINS %@", "Lapped")).firstMatch.exists)
+        keepScreenshot(of: app, named: "Live race, out of the race (\(format))")
+
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+    }
+
     /// As `AccessibilityUITests` audits: the text sizes, clipping and contrast are the system's.
     private static let auditTypes = XCUIAccessibilityAuditType.all.subtracting([
         .dynamicType, .textClipped, .contrast,
@@ -190,12 +277,65 @@ private struct LiveBoard: Equatable {
     }
 
     /// "1, 🇳🇴, VANGEN A., 0+1, 30:40.0": the part after the flag.
-    private static func name(in label: String) -> String {
+    static func name(in label: String) -> String {
         let parts = label.components(separatedBy: ", ")
         let flag = parts.firstIndex { part in
             !part.isEmpty && part.unicodeScalars.allSatisfy { (0x1F1E6...0x1F1FF).contains($0.value) }
         }
         guard let flag, flag + 1 < parts.count else { return label }
         return parts[flag + 1]
+    }
+}
+
+/// The race order as one snapshot of the list shows it: its rows, and how many athletes the range shows
+/// above it. The "Out of the race" card below it shows only once scrolled to: the list lays out its
+/// rows on screen.
+private struct RaceOrderScreen: Equatable {
+    struct Row: Equatable {
+        let label: String
+        let frame: CGRect
+
+        /// The athlete, as the row's label names them after the flag.
+        var name: String { LiveBoard.name(in: label) }
+        var gaveUp: Bool { label.contains("Did not finish") }
+        var isLapped: Bool { label.contains("Lapped") }
+        /// Whether the row tells the athlete out of the race.
+        var isOut: Bool {
+            ["Did not finish", "Lapped", "Disqualified", "Did not start"].contains { label.contains($0) }
+        }
+    }
+
+    /// From the top.
+    let main: [Row]
+    let range: Int
+
+    @MainActor init(_ list: any XCUIElementSnapshot) {
+        var main: [Row] = []
+        var range = 0
+        func walk(_ element: any XCUIElementSnapshot) {
+            if element.identifier == "race-order" {
+                main.append(Row(label: element.label, frame: element.frame))
+            } else {
+                if element.label.contains("of 5 targets hit") { range += 1 }
+                element.children.forEach(walk)
+            }
+        }
+        walk(list)
+        self.main = main.sorted { $0.frame.minY < $1.frame.minY }
+        self.range = range
+    }
+
+    /// Whether each row starts where the one above it ends.
+    var isWhole: Bool {
+        zip(main, main.dropFirst()).allSatisfy { abs($1.frame.minY - $0.frame.maxY) < 0.5 }
+    }
+
+    /// The frame of the row at `place` on screen, or `onCard`, from the first row's top, to a hundredth
+    /// of a point.
+    func frame(of place: Int, onCard: Bool) -> CGRect {
+        let frame = main[place].frame.offsetBy(dx: 0, dy: onCard ? -main[0].frame.minY : 0)
+        func rounded(_ value: CGFloat) -> CGFloat { (value * 100).rounded() / 100 }
+        return CGRect(
+            x: rounded(frame.minX), y: rounded(frame.minY), width: rounded(frame.width), height: rounded(frame.height))
     }
 }
