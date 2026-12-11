@@ -38,6 +38,26 @@ struct TrackFrameTests {
         #expect(TrackFrame.packs(of: apart, selection: nil, previous: [pack.members]).isEmpty)
     }
 
+    /// On a pack, the leader and the favourites ride its top row, over its count rather than across it,
+    /// wherever they were in the stack; the others are the pill.
+    @Test func raisesTheLeaderAndTheFavouritesOnAPackOverItsCount() throws {
+        var dots = (1...6).map { Self.dot(String($0), x: 100 + CGFloat($0), favorite: $0 == 2) }
+        // The leader a little ahead, alone on the line where it is.
+        dots.append(
+            TrackDot(
+                id: "7", point: CGPoint(x: 112, y: TrackGeometry.lineY), favorite: false, leader: true, estimated: true)
+        )
+        let packs = TrackFrame.packs(of: dots, selection: nil, previous: [])
+        #expect(try #require(packs.first).members.count == 7)
+        let drawn = Dictionary(TrackFrame.dots(dots, on: packs).map { ($0.id, $0) }) { first, _ in first }
+        let topRow = TrackGeometry.lineY - 2 * TrackGeometry.rowSpacing
+        #expect(drawn["7"]?.point == CGPoint(x: 112, y: topRow))
+        #expect(drawn["2"]?.point.y == topRow)
+        #expect(drawn["7"]?.opacity == 1)
+        #expect(drawn["1"]?.opacity == 0)
+        #expect(drawn["1"]?.point.y == TrackGeometry.lineY)
+    }
+
     /// Halfway to the next estimate, a dot is halfway there, one coming half shown, one going half gone.
     @Test func glidesHalfwayAtHalfTheInterval() {
         var before = TrackFrame()

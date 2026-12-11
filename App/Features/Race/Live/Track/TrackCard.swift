@@ -98,7 +98,7 @@ private struct TrackCard: View {
                         context.resolve(TrackCardLabel.text(text, women: women))
                             .measure(in: CGSize(width: 200, height: 40))
                     }
-                    context.drawAthletes(frame, selection: selection, women: women)
+                    context.drawAthletes(frame, width: size.width, selection: selection, women: women)
                 }
             }
         }
@@ -220,13 +220,13 @@ extension GraphicsContext {
 
     /// The athletes as `frame` has them: the packs, the dots over them, the leader's and the favourites'
     /// last, how many shoot at each range, then the names, each tied to its dot when apart from it.
-    fileprivate func drawAthletes(_ frame: TrackFrame, selection: String?, women: Bool) {
+    fileprivate func drawAthletes(_ frame: TrackFrame, width: CGFloat, selection: String?, women: Bool) {
         let radius = TrackGeometry.radius
         let lineY = TrackGeometry.lineY
         for pack in frame.packs {
             var faded = self
             faded.opacity = pack.opacity
-            faded.drawPack(pack)
+            faded.drawPack(pack, within: width)
         }
         let dots = frame.dots.filter { $0.opacity >= 0.01 }.sorted { !$0.highlighted && $1.highlighted }
         for dot in dots {
@@ -279,9 +279,9 @@ extension GraphicsContext {
         }
     }
 
-    /// A pack: a pill three rows high along the group, its count in it, low enough that the dots on its
-    /// top row leave it legible.
-    private func drawPack(_ pack: TrackPack) {
+    /// A pack: a pill three rows high along the group, within the track `trackWidth` wide, its count in
+    /// it, low enough that the dots on its top row leave it legible.
+    private func drawPack(_ pack: TrackPack, within trackWidth: CGFloat) {
         let radius = TrackGeometry.radius
         let lineY = TrackGeometry.lineY
         let count = resolve(
@@ -290,8 +290,8 @@ extension GraphicsContext {
                 .foregroundStyle(TrackStyle.text))
         let height = 2 * TrackGeometry.rowSpacing + 2 * radius
         let width = max(pack.maxX - pack.minX + 2 * radius, count.measure(in: CGSize(width: 60, height: 20)).width + 10)
-        let frame = CGRect(
-            x: (pack.minX + pack.maxX) / 2 - width / 2, y: lineY + radius - height, width: width, height: height)
+        let midX = min(max((pack.minX + pack.maxX) / 2, width / 2), trackWidth - width / 2)
+        let frame = CGRect(x: midX - width / 2, y: lineY + radius - height, width: width, height: height)
         let pill = Path(roundedRect: frame, cornerRadius: radius + 1)
         fill(pill, with: .color(TrackStyle.card))
         fill(pill, with: .color(TrackStyle.others.opacity(0.22)))

@@ -45,7 +45,7 @@ struct TrackDot: Equatable {
 }
 
 /// Dots that ski together, more than three rows show apart: a numbered pill as long as the group, the
-/// leader, the favourites and the athlete tapped still dots on it.
+/// leader, the favourites and the athlete tapped still dots on its top row.
 struct TrackPack: Equatable {
     let members: Set<String>
     /// Those the pill stands for.
@@ -96,16 +96,15 @@ struct TrackFrame: Equatable {
             }
         }
         let rows = Self.rows(racing.map { ($0.bib, $0.x, favorites.contains($0.bib) || $0.bib == leader) })
-        var dots = racing.map { bib, x, placement in
+        let placed = racing.map { bib, x, placement in
             TrackDot(
                 id: bib,
                 point: CGPoint(
                     x: x, y: TrackGeometry.lineY - CGFloat(rows[bib] ?? 0) * TrackGeometry.rowSpacing),
                 favorite: favorites.contains(bib), leader: bib == leader, estimated: placement.estimated)
         }
-        packs = Self.packs(of: dots, selection: selection, previous: previous?.packs.map(\.members) ?? [])
-        let hidden = Set(packs.flatMap(\.hidden))
-        for index in dots.indices where hidden.contains(dots[index].id) { dots[index].opacity = 0 }
+        packs = Self.packs(of: placed, selection: selection, previous: previous?.packs.map(\.members) ?? [])
+        let dots = Self.dots(placed, on: packs)
         self.dots = dots
         for (_, x, placement) in racing {
             if case .range = placement.state { shooting[x, default: 0] += 1 }
@@ -185,6 +184,21 @@ struct TrackFrame: Equatable {
             if let new = pack(run, least: 6, perPlace: 3) { packs.append(new) }
         }
         return packs.sorted { $0.minX < $1.minX }
+    }
+
+    /// `dots` with `packs` drawn: those a pill stands for hidden, the others on it, the leader, the
+    /// favourites and the athlete tapped, raised to its top row, over its count rather than across it.
+    static func dots(_ dots: [TrackDot], on packs: [TrackPack]) -> [TrackDot] {
+        let hidden = Set(packs.flatMap(\.hidden))
+        let onTop = Set(packs.flatMap { $0.members.subtracting($0.hidden) })
+        return dots.map { dot in
+            var dot = dot
+            if hidden.contains(dot.id) { dot.opacity = 0 }
+            if onTop.contains(dot.id) {
+                dot.point.y = TrackGeometry.lineY - CGFloat(TrackGeometry.maxRow) * TrackGeometry.rowSpacing
+            }
+            return dot
+        }
     }
 
     /// The frame `share` of the way from `previous`, each dot, pack and name gliding from where it was,
