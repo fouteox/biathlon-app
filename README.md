@@ -31,6 +31,8 @@ Tests de l'app (cible `BiathlonTests`, Swift Testing, hébergée par l'app) et d
 
 Tests d'interface (cible `BiathlonUITests`, XCTest) dans le même schéma : ils parcourent les listes de l'app et vérifient que VoiceOver lit chaque ligne d'un seul tenant, avec l'audit d'accessibilité de Xcode (`performAccessibilityAudit`). Ils lancent l'app avec `--sample-data` : en Debug, elle lit alors une Coupe du monde et une IBU Cup fictives placées autour de la date du jour (`IBUClient.sample`, dans BiathlonKit), sans serveur ni réseau. Avec `--sample-live` en plus, l'une de ses courses est en cours et se court seconde par seconde, tir par tir (`LiveRaceSource.sample`), pour voir l'écran du direct n'importe quel jour. Avec `--sample-speed 10`, elle se court dix fois plus vite, horloge comprise : on la voit jusqu'à l'arrivée en une minute ou quelques-unes, pour une démonstration ou une vidéo. Avec `--sample-format mass-start` ou `--sample-format pursuit`, elle se court au coude à coude, en mass start ou en poursuite : des pelotons que chaque tir redistribue, un abandon et, en poursuite, un athlète doublé. Aucune course n'est nécessaire, et les données de l'IBU ne sont pas recopiées dans le dépôt.
 
+Le schéma `Biathlon` a trois plans de test, dans `Configs/`. `Biathlon.xctestplan`, son plan par défaut, celui de ⌘U, lance les trois cibles de tests. La CI laisse de côté les tests de `BiathlonKit`, que son job Linux lance déjà : `CI-Smoke.xctestplan` lance les tests de l'app et cinq tests d'interface, un par partie de l'app, et `CI-UI.xctestplan` tous les tests d'interface. Un plan se choisit avec `-testPlan`, par exemple `xcodebuild test -scheme Biathlon -testPlan CI-Smoke -destination 'platform=iOS Simulator,name=<iPhone>'`.
+
 Mise en forme du code Swift (`swift format`, inclus dans la toolchain Swift 6 ; règles dans `.swift-format`) :
 
 ```sh
@@ -54,6 +56,8 @@ La branche `main` est protégée par le ruleset `.github/rulesets/main.json` (à
 - toutes les conversations sont résolues ;
 - la CI est verte (`BiathlonKit (Linux)`, `App (iOS Simulator)`, `Server (Cloudflare Worker)`, `Swift format`). Sur une PR, elle ne lance un job que si la PR touche un fichier qu'il lit (`scripts/ci-jobs.sh`) : un job écarté est rapporté « skipped », ce que le ruleset accepte comme un succès. Sur `main`, la même règle compare chaque fusion au commit précédent de `main` : un job écarté a déjà tourné sur les mêmes fichiers au commit précédent ;
 - le statut `Codex approval` est vert. Il est publié par `.github/workflows/codex-gate.yml` quand le dernier verdict de Codex sur le dernier commit est sans remarque (👍 sur la description de la PR, ou commentaire « Didn't find any major issues » qui cite ce commit), et que chaque fil ouvert par Codex a reçu au moins une réponse.
+
+`App (iOS Simulator)` ne lance que cinq tests d'interface, en un quart d'heure environ. La suite d'interface entière tourne dans le job `App UI tests`, sur la build de `App (iOS Simulator)`, une fois celui-ci fini : ses résultats arrivent une demi-heure environ après le push, et aucune règle ne l'attend. Il tourne quand `App (iOS Simulator)` tourne, sur une PR comme sur `main`, et aussi chaque nuit sur `main` et à la demande, depuis Actions > CI > Run workflow.
 
 ## Structure
 

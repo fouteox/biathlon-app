@@ -1,0 +1,29 @@
+{
+  "configurations" : [
+    {
+      "id" : "7023B2CA-FC5F-4A32-B76C-7F036AAEFD07",
+      "name" : "Configuration 1",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "targetForVariableExpansion" : {
+      "containerPath" : "container:Biathlon.xcodeproj",
+      "identifier" : "B929537D5C5472FBEA585959",
+      "name" : "Biathlon"
+    }
+  },
+  "testTargets" : [
+    {
+      "parallelizable" : false,
+      "target" : {
+        "containerPath" : "container:Biathlon.xcodeproj",
+        "identifier" : "5E1D0C8A3B7F42D19A6C2E06",
+        "name" : "BiathlonUITests"
+      }
+    }
+  ],
+  "version" : 1
+}
