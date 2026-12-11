@@ -124,15 +124,22 @@ extension ResultLine {
 
 /// A row of a standings board leading to the athlete `id`, when there is one, as a list row does: a
 /// chevron at its end, grey while pressed.
+///
+/// A button that pushes the athlete's route (`pushRoute`), not a navigation link: the board is one row
+/// of the list, which takes every link in a row for the row's own and follows them all on a tap,
+/// whatever their style. A button with a style of its own takes only its own taps.
 struct BoardAthleteLink<Label: View>: View {
     let id: String?
     /// The athlete's screen's title until it loads.
     let name: String
     @ViewBuilder let label: Label
+    @Environment(\.pushRoute) private var push
 
     var body: some View {
-        if let id {
-            NavigationLink(value: Route.athlete(id: id, name: name)) {
+        if let id, let push {
+            Button {
+                push(.athlete(id: id, name: name))
+            } label: {
                 HStack(spacing: 8) {
                     label
                     Image(systemName: "chevron.right")
@@ -143,8 +150,6 @@ struct BoardAthleteLink<Label: View>: View {
                 .standingsBoardCell()
             }
             .buttonStyle(StandingsBoardPress())
-            // The list would add its own at the card's edge.
-            .navigationLinkIndicatorVisibility(.hidden)
         } else {
             label.standingsBoardCell()
         }
