@@ -99,8 +99,7 @@ private struct TrackCard: View {
                         at: paused ? .now : timeline.date, width: size.width, selection: selection,
                         glides: !reduceMotion && !paused
                     ) { text in
-                        context.resolve(TrackCardLabel.text(text, women: women))
-                            .measure(in: CGSize(width: 200, height: 40))
+                        TrackCardLabel.size(of: text, women: women, in: context)
                     }
                     context.drawAthletes(frame, width: size.width, selection: selection, women: women)
                 }
@@ -315,12 +314,19 @@ extension GraphicsContext {
     }
 }
 
-/// A name over the track, as drawn and as measured: the favourite's in the tint.
+/// A name over the track, as drawn and as measured: the favourite's in the tint, on a pill a little
+/// larger than its words, so that two names side by side never run into one another.
 private enum TrackCardLabel {
     static func text(_ text: TrackLabelText, women: Bool) -> Text {
         Text(verbatim: TrackWords.label(text, women: women))
             .font(.caption2.weight(.semibold))
             .foregroundStyle(text.favorite ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(uiColor: .label)))
+    }
+
+    /// The pill's size: the words', 5 points more either side and a point and a half above and below.
+    static func size(of text: TrackLabelText, women: Bool, in context: GraphicsContext) -> CGSize {
+        let words = context.resolve(Self.text(text, women: women)).measure(in: CGSize(width: 200, height: 40))
+        return CGSize(width: words.width + 10, height: words.height + 3)
     }
 }
 

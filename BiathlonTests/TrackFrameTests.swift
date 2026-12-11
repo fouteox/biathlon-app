@@ -4,7 +4,7 @@ import Testing
 @testable import Biathlon
 
 /// The folded track's layout: dots stacked three rows high at most, packs in numbered pills, names that
-/// never cover one another, and the glide from one estimate to the next.
+/// never cover nor touch one another, and the glide from one estimate to the next.
 struct TrackFrameTests {
     static func dot(_ id: String, x: CGFloat, row: Int = 0, favorite: Bool = false) -> TrackDot {
         TrackDot(
@@ -87,7 +87,7 @@ struct TrackFrameTests {
         }
         let labels = place()
         #expect(labels.count == 2)
-        #expect(!labels[0].frame.insetBy(dx: 1, dy: 1).intersects(labels[1].frame))
+        #expect(!TrackLabelPlacer.crowds(labels[0].frame, labels[1].frame))
         #expect(labels.allSatisfy { geometry.labelBounds.contains($0.frame) })
         #expect(place() == labels)
     }
@@ -115,8 +115,8 @@ struct TrackFrameTests {
         Self.expectClear(labels, tiedTo: dots)
     }
 
-    /// Two names over dots side by side on a pack's top row stand either side, rather than one over the
-    /// other, tied across it.
+    /// Two names over dots side by side on a pack's top row stand either side, apart rather than end to
+    /// end, which would read as one, nor one over the other, tied across it.
     @Test func setsTwoNamesOverOnePlaceEitherSide() {
         let geometry = TrackGeometry(width: 360, totalKm: 10)
         let top = TrackGeometry.lineY - 2 * TrackGeometry.rowSpacing
@@ -135,7 +135,7 @@ struct TrackFrameTests {
     /// Two names, apart, neither tied to its dot across the other.
     static func expectClear(_ labels: [TrackLabel], tiedTo dots: [TrackDot]) {
         #expect(labels.count == 2)
-        #expect(!labels[0].frame.insetBy(dx: 1, dy: 1).intersects(labels[1].frame), "\(labels.map(\.frame))")
+        #expect(!TrackLabelPlacer.crowds(labels[0].frame, labels[1].frame), "\(labels.map(\.frame))")
         for label in labels {
             guard let dot = dots.first(where: { $0.id == label.id }),
                 let other = labels.first(where: { $0.id != label.id }),

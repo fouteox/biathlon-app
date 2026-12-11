@@ -109,8 +109,8 @@ enum TrackWords {
     }
 
     /// The track for VoiceOver: the leader, the favourite furthest along and the athlete tapped, the
-    /// names it shows, each where they are and how sure that is, then the race in a line and how many
-    /// shoot at each range, as the count beside its mark.
+    /// names it shows, each where they are and how sure that is, then the race in a line, how many
+    /// shoot at each range and how many ski in each pack: every count the track draws.
     static func summary(
         of model: TrackModel, placements: [String: TrackPlacement], selection: String?, women: Bool
     ) -> String {
@@ -147,7 +147,13 @@ enum TrackWords {
                     comment: "For VoiceOver, on the live track: how many shoot at a range, the count beside its mark.")
             }
         }
-        sentences.append((status(of: placements, in: model) + ranges).joined(separator: ", "))
+        // The counts on the pills, from the start, as the latest estimate drew them.
+        let packs = (model.current?.packs ?? []).sorted { $0.minX < $1.minX }.map { pack in
+            String(
+                localized: "\(pack.members.count) in a pack",
+                comment: "For VoiceOver, on the live track: how many ski together, the count on their pill.")
+        }
+        sentences.append((status(of: placements, in: model) + ranges + packs).joined(separator: ", "))
         return sentences.joined(separator: ". ")
     }
 

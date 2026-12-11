@@ -12,10 +12,19 @@ final class TrackLabelMemory {
 /// Where the names go over the track: for each, the first of its candidates, over the highest dot
 /// beneath it, beside it, then higher, unless a later one covers much less of the other names and of
 /// the dots, the leader's and the favourites' most of all. The line that ties a name to its dot never
-/// crosses another name, which would read as tied to the wrong dot.
+/// crosses another name, which would read as tied to the wrong dot, and two names side by side keep
+/// apart, which would read as one.
 struct TrackLabelPlacer {
     /// How much less the place a name had costs, in the placer's units: a dot's area, and some.
     static let kept: CGFloat = 60
+    /// How far apart two names side by side stand at least.
+    static let gap: CGFloat = 4
+
+    /// Whether a name in `frame` covers one in `other`, or stands closer to it side by side than
+    /// `gap`; one just above the other, as names stack, doesn't.
+    static func crowds(_ frame: CGRect, _ other: CGRect) -> Bool {
+        frame.insetBy(dx: 0.5 - gap, dy: 1).intersects(other)
+    }
 
     let bounds: CGRect
     /// What a name had better not cover, and how much each matters.
@@ -65,7 +74,7 @@ struct TrackLabelPlacer {
         }
         func overlaps(_ frames: [(Int, CGRect)]) -> Bool {
             frames.indices.contains { first in
-                frames[(first + 1)...].contains { frames[first].1.insetBy(dx: 1, dy: 1).intersects($0.1) }
+                frames[(first + 1)...].contains { crowds(frames[first].1, $0.1) }
             }
         }
         var best = choose(remembering: true)
@@ -132,7 +141,7 @@ struct TrackLabelPlacer {
 
     /// The best of `candidates`, each kept within the bounds, now taken, with its tie to `dot`. The
     /// candidate `keeping` is the one the name had before: it costs `kept` less while clear of the
-    /// other names.
+    /// other names, `gap` away.
     mutating func place(_ candidates: [CGRect], for dot: CGPoint, keeping: Int?) -> CGRect {
         let inside = candidates.map { frame in
             var frame = frame
@@ -142,7 +151,7 @@ struct TrackLabelPlacer {
         }
         let ties = inside.map { Self.tie(from: dot, radius: TrackGeometry.radius, to: $0) }
         let costs = inside.indices.map { index in
-            let clear = !frames.contains { inside[index].insetBy(dx: 1, dy: 1).intersects($0) }
+            let clear = !frames.contains { Self.crowds(inside[index], $0) }
             return cost(inside[index], preference: index, tie: ties[index])
                 - (index == keeping && clear ? Self.kept : 0)
         }
@@ -162,12 +171,14 @@ struct TrackLabelPlacer {
     }
 
     private func cost(_ frame: CGRect, preference: Int, tie: (from: CGPoint, to: CGPoint)?) -> CGFloat {
-        func covered(_ rect: CGRect) -> CGFloat {
+        func covered(_ rect: CGRect, by frame: CGRect) -> CGFloat {
             let common = rect.intersection(frame)
             return common.isNull ? 0 : common.width * common.height
         }
-        return frames.reduce(0) { $0 + covered($1) } * 10
-            + obstacles.reduce(0) { $0 + covered($1.rect) * $1.weight }
+        // The other names as near as `gap` count as covered.
+        let near = frame.insetBy(dx: -Self.gap, dy: 0)
+        return frames.reduce(0) { $0 + covered($1, by: near) } * 10
+            + obstacles.reduce(0) { $0 + covered($1.rect, by: frame) * $1.weight }
             + CGFloat(preference) * 12 + CGFloat(crossings(frame, tie: tie)) * 2_000
     }
 

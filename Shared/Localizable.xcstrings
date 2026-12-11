@@ -278,6 +278,23 @@
         }
       }
     },
+    "%lld in a pack": {
+      "comment": "For VoiceOver, on the live track: how many ski together, the count on their pill.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld in einer Gruppe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld en peloton"
+          }
+        }
+      }
+    },
     "%lld new times": {
       "comment": "VoiceOver, as new times at the point held move more rows than the eye follows: how many.",
       "localizations": {
