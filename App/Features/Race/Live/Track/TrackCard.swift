@@ -142,23 +142,30 @@ private struct TrackCard: View {
                 .accessibilityHidden(athlete == nil)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button {
-                selection = nil
-            } label: {
-                Label {
-                    Text("Close", comment: "Lets the athlete tapped on the live track go.")
-                } icon: {
-                    Image(systemName: "xmark.circle.fill")
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(.secondary)
+            // Its room kept, the button there only for an athlete tapped: a button hidden would still
+            // be found, and read as the sheet's own "Close".
+            ZStack {
+                Image(systemName: "xmark.circle.fill")
+                    .hidden()
+                    .accessibilityHidden(true)
+                if let athlete {
+                    Button {
+                        selection = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .symbolRenderingMode(.hierarchical)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(
+                        Text(
+                            "Deselect \(athlete.shortName ?? athlete.name)",
+                            comment: "On the live track, the button that lets the athlete tapped go.")
+                    )
+                    .accessibilityIdentifier("track-deselect")
                 }
             }
-            .labelStyle(.iconOnly)
             .font(.title3)
-            .buttonStyle(.borderless)
-            .opacity(athlete == nil ? 0 : 1)
-            .disabled(athlete == nil)
-            .accessibilityHidden(athlete == nil)
         }
     }
 

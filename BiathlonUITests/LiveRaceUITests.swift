@@ -300,6 +300,16 @@ final class LiveRaceUITests: XCTestCase {
         keepScreenshot(of: app, named: "Live race, the track and the athlete tapped")
 
         try app.performAccessibilityAudit(for: Self.auditTypes)
+
+        // The button beside lets them go, named for them, there only while someone is tapped: never
+        // a second "Close" beside the sheet's.
+        let closes = app.buttons.matching(identifier: "Close")
+        let deselect = app.buttons["track-deselect"]
+        XCTAssertTrue(deselect.label.hasPrefix("Deselect "), deselect.label)
+        XCTAssertEqual(closes.count, 1)
+        deselect.tap()
+        XCTAssertTrue(deselect.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(closes.count, 1)
     }
 
     /// As `AccessibilityUITests` audits: the text sizes, clipping and contrast are the system's.

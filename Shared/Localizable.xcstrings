@@ -1182,23 +1182,6 @@
         }
       }
     },
-    "Close": {
-      "comment": "Lets the athlete tapped on the live track go.",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Schließen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fermer"
-          }
-        }
-      }
-    },
     "Course": {
       "comment": "Analysis ranking of the skiing times.",
       "localizations": {
@@ -1284,6 +1267,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Décédée"
+          }
+        }
+      }
+    },
+    "Deselect %@": {
+      "comment": "On the live track, the button that lets the athlete tapped go.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ abwählen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désélectionner %@"
           }
         }
       }
