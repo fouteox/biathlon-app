@@ -14,17 +14,17 @@ struct TrackEstimatorTests {
     /// The race replayed `step` by `step`, the estimator updated whenever the feed tells something
     /// new, and asked every `every` seconds, with whether it was just updated.
     static func replay(
-        _ race: GeneratedRace, step: TimeInterval = 1, every: TimeInterval = 5, arrivals: Bool = true,
+        _ race: GeneratedRace, step: TimeInterval = 1, every: TimeInterval = 5, rangeTimes: Bool = true,
         _ look: (TrackEstimator, Date, Bool) throws -> Void
     ) throws {
         let estimator = try #require(TrackEstimator(format: race.format, scheduledStart: GeneratedRace.scheduled))
         var told: Date? = .distantPast
         var date = GeneratedRace.scheduled
         while date < race.end + 10 {
-            let live = race.race(at: date)
+            let live = race.race(at: date, rangeTimes: rangeTimes)
             let updated = live.updatedAt != told
             if updated {
-                estimator.update(live, rangeArrivals: arrivals ? race.arrivals(at: date) : [:])
+                estimator.update(live)
                 told = live.updatedAt
             }
             if date.timeIntervalSince(GeneratedRace.scheduled).truncatingRemainder(dividingBy: every) == 0 {
@@ -97,7 +97,7 @@ struct TrackEstimatorTests {
         let race = GeneratedRace(format: Self.sprint, loop: GeneratedRace.hochfilzen, athletes: 20, interval: 30)
         var last: [String: Double] = [:]
         var largest = 0.0
-        try Self.replay(race, step: 0.25, every: 0.25, arrivals: told) { estimator, date, _ in
+        try Self.replay(race, step: 0.25, every: 0.25, rangeTimes: told) { estimator, date, _ in
             for runner in race.runners {
                 guard runner.shootings.contains(where: { abs(date.timeIntervalSince($0.arrival)) < 10 }) else {
                     last[runner.bib] = nil
@@ -213,21 +213,20 @@ struct TrackEstimatorTests {
         let toRange: [(point: String, seconds: Double)] = [("I1", 150), ("R1", 340)]
         let onCourse = LiveRace(
             points: points, athletes: [Self.athlete("1", start: start, toRange)], updatedAt: start + 341)
+        let shooting = LiveRace.Shooting(penalties: 0, done: false, arrival: told ? start + 349 : nil)
         let onRange = LiveRace(
-            points: points,
-            athletes: [Self.athlete("1", start: start, toRange, shootings: [.init(penalties: 0, done: false)])],
+            points: points, athletes: [Self.athlete("1", start: start, toRange, shootings: [shooting])],
             updatedAt: start + 350)
-        let arrivals: [String: [Date?]] = told ? ["1": [start + 349]] : [:]
         let course = try #require(TrackCourse(format: Self.sprint))
         let range = TrackPlacement(state: .range(number: 1), km: 2.5, course: course)
 
         let arriving = try #require(TrackEstimator(format: Self.sprint, scheduledStart: start))
-        arriving.update(onRange, rangeArrivals: arrivals)
+        arriving.update(onRange)
         #expect(arriving.placement(of: "1", at: start + 350) == range)
 
         let watching = try #require(TrackEstimator(format: Self.sprint, scheduledStart: start))
         watching.update(onCourse)
-        watching.update(onRange, rangeArrivals: arrivals)
+        watching.update(onRange)
         let first = try #require(watching.placement(of: "1", at: start + 350))
         let next = try #require(watching.placement(of: "1", at: start + 352))
         #expect(first.state == .range(number: 1) && (2.37..<2.5).contains(first.km))
@@ -252,10 +251,11 @@ struct TrackEstimatorTests {
                 Self.athlete(
                     "2", start: start, irm: "DNF", toRange + [("S1", 400)], shootings: [.init(penalties: 0, done: true)]
                 ),
-                Self.athlete("3", start: start + 540, toRange, shootings: [.init(penalties: 0, done: false)]),
+                Self.athlete(
+                    "3", start: start + 540, toRange, shootings: [.init(penalties: 0, done: false, arrival: now + 5)]),
             ], updatedAt: now)
         let estimator = try #require(TrackEstimator(format: Self.sprint, scheduledStart: start))
-        estimator.update(race, rangeArrivals: ["3": [now + 5]])
+        estimator.update(race)
         let earlier = start + 200
         #expect(estimator.placements(at: earlier) == estimator.placements(at: now))
         #expect(estimator.placement(of: "1", at: earlier)?.state == .range(number: 2))
@@ -289,6 +289,51 @@ struct TrackEstimatorTests {
         estimator.update(race)
         let placement = try #require(estimator.placement(of: "1", at: start + 600))
         #expect(placement.state == .course && placement.km > 3.5)
+    }
+
+    /// Each stretch to a range ends at the arrival the race's shootings tell; failing it, at the way
+    /// out, less about as long as a shooting takes.
+    @Test func endsTheStretchToTheRangeAtTheArrival() throws {
+        let start = GeneratedRace.scheduled
+        let passings: [(point: String, seconds: Double)] = [("I1", 150), ("R1", 340), ("S1", 400)]
+        let told = LiveRace.Shooting(penalties: 0, done: true, arrival: start + 358, departure: start + 390)
+        let race = LiveRace(
+            points: GeneratedRace.points(of: Self.sprint),
+            athletes: [
+                Self.athlete("1", start: start, passings, shootings: [told]),
+                Self.athlete("2", start: start, passings, shootings: [.init(penalties: 0, done: true)]),
+            ], updatedAt: start + 420)
+        let estimator = try #require(TrackEstimator(format: Self.sprint, scheduledStart: start))
+        estimator.update(race)
+        // 18 s from R1 to the range, told; 60 s to the way out less 30 on the range, about.
+        #expect(estimator.timeline.runs["1"]?.skied[2] == 18)
+        #expect(estimator.timeline.runs["2"]?.skied[2] == 30)
+    }
+
+    /// Past a range whose way out went untimed, the time to the next point counts as skied only less
+    /// the time on the range, which the feed tells exactly only with no penalty loop after. Failing
+    /// that, the stretch tells nothing of the athlete's pace.
+    @Test func leavesTheRangeOutOfTheTimeSkied() throws {
+        let start = GeneratedRace.scheduled
+        let passings: [(point: String, seconds: Double)] = [("I1", 150), ("R1", 340), ("I2", 540)]
+        func shootings(penalties: Int, departure: Date?) -> [LiveRace.Shooting] {
+            [.init(penalties: penalties, done: true, arrival: start + 358, departure: departure)]
+        }
+        let race = LiveRace(
+            points: GeneratedRace.points(of: Self.sprint),
+            athletes: [
+                Self.athlete("1", start: start, passings, shootings: shootings(penalties: 0, departure: start + 390)),
+                Self.athlete("2", start: start, passings, shootings: shootings(penalties: 0, departure: nil)),
+                Self.athlete("3", start: start, passings, shootings: shootings(penalties: 1, departure: start + 390)),
+            ], updatedAt: start + 560)
+        let estimator = try #require(TrackEstimator(format: Self.sprint, scheduledStart: start))
+        estimator.update(race)
+        let timeline = estimator.timeline
+        // 200 s from R1 to I2, 32 of them on the range.
+        #expect(timeline.runs["1"]?.skied[2] == 168)
+        #expect(timeline.runs["2"]?.skied[2] == 0)
+        #expect(timeline.runs["3"]?.skied[2] == 0)
+        #expect(timeline.finishers[TrackTimeline.Run.key(from: 2.37, to: 3.5)]?.map(\.bib) == ["1"])
     }
 
     /// Head to head, a large pack whose errors moved together weighs no more in the band than an

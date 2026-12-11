@@ -11,7 +11,7 @@ import Foundation
 /// both how far off the same guess was for those who skied the stretch before and how far a flat
 /// reading of a loop's climbs and descents is off.
 ///
-/// Give it each race the server sends, `update(_:rangeArrivals:)`, then ask where everyone is at
+/// Give it each race the server sends, `update(_:)`, then ask where everyone is at
 /// any date.
 public final class TrackEstimator {
     /// The quantiles of the arrival the band's ends take, slow and fast.
@@ -97,13 +97,12 @@ public final class TrackEstimator {
     let heights: LapHeights?
     private var start: FirstStart
     private var race = LiveRace()
-    private var arrivals: [String: [Date?]] = [:]
     /// When an update first showed each shooting under way, by bib and number, and whether the
     /// update before showed the athlete without it. Only then was the dot on the course a moment ago:
     /// it glides onto the range, and the date stands for an arrival the feed doesn't tell. An athlete
     /// already shooting when first seen is on the range at once.
     private var shownShooting: [Key: (date: Date, watched: Bool)] = [:]
-    private var timeline = TrackTimeline()
+    private(set) var timeline = TrackTimeline()
     /// By bib and second.
     private var plans: [Key: Plan] = [:]
     /// By bib and stretch.
@@ -121,11 +120,10 @@ public final class TrackEstimator {
     /// When the race started, head to head: the time scheduled, as its passings correct it.
     public var firstStart: Date? { start.date }
 
-    /// The race as the feed tells it now. `rangeArrivals`, by bib: when the athlete arrived on the
-    /// range of each shooting they began, in order, `nil` where the feed doesn't tell it. Failing
-    /// it, the arrival is when an update showed the shooting after one that had them on the course.
-    /// An athlete already shooting when first seen is on the range from that update on.
-    public func update(_ race: LiveRace, rangeArrivals: [String: [Date?]] = [:]) {
+    /// The race as the feed tells it now. Where it doesn't tell when an athlete arrived on a range,
+    /// the arrival is when an update showed the shooting after one that had them on the course. An
+    /// athlete already shooting when first seen is on the range from that update on.
+    public func update(_ race: LiveRace) {
         if let updatedAt = race.updatedAt {
             let begun = Dictionary(self.race.athletes.map { ($0.bib, $0.shootings.count) }) { first, _ in first }
             for athlete in race.athletes where athlete.shootings.last?.done == false {
@@ -136,7 +134,6 @@ public final class TrackEstimator {
         }
         if course.format.start != .interval { start.observe(race) }
         self.race = race
-        arrivals = rangeArrivals
         residuals = [:]
         timeline = TrackTimeline(race: race, course: course, firstStart: start.date, arrival: arrival(of:shooting:))
         // The plans the window still reaches, for the corrections they blend in.
@@ -159,9 +156,9 @@ public final class TrackEstimator {
 
     /// When the athlete of `bib` arrived on the range of shooting `number`: as the feed tells it, or
     /// failing that when an update showed it, if the update before still had them on the course.
-    private func arrival(of bib: String, shooting number: Int) -> Date? {
-        let told = arrivals[bib].flatMap { $0.indices.contains(number - 1) ? $0[number - 1] : nil }
-        return told ?? shownShooting[Key(bib: bib, value: number)].flatMap { $0.watched ? $0.date : nil }
+    private func arrival(of athlete: LiveRace.Athlete, shooting number: Int) -> Date? {
+        let told = athlete.shootings.indices.contains(number - 1) ? athlete.shootings[number - 1].arrival : nil
+        return told ?? shownShooting[Key(bib: athlete.bib, value: number)].flatMap { $0.watched ? $0.date : nil }
     }
 
     private func held(_ state: TrackPlacement.State, km: Double) -> TrackPlacement {
@@ -178,7 +175,7 @@ public final class TrackEstimator {
         // On the range, or off it but not yet past its way out.
         if let shooting = athlete.shootings.last, !shooting.done || !done && number > run.shot {
             // Not before an arrival the feed tells for after its update, the clocks apart.
-            if let arrival = arrival(of: athlete.bib, shooting: number), date < arrival {
+            if let arrival = arrival(of: athlete, shooting: number), date < arrival {
                 return blended(athlete.bib, run: run, at: date, done: false, reached: number - 1)
             }
             let km = course.rangeKm(number, bib: athlete.bib)
@@ -426,7 +423,7 @@ public final class TrackEstimator {
         let number = athlete.shootings.count
         // From where the dot was when the race showed the athlete there, or an arrival told for later.
         guard let (seen, watched) = shownShooting[Key(bib: athlete.bib, value: number)], watched else { return nil }
-        let shown = max(seen, arrival(of: athlete.bib, shooting: number) ?? seen)
+        let shown = max(seen, arrival(of: athlete, shooting: number) ?? seen)
         guard let stretch = plan(of: run, athlete.bib, by: Int(shown.timeIntervalSince1970.rounded(.down))).stretch
         else { return nil }
         let before = blended(athlete.bib, run: run, at: shown, done: false, reached: number - 1)

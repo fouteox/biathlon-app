@@ -92,8 +92,9 @@ struct GeneratedRace {
 
     var end: Date { runners.map { $0.knots.last?.date ?? Self.scheduled }.max() ?? Self.scheduled }
 
-    /// The race as the feed tells it at `date`.
-    func race(at date: Date) -> LiveRace {
+    /// The race as the feed tells it at `date`, with when each athlete arrived on the range and
+    /// left it unless `rangeTimes` is false.
+    func race(at date: Date, rangeTimes: Bool = true) -> LiveRace {
         var changed: Date?
         func told(_ event: Date) -> Bool {
             guard event + Self.delay <= date else { return false }
@@ -113,18 +114,12 @@ struct GeneratedRace {
                 },
                 shootings: runner.shootings.filter { told($0.arrival) }.map {
                     let done = told($0.departure)
-                    return LiveRace.Shooting(penalties: done ? $0.misses : 0, done: done)
+                    return LiveRace.Shooting(
+                        penalties: done ? $0.misses : 0, done: done, arrival: rangeTimes ? $0.arrival : nil,
+                        departure: rangeTimes && done ? $0.departure : nil)
                 })
         }
         return LiveRace(points: points, athletes: athletes, updatedAt: changed)
-    }
-
-    /// When each athlete arrived on the range of each shooting they began, as the feed tells it at `date`.
-    func arrivals(at date: Date) -> [String: [Date?]] {
-        Dictionary(
-            uniqueKeysWithValues: runners.map { runner in
-                (runner.bib, runner.shootings.filter { $0.arrival + Self.delay <= date }.map { $0.arrival })
-            })
     }
 
     func truth(of bib: String, at date: Date) -> Double {

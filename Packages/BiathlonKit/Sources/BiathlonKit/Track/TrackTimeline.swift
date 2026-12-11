@@ -76,7 +76,15 @@ struct TrackCourse {
         athlete.start ?? (format.start == .mass ? firstStart : nil)
     }
 
-    /// How long a shooting kept the athlete off the course.
+    /// How long a shooting kept the athlete off the course, exactly: from the arrival on the range
+    /// to leaving it, as the feed tells them, with no penalty loop to ski after. `nil` otherwise.
+    func measuredStop(at shooting: LiveRace.Shooting) -> TimeInterval? {
+        guard let arrival = shooting.arrival, let departure = shooting.departure else { return nil }
+        if case .loop = format.penalty, shooting.penalties > 0 { return nil }
+        return departure.timeIntervalSince(arrival)
+    }
+
+    /// How long a shooting kept the athlete off the course, about.
     func stop(at shooting: LiveRace.Shooting) -> TimeInterval {
         var seconds = Self.rangeTime + Self.spareTime * TimeInterval(shooting.spares ?? 0)
         if case .loop(let metres) = format.penalty {
@@ -206,9 +214,8 @@ struct TrackTimeline {
 
     init() {}
 
-    /// `arrival`, when the athlete of a bib arrived on the range of a shooting, as far as the feed
-    /// tells it.
-    init(race: LiveRace, course: TrackCourse, firstStart: Date?, arrival: (String, Int) -> Date?) {
+    /// `arrival`, when the athlete arrived on the range of a shooting, as far as it is known.
+    init(race: LiveRace, course: TrackCourse, firstStart: Date?, arrival: (LiveRace.Athlete, Int) -> Date?) {
         let now = race.updatedAt ?? .distantFuture
         for athlete in race.athletes {
             let all = course.route(of: athlete.bib, in: race)
@@ -217,11 +224,12 @@ struct TrackTimeline {
             var passed: [Date] = []
             var shot = 0
             var skied: [TimeInterval] = []
-            func reach(_ end: Date?, at stretch: Int) {
-                guard let from = passed.last ?? setOff, let end else { return skied.append(0) }
-                skied.append(max(end.timeIntervalSince(from), 1))
+            // Skiing from the last point to `end`, but the time `stopped` on the way, unknown when `nil`.
+            func reach(_ end: Date?, at stretch: Int, stopped: TimeInterval? = 0) {
+                guard let from = passed.last ?? setOff, let end, let stopped else { return skied.append(0) }
+                skied.append(max(end.timeIntervalSince(from) - stopped, 1))
                 finishers[Run.key(from: stretch > 0 ? route[stretch - 1].km : 0, to: route[stretch].km), default: []]
-                    .append((from + skied[stretch], athlete.bib))
+                    .append((end, athlete.bib))
             }
             for passing in athlete.passings {
                 // A point passed untimed leaves the athlete's way.
@@ -232,6 +240,8 @@ struct TrackTimeline {
                 let through = all.prefix(through: all.firstIndex(of: route[index]) ?? index).count {
                     $0.shooting != nil
                 }
+                // The ranges they stopped at on the way, their way out untimed.
+                let skipped = route[passed.count..<index].compactMap(\.shooting)
                 route.removeSubrange(passed.count..<index)
                 guard let date = course.date(of: passing, by: athlete, shot: through, firstStart: firstStart) else {
                     break
@@ -240,20 +250,25 @@ struct TrackTimeline {
                 var end: Date? = date
                 if let number = route[passed.count].shooting, let from = passed.last ?? setOff {
                     // Off the course from the arrival on the range, told or as long as a shooting takes.
-                    let told = arrival(athlete.bib, number).flatMap { $0 > from && $0 <= date ? $0 : nil }
+                    let told = arrival(athlete, number).flatMap { $0 > from && $0 <= date ? $0 : nil }
                     let stop =
                         athlete.shootings.indices.contains(number - 1)
                         ? course.stop(at: athlete.shootings[number - 1]) : 0
                     let time = date.timeIntervalSince(from)
                     end = told ?? from + max(time - stop, 0.3 * time)
                 }
-                reach(end, at: passed.count)
+                // As long as the feed tells they stood on each, failing which the time skied is unknown.
+                let stopped = skipped.reduce(0 as TimeInterval?) { total, number in
+                    guard let total, athlete.shootings.indices.contains(number - 1) else { return nil }
+                    return course.measuredStop(at: athlete.shootings[number - 1]).map { total + $0 }
+                }
+                reach(end, at: passed.count, stopped: stopped)
                 passed.append(date)
             }
             // On a range or its penalty loop, not yet out: the stretch to it skied.
             let stretch = passed.count
             if stretch < route.count, let number = route[stretch].shooting, athlete.shootings.count >= number,
-                let arrived = arrival(athlete.bib, number), arrived <= now, arrived > passed.last ?? setOff ?? now
+                let arrived = arrival(athlete, number), arrived <= now, arrived > passed.last ?? setOff ?? now
             {
                 reach(arrived, at: stretch)
             }
