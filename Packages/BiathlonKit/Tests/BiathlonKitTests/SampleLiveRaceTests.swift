@@ -83,20 +83,29 @@
     }
 
     extension SampleLiveRaceTests {
-        /// At 60 times real time, half a minute of the race goes by in about half a second, its
-        /// `updatedAt` with it.
-        @Test func theSourceRunsTheRaceAtItsSpeed() async throws {
+        /// At 10 times real time, half a minute of the race goes by in about 3 seconds, its
+        /// `updatedAt` with it, where real time would take 30.
+        ///
+        /// The race's clock runs from `now` whether anyone follows it or not, and once the race is
+        /// over nothing changes and the source says nothing more. On a busy machine, as the Linux CI
+        /// with the track's tests beside it, this test can wait half a minute for a thread before
+        /// its first message: at 60 times, the race was then over, and the test waited forever. At
+        /// 10 times the race has minutes left, the time is counted from the first message, and
+        /// the time limit turns any other wait into a failure that names this test.
+        @Test(.timeLimit(.minutes(1))) func theSourceRunsTheRaceAtItsSpeed() async throws {
             let now = Date.now
             let id = try #require(SampleCircuits(now: now, liveRace: true).liveRace?.id)
             let clock = ContinuousClock()
-            let started = clock.now
+            var started: ContinuousClock.Instant?
             var first: Date?
-            for await race in LiveRaceSource.sample(now: now, speed: 60).follow(raceID: id, onFailure: { _ in }) {
+            for await race in LiveRaceSource.sample(now: now, speed: 10).follow(raceID: id, onFailure: { _ in }) {
                 let updatedAt = try #require(race.updatedAt)
+                started = started ?? clock.now
                 first = first ?? updatedAt
                 if let first, updatedAt.timeIntervalSince(first) >= 30 { break }
             }
-            #expect(clock.now - started < .seconds(5))
+            let elapsed = try #require(started).duration(to: clock.now)
+            #expect(elapsed < .seconds(15))
         }
     }
 
