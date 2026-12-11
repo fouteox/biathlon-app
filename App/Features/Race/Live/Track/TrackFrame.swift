@@ -70,14 +70,11 @@ struct TrackLabel: Equatable {
     var opacity = 1.0
 }
 
-/// The race at an estimate, as the track draws it: the dots, the packs, the names, and how many shoot
-/// at each range.
+/// The race at an estimate, as the track draws it: the dots, the packs and the names.
 struct TrackFrame: Equatable {
     var dots: [TrackDot] = []
     var packs: [TrackPack] = []
     var labels: [TrackLabel] = []
-    /// By each range's place on the line.
-    var shooting: [CGFloat: Int] = [:]
 
     /// Each athlete where `placements` puts them, on the line, on the range, or a little past it on the
     /// penalty loop; those waiting, through or out of the race not drawn. `previous` keeps a pack
@@ -106,9 +103,6 @@ struct TrackFrame: Equatable {
         packs = Self.packs(of: placed, selection: selection, previous: previous?.packs.map(\.members) ?? [])
         let dots = Self.dots(placed, on: packs)
         self.dots = dots
-        for (_, x, placement) in racing {
-            if case .range = placement.state { shooting[x, default: 0] += 1 }
-        }
         let named = labelled.compactMap { id in dots.first { $0.id == id } }.map { dot in
             (dot: dot, text: TrackLabelText(name: names[dot.id] ?? dot.id, favorite: dot.favorite, leader: dot.leader))
         }

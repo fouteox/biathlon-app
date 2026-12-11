@@ -64,7 +64,9 @@ private struct TrackCard: View {
     var body: some View {
         let placements = model.latestPlacements()
         VStack(alignment: .leading, spacing: 8) {
-            track
+            // The counts beside the ranges from the race as the value tells it, not from the estimate
+            // twice a second: the drawing never says what the value doesn't.
+            track(shooting: model.shooting(in: placements))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(
                     Text(
@@ -83,10 +85,12 @@ private struct TrackCard: View {
         .onDisappear { visible = false }
     }
 
-    private var track: some View {
+    /// The course, `shooting` at its ranges by their place along the leg, and the athletes on it.
+    private func track(shooting: [Double: Int]) -> some View {
         ZStack {
             Canvas { context, size in
-                context.drawCourse(TrackGeometry(width: size.width, totalKm: model.totalKm), ranges: model.ranges)
+                context.drawCourse(
+                    TrackGeometry(width: size.width, totalKm: model.totalKm), ranges: model.ranges, shooting: shooting)
             }
             TimelineView(.animation(minimumInterval: reduceMotion ? TrackModel.interval : 1.0 / 30, paused: paused)) {
                 timeline in
@@ -196,8 +200,9 @@ private enum TrackStyle {
 }
 
 extension GraphicsContext {
-    /// What doesn't move: the line from the start to the finish, each range a mark beneath it.
-    fileprivate func drawCourse(_ geometry: TrackGeometry, ranges: [Double]) {
+    /// The course: the line from the start to the finish, each range a mark beneath it, how many
+    /// `shooting` there, by its place along the leg, beside the mark, clear of it.
+    fileprivate func drawCourse(_ geometry: TrackGeometry, ranges: [Double], shooting: [Double: Int]) {
         let y = TrackGeometry.lineY
         func tick(_ x: CGFloat, width: CGFloat) {
             var path = Path()
@@ -214,15 +219,15 @@ extension GraphicsContext {
             let x = geometry.x(km)
             tick(x, width: 1.5)
             drawSymbol("target", at: CGPoint(x: x, y: y + 13))
+            if let count = shooting[km] { drawCaption("\(count)", at: CGPoint(x: x + 10, y: y + 13), anchor: .leading) }
         }
         drawSymbol("flag.checkered", at: CGPoint(x: geometry.right, y: y + 13))
     }
 
     /// The athletes as `frame` has them: the packs, the dots over them, the leader's and the favourites'
-    /// last, how many shoot at each range, then the names, each tied to its dot when apart from it.
+    /// last, then the names, each tied to its dot when apart from it.
     fileprivate func drawAthletes(_ frame: TrackFrame, width: CGFloat, selection: String?, women: Bool) {
         let radius = TrackGeometry.radius
-        let lineY = TrackGeometry.lineY
         for pack in frame.packs {
             var faded = self
             faded.opacity = pack.opacity
@@ -249,9 +254,6 @@ extension GraphicsContext {
                 faded.stroke(
                     Path(ellipseIn: rect.insetBy(dx: -3, dy: -3)), with: .color(Color(uiColor: .label)), lineWidth: 1.5)
             }
-        }
-        for (x, count) in frame.shooting {
-            drawCaption("\(count)", at: CGPoint(x: x + 8, y: lineY + 13), anchor: .leading)
         }
         let points = Dictionary(dots.map { ($0.id, $0) }) { first, _ in first }
         for label in frame.labels {

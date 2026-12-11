@@ -83,6 +83,19 @@ final class TrackModel {
         through.contains(bib) ? .finished : placement.state
     }
 
+    /// How many shoot at each range in `placements`, by the range's place along the leg, those gliding
+    /// onto one counted there.
+    func shooting(in placements: [String: TrackPlacement]) -> [Double: Int] {
+        var counts: [Double: Int] = [:]
+        for (bib, placement) in placements {
+            guard case .range = state(of: bib, placement),
+                let range = ranges.min(by: { abs($0 - placement.km) < abs($1 - placement.km) })
+            else { continue }
+            counts[range, default: 0] += 1
+        }
+        return counts
+    }
+
     /// The favourite furthest along among those racing in `placements`: the one the track names.
     func bestFavorite(in placements: [String: TrackPlacement]) -> String? {
         let racing: [(bib: String, km: Double)] = favorites.compactMap { bib in

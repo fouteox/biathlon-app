@@ -185,6 +185,23 @@
         }
       }
     },
+    "%lld at shooting %lld": {
+      "comment": "For VoiceOver, on the live track: how many shoot at a range, the count beside its mark.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld beim Schießen %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld au tir %lld"
+          }
+        }
+      }
+    },
     "%lld athletes out of the race": {
       "comment": "VoiceOver, as several athletes leave a race being run at once. The argument is how many.",
       "localizations": {
