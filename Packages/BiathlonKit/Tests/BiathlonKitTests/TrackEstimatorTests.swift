@@ -294,6 +294,37 @@ struct TrackEstimatorTests {
         #expect(estimator.placement(of: "3", at: now + 5)?.state == .range(number: 1))
     }
 
+    /// A passing that an update tells within its last second counts from the next second on: the dot
+    /// moves on past the split, and the race's last finisher, whose finish its last update tells,
+    /// crosses the line rather than stopping a hair short of it.
+    @Test(arguments: [false, true])
+    func countsAPassingWithinTheUpdatesLastSecond(heights: Bool) throws {
+        let start = GeneratedRace.scheduled
+        let clean = LiveRace.Shooting(penalties: 0, done: true)
+        let passings: [(point: String, seconds: Double)] = [
+            ("I1", 150), ("R1", 340), ("S1", 400), ("I2", 560), ("R2", 740), ("S2", 800), ("I3", 950.4),
+            ("F", 1_150.4),
+        ]
+        let relief = heights ? try CourseReliefTests.loop() : nil
+        func told(through point: Int, at seconds: TimeInterval) throws -> TrackEstimator {
+            let estimator = try #require(TrackEstimator(format: Self.sprint, scheduledStart: start, relief: relief))
+            let athlete = Self.athlete("1", start: start, Array(passings.prefix(point)), shootings: [clean, clean])
+            let points = GeneratedRace.points(of: Self.sprint)
+            estimator.update(LiveRace(points: points, athletes: [athlete], updatedAt: start + seconds))
+            return estimator
+        }
+        // I3, 1 km into the last lap, at 6 km.
+        let split = try #require(try told(through: 7, at: 950.7).placement(of: "1", at: start + 980))
+        #expect(split.state == .course && split.km > 6)
+        let course = try #require(TrackCourse(format: Self.sprint))
+        let finished = try told(through: 8, at: 1_150.7)
+        for later in [60, 86_400] as [TimeInterval] {
+            #expect(
+                finished.placement(of: "1", at: start + 1_150.7 + later)
+                    == TrackPlacement(state: .finished, km: course.totalKm, course: course))
+        }
+    }
+
     /// A shooting whose way out the feed didn't time still counts: in an individual, its penalty
     /// minutes come off every passing after it, and the athlete is past it, on the course.
     @Test func countsAShootingWhoseWayOutWentUntimed() throws {

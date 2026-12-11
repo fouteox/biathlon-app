@@ -222,8 +222,9 @@ public final class TrackEstimator {
 
     // MARK: Plans
 
-    /// What the race told of the athlete of `bib` by `second`.
-    private func plan(of run: Run, _ bib: String, by second: Int) -> Plan {
+    /// What the race told of the athlete of `bib` by `second`; kept for the updates after unless
+    /// `keep` is false, for a second past the update, which a later update may tell more of.
+    private func plan(of run: Run, _ bib: String, by second: Int, keep: Bool = true) -> Plan {
         let key = Key(bib: bib, value: second)
         if let plan = plans[key] { return plan }
         let cutoff = Date(timeIntervalSince1970: TimeInterval(second))
@@ -242,7 +243,7 @@ public final class TrackEstimator {
         } else {
             plan = .waiting
         }
-        plans[key] = plan
+        if keep { plans[key] = plan }
         return plan
     }
 
@@ -503,10 +504,20 @@ public final class TrackEstimator {
     /// or sooner. It never moves back but for a correction too large to catch up so, or of a plan
     /// that nears a point the athlete is late at, and then slowly.
     private func blended(_ bib: String, run: Run, at date: Date, done: Bool, reached: Int) -> TrackPlacement {
-        let latest = Int(min(date, race.updatedAt ?? date).timeIntervalSince1970.rounded(.down))
+        let updated = Int(min(date, race.updatedAt ?? date).timeIntervalSince1970.rounded(.down))
+        // A plan counts the passings by its whole second: one the update tells within its last second,
+        // or for after it, the clocks apart, counts from the next, and the plans run on to it once
+        // `date` is there, the dot moving on from where it was. Else the race's last finish, which no
+        // update follows, leaves the dot short of the line.
+        var latest = updated
+        if let passed = run.passed.max().map({ Int($0.timeIntervalSince1970.rounded(.up)) }), passed > latest,
+            date.timeIntervalSince1970 >= TimeInterval(passed)
+        {
+            latest = passed
+        }
         var changes: [(second: Int, plan: Plan)] = []
-        for second in (latest - 2 * Self.window)...latest {
-            let plan = plan(of: run, bib, by: second)
+        for second in (updated - 2 * Self.window)...latest {
+            let plan = plan(of: run, bib, by: second, keep: second <= updated)
             if changes.last?.plan != plan { changes.append((second, plan)) }
         }
         let along = Along(table: changes[changes.count - 1].plan.stretch.flatMap { reading($0.reading) })
