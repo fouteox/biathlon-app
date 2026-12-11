@@ -126,24 +126,26 @@ enum TrackWords {
         if let leader = model.leader, let said = said(leader) { sentences.append(said) }
         let favorite = model.bestFavorite(in: placements)
         if let favorite, favorite != model.leader, let said = said(favorite) {
-            sentences.append(
+            let words =
                 women
-                    ? String(
-                        localized: "favorite.woman", defaultValue: "Favorite: \(said)",
-                        comment: "For VoiceOver, on the live track of a women's race: the favourite and where she is.")
-                    : String(
-                        localized: "Favorite: \(said)",
-                        comment: "For VoiceOver, on the live track: the favourite and where they are."))
+                ? String(
+                    localized: "favorite.woman", defaultValue: "Favorite: \(said)",
+                    comment: "For VoiceOver, on the live track of a women's race: the favourite and where she is.")
+                : String(
+                    localized: "Favorite: \(said)",
+                    comment: "For VoiceOver, on the live track: the favourite and where they are.")
+            sentences.append(words)
         }
         if let selection, selection != model.leader, selection != favorite, let said = said(selection) {
             sentences.append(said)
         }
-        // The counts beside the marks, each range by its place along the leg.
+        // The counts beside the marks, each for the shooting its athletes are at: a mass start 60's
+        // first two marks both the first shooting.
         let shooting = model.shooting(in: placements)
-        let ranges = model.ranges.enumerated().compactMap { index, km in
+        let ranges = model.ranges.compactMap { km in
             shooting[km].map { count in
                 String(
-                    localized: "\(count) at shooting \(index + 1)",
+                    localized: "\(count) at shooting \(model.shootings[km] ?? 0)",
                     comment: "For VoiceOver, on the live track: how many shoot at a range, the count beside its mark.")
             }
         }

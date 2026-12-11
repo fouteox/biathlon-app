@@ -13,6 +13,9 @@ final class TrackModel {
     /// The leg's length, in kilometres, and where its ranges are along it.
     let totalKm: Double
     let ranges: [Double]
+    /// The shooting each range is for, by its place along the leg: in a mass start 60, the first at
+    /// either of the first two, one for each half of the field.
+    let shootings: [Double: Int]
     private(set) var race = LiveRace()
     /// The favourites in the race, by bib.
     private(set) var favorites: Set<String> = []
@@ -44,9 +47,13 @@ final class TrackModel {
         else { return nil }
         self.estimator = estimator
         totalKm = Double(laps) * lapKm
-        // A mass start 60's ranges for either half of its field.
-        ranges = Set(format.rangeLaps() + format.rangeLaps(skippingFirstRange: true)).filter { $0 < laps }.sorted()
-            .map { Double($0) * lapKm }
+        // A mass start 60's ranges for either half of its field, each lap's the same shooting for both.
+        var shootings: [Int: Int] = [:]
+        for rangeLaps in [format.rangeLaps(), format.rangeLaps(skippingFirstRange: true)] {
+            for (index, lap) in rangeLaps.enumerated() where lap < laps { shootings[lap] = index + 1 }
+        }
+        ranges = shootings.keys.sorted().map { Double($0) * lapKm }
+        self.shootings = Dictionary(uniqueKeysWithValues: shootings.map { (Double($0.key) * lapKm, $0.value) })
     }
 
     /// The race as the screen now has it, `favorites` among its athletes.

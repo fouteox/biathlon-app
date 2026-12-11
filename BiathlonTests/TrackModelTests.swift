@@ -63,4 +63,44 @@ struct TrackModelTests {
         let summary = TrackWords.summary(of: model, placements: placements, selection: nil, women: false)
         #expect(summary.contains(String(localized: "\(1) at shooting \(1)")), "\(summary)")
     }
+
+    /// A mass start 60's five ranges are four shootings: the first at the end of the first lap for
+    /// bibs 31 to 60, of the second for bibs 1 to 30, then one each. Bib 40 on the third lap's range
+    /// is at the second shooting, and VoiceOver says so, not the third.
+    @Test func saysEachRangeForTheShootingItsAthletesAreAt() throws {
+        let race = try JSONDecoder.ibu.decode(
+            Competition.self,
+            from: Data(
+                """
+                {"RaceId": "BT2627SWRLCP01SMM6", "ShortDescription": "Men 15 km Mass Start 60",
+                 "StartTime": "2025-12-11T07:45:00Z", "StatusId": 1, "km": "15", "NrShootings": 4, "NrLegs": 1,
+                 "StartMode": "M", "ShootingPositions": "PPSS", "NrSpareRounds": 3, "PenaltySeconds": 0}
+                """.utf8))
+        let model = try #require(TrackModel(format: RaceFormat(race), scheduledStart: race.startTime))
+        #expect(model.ranges == [2.5, 5, 7.5, 10, 12.5])
+        #expect(model.shootings == [2.5: 1, 5: 1, 7.5: 2, 10: 3, 12.5: 4])
+
+        let json = """
+            {
+              "points": [
+                {"id": "ST1", "kind": "shooting"}, {"id": "ST2", "kind": "shooting"},
+                {"id": "ST3", "kind": "shooting"}, {"id": "ST4", "kind": "shooting"},
+                {"id": "finish", "kind": "finish"}
+              ],
+              "athletes": [
+                {"bib": "40", "name": "FORTY A.", "nation": "NOR",
+                 "passings": [{"point": "ST1", "time": 330000, "rank": 1, "behind": 0}],
+                 "shootings": [{"lane": 3, "penalties": 0, "done": true}, {"lane": 3, "penalties": 0, "done": false}]}
+              ]
+            }
+            """
+        var live = try JSONDecoder().decode(LiveRace.self, from: Data(json.utf8))
+        live.updatedAt = Self.now
+        model.update(live, favorites: FavoriteSet(athleteIDs: [], nations: []), at: Self.now)
+        let placements = model.placements(at: Self.now)
+        #expect(model.shooting(in: placements) == [7.5: 1])
+        let summary = TrackWords.summary(of: model, placements: placements, selection: nil, women: false)
+        #expect(summary.contains(String(localized: "\(1) at shooting \(2)")), "\(summary)")
+        #expect(!summary.contains(String(localized: "\(1) at shooting \(3)")), "\(summary)")
+    }
 }
