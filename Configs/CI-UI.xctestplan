@@ -9,6 +9,8 @@
     }
   ],
   "defaultOptions" : {
+    "language" : "en",
+    "region" : "US",
     "targetForVariableExpansion" : {
       "containerPath" : "container:Biathlon.xcodeproj",
       "identifier" : "B929537D5C5472FBEA585959",
