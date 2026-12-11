@@ -19,20 +19,23 @@ final class LiveRaceUITests: XCTestCase {
         keepScreenshot(of: app, named: "Live race, range")
 
         // The standings hold a point, in the bar under the list, until the reader picks another:
-        // everyone has passed the first.
+        // everyone has passed the first, halfway round the first lap, whose distance the race's format
+        // tells.
         let point = app.buttons["timing-point"]
         XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
         point.tap()
-        app.buttons["2 km"].tap()
-        XCTAssertTrue(app.heldPoint("2 km").waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Standings · 2 km"].waitForExistence(timeout: 5))
-        keepScreenshot(of: app, named: "Live race, standings at 2 km")
+        let split = try app.splitInMenu(0)
+        let first = split.label
+        split.tap()
+        XCTAssertTrue(app.heldPoint(first).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Standings · \(first)"].waitForExistence(timeout: 5))
+        keepScreenshot(of: app, named: "Live race, standings at the first split")
 
         // A later point has times: the bar offers it, and a tap holds it.
         let next = app.offeredPoint
         XCTAssertTrue(next.waitForExistence(timeout: 5), app.buttons["next-point"].label)
         let offered = try XCTUnwrap(LiveBoard.point(offeredBy: next.label), next.label)
-        XCTAssertNotEqual(offered, "2 km")
+        XCTAssertNotEqual(offered, first)
         next.tap()
         XCTAssertTrue(app.heldPoint(offered).waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Standings · \(offered)"].waitForExistence(timeout: 5))
@@ -47,10 +50,10 @@ final class LiveRaceUITests: XCTestCase {
     /// those on screen, a row's on its way while it slides. The race never moves the point held: a later
     /// point with times is offered in the bar.
     @MainActor func testStandingsRowsKeepTheirPlaceAsTheOrderChangesElsewhere() throws {
-        // Ten times faster (`--sample-speed`): within 25 seconds the range empties; the third split, at
-        // 10 km, has its first times at about 35 s, then takes the others as they come, bib 9, the
-        // fastest, from eight rows down at about 50 s; the finish has times at about 65 s
-        // (`SampleLiveRace`).
+        // Ten times faster (`--sample-speed`): within 25 seconds the range empties; the third split,
+        // halfway round the last lap, has its first times at about 35 s, then takes the others as they
+        // come, bib 9, the fastest, from eight rows down at about 50 s; the finish has times at about
+        // 65 s (`SampleLiveRace`).
         let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live", "--sample-speed", "10"])
         let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
         XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
@@ -58,8 +61,9 @@ final class LiveRaceUITests: XCTestCase {
         let point = app.buttons["timing-point"]
         XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
         point.tap()
-        let held = "10 km"
-        app.buttons[held].tap()
+        let third = try app.splitInMenu(2)
+        let held = third.label
+        third.tap()
         XCTAssertTrue(app.heldPoint(held).waitForExistence(timeout: 5))
 
         let list = app.collectionViews.containing(.any, identifier: "held-point").firstMatch
@@ -258,9 +262,20 @@ final class LiveRaceUITests: XCTestCase {
 }
 
 extension XCUIApplication {
-    /// The bar's menu of the point held, once it holds `point`, "2 km".
+    /// The bar's menu of the point held, once it holds `point`, as the menu names it.
     @MainActor func heldPoint(_ point: String) -> XCUIElement {
         buttons.matching(identifier: "timing-point").matching(NSPredicate(format: "value == %@", point)).firstMatch
+    }
+
+    /// The split `index` along the leg, from 0, in the menu of points, open: a split reads as its
+    /// distance, which the race's format tells, and the menu, opening upwards from the bar, lists the
+    /// points from the finish.
+    @MainActor func splitInMenu(_ index: Int) throws -> XCUIElement {
+        func km(_ split: XCUIElement) -> Double { Double(split.label.prefix { $0 != " " }) ?? .infinity }
+        let query = buttons.matching(NSPredicate(format: "label MATCHES %@", #"[0-9.]+ km"#))
+        XCTAssertTrue(query.firstMatch.waitForExistence(timeout: 5))
+        let splits = query.allElementsBoundByIndex.sorted { km($0) < km($1) }
+        return try XCTUnwrap(splits.indices.contains(index) ? splits[index] : nil, "\(splits.map(\.label))")
     }
 
     /// The bar's button that holds a later point, once one has times.

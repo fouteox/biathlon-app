@@ -39,12 +39,13 @@
     }
 
     /// The sample's live race as it is run, the same on every run. One at a time, its athletes start
-    /// 20 seconds apart, in the order of the standings, for laps of 4 km timed halfway, each athlete a
-    /// little slower than the one before but the ninth, 20 seconds a lap faster, who comes from afar to
-    /// the head of the standings at the points held; five shots at each shooting, one every four seconds, 30
-    /// seconds on the range and 25 seconds of penalty loop for each miss. Ten athletes leave the range
-    /// empty at times: these figures keep someone on it as the sample starts, and for the minute
-    /// after. Head to head, the race runs as its calendar entry's format has it (`headToHead`).
+    /// 20 seconds apart, in the order of the standings, for laps as long as its calendar entry's format
+    /// has them, 4 km failing it, timed halfway, each athlete a little slower than the one before but the
+    /// ninth, 20 seconds a lap faster, who comes from afar to the head of the standings at the points
+    /// held; five shots at each shooting, one every four seconds, 30 seconds on the range and 25 seconds
+    /// of penalty loop for each miss. Ten athletes leave the range empty at times: these figures keep
+    /// someone on it as the sample starts, and for the minute after. Head to head, the race runs as its
+    /// calendar entry's format has it (`headToHead`).
     struct SampleLiveRace: Sendable {
         let id: String
         let start: Date
@@ -71,9 +72,12 @@
             } else {
                 headToHead = false
                 shootings = race.shootings
+                // Where the format puts each lap, as the track reads it: a split past the lap's end
+                // would place the athletes on a course that isn't the race's.
+                let lapKm = race.raceFormat?.lapKm ?? 4
                 points =
                     (1...race.shootings + 1).flatMap { lap in
-                        [LiveRace.Point(id: "I\(lap)", kind: .split, km: Double(lap - 1) * 4 + 2)]
+                        [LiveRace.Point(id: "I\(lap)", kind: .split, km: (Double(lap) - 0.5) * lapKm)]
                             + (lap <= race.shootings ? [LiveRace.Point(id: "ST\(lap)", kind: .shooting)] : [])
                     } + [LiveRace.Point(id: "finish", kind: .finish)]
                 runs = athletes.indices.map { Self.run(of: $0, start: race.start, shootings: race.shootings) }

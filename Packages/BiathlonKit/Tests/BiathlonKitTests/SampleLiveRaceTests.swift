@@ -17,13 +17,18 @@
         }
 
         static func race(_ kind: RaceKind, headToHead: Bool = false) -> SampleLiveRace {
+            SampleLiveRace(circuitsRace(kind, headToHead: headToHead))
+        }
+
+        /// The race as the sample's calendar has it.
+        static func circuitsRace(_ kind: RaceKind, headToHead: Bool = false) -> SampleCircuits.Race {
             let now = date("2026-12-03T12:00:00Z")
             let event = SampleCircuits.Event(
                 season: .init(rawValue: "2627"), circuit: .worldCup, code: "SWRLCP01", place: "Nordvik",
                 nation: "NOR", start: now)
             var race = SampleCircuits.Race(event: event, kind: kind, start: now - 20 * 60, isOver: false, isLive: true)
             race.headToHead = headToHead
-            return SampleLiveRace(race)
+            return race
         }
 
         /// What the race screen shows as it opens: someone on the range, for the minute after the
@@ -63,6 +68,18 @@
             #expect(live.standings(at: finish).count == race.athletes.count)
             #expect(live.onRange.isEmpty)
             #expect(live.athletes.allSatisfy { $0.shootings.count == race.shootings })
+        }
+
+        /// One at a time too, each split halfway round its lap as the race's format has the laps, so
+        /// that the track places the athletes on the race's course: none past the finish.
+        @Test(arguments: [RaceKind.menSprint, .womenSprint, .menPursuit, .womenPursuit])
+        func eachSplitIsHalfwayRoundItsLap(kind: RaceKind) throws {
+            let race = Self.race(kind)
+            let format = try #require(Self.circuitsRace(kind).raceFormat)
+            let lapKm = try #require(format.lapKm)
+            let splits = race.race(at: race.start).points.filter { $0.kind == .split }.compactMap(\.km)
+            #expect(splits == (1...race.shootings + 1).map { (Double($0) - 0.5) * lapKm })
+            #expect(splits.allSatisfy { $0 < Double(format.laps.first ?? 0) * lapKm })
         }
 
         /// The live race's connection starts with the race as it is; any other race has nothing to tell.
