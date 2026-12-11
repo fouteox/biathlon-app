@@ -64,17 +64,18 @@ public struct StandingsMove: Hashable, Sendable {
     /// The rows whose place changes: those moved and those that make room for them.
     public var sliding: Set<String> { Set(shifts.keys) }
 
-    /// The farthest a moved row travels, in places.
-    public var farthest: Int { places.values.map(abs).max() ?? 0 }
+    /// The farthest a row slides, in places: one moved, or one making room, as when rows new to the
+    /// board come in above it.
+    public var farthest: Int { shifts.values.map(abs).max() ?? 0 }
 
     /// Which way `id` moved, for its ▲▼ mark; `nil` for a row that only made room, or stayed.
     public func direction(of id: String) -> Direction? {
         places[id].map { $0 > 0 ? .up : .down }
     }
 
-    /// Whether the update moves more than the eye follows: more than `mostMoved` rows, or one farther
-    /// than `longestSlide` places. Then no row slides: the board fades into its new order, and the
-    /// subtitle says what happened.
+    /// Whether the update moves more than the eye follows: more than `mostMoved` rows moved, or any row
+    /// sliding farther than `longestSlide` places, moved or making room. Then no row slides: the board
+    /// fades into its new order, and the subtitle says what happened.
     public var isToldInWords: Bool {
         moved.count > Self.mostMoved || farthest > Self.longestSlide
     }

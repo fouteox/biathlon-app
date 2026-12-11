@@ -95,6 +95,18 @@ struct StandingsMoveTests {
         #expect(StandingsMove(from: board("ABCDEFG"), to: board("BCDEFGA")).isToldInWords)
     }
 
+    @Test func rowsPushedFartherThanFivePlacesAreToldInWords() {
+        // Rows new to the board come in above the rest, which keep their order and slide down.
+        let five = StandingsMove(from: board("ABCDEFG"), to: board("XYZWUABCDEFG"))
+        #expect(five.moved.isEmpty)
+        #expect(five.farthest == 5)
+        #expect(!five.isToldInWords)
+        let seven = StandingsMove(from: board("ABCDEFG"), to: board("XYZWUVQABCDEFG"))
+        #expect(seven.moved.isEmpty)
+        #expect(seven.farthest == 7)
+        #expect(seven.isToldInWords)
+    }
+
     @Test func marksStayThreeSeconds() {
         var marks = MoveMarks()
         marks.record(StandingsMove(from: board("ABCDE"), to: board("AEBCD")), at: start)

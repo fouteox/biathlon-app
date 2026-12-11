@@ -3,9 +3,11 @@ import Foundation
 /// What an update did, for the app to tell in its own words, in the navigation bar's subtitle and once
 /// to VoiceOver. Rows are the board's ids, points `LiveRace.Point.ID`s.
 public enum UpdateSummary: Hashable, Sendable {
-    /// Head to head, an update that moved more than the eye follows: `count` rows changed places, most
-    /// of them last timed at `point`. `silence`, once `silent` or longer, is how long the feed said
-    /// nothing before: the update brings all it missed, and how long tells more than where.
+    /// Head to head, an update that moved more than the eye follows: `count` rows moved, most of them
+    /// last timed at `point`. Those are the rows `StandingsMove.moved` lists and the board marks ▲▼,
+    /// not those that only made room, whose rank changed too. `silence`, once `silent` or longer, is
+    /// how long the feed said nothing before: the update brings all it missed, and how long tells more
+    /// than where.
     case reordered(count: Int, point: String?, silence: TimeInterval?, standout: Standout?)
     /// At the point held, `count` rows newly timed there, after `silence` once `silent` or longer.
     case timed(count: Int, point: String, silence: TimeInterval?, standout: Standout?)

@@ -14,6 +14,16 @@ struct UpdateSummaryTests {
         #expect(summary == .reordered(count: 1, point: "range-1", silence: nil, standout: favorite))
     }
 
+    @Test func countsTheRowsThatMoveNotThoseMakingRoom() {
+        // E passes B, C and D, whose rank changes too: E alone moves, and its point is told.
+        let move = StandingsMove(from: board("ABCDE"), to: board("AEBCD"))
+        #expect(move.shifts.count == 4)
+        let points = ["B": "split-2", "C": "split-2", "D": "split-2", "E": "range-1"]
+        let summary = UpdateSummary(told: move, lastPoints: points, favorite: nil, silence: 0)
+        let mover = Standout(id: "E", role: .mover, places: 3)
+        #expect(summary == .reordered(count: 1, point: "range-1", silence: nil, standout: mover))
+    }
+
     @Test func elseNamesTheNewLeader() {
         // G and F pass everyone. Their two points are as common: the first row's is told.
         let move = StandingsMove(from: board("ABCDEFG"), to: board("GFABCDE"))
