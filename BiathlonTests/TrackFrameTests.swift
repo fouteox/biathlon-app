@@ -23,19 +23,43 @@ struct TrackFrameTests {
         #expect(TrackFrame.rows([("1", 100, false), ("2", 120, false)]) == ["1": 0, "2": 0])
     }
 
-    /// Six dots within a dot's width make a pack; five stay dots, unless they were a pack already. The
+    /// More dots within a dot's width than its three rows hold make a pack; three stay dots. A pack
+    /// spread over two dots' widths stays one while it was one already, until clearly apart. The
     /// favourites and the athlete tapped stay dots on it.
-    @Test func packsSixTogetherAndKeepsAPackUntilItClearlyBreaksUp() throws {
+    @Test func packsMoreThanTheRowsHoldAndKeepsAPackUntilItClearlyBreaksUp() throws {
         let six = (1...6).map { Self.dot(String($0), x: 100 + CGFloat($0), favorite: $0 == 2) }
         let pack = try #require(TrackFrame.packs(of: six, selection: "3", previous: []).first)
         #expect(pack.members.count == 6)
         #expect(pack.hidden == ["1", "4", "5", "6"])
+        #expect(TrackFrame.packs(of: Array(six.prefix(3)), selection: nil, previous: []).isEmpty)
 
-        let five = Array(six.prefix(5))
-        #expect(TrackFrame.packs(of: five, selection: nil, previous: []).isEmpty)
-        #expect(TrackFrame.packs(of: five, selection: nil, previous: [pack.members]).count == 1)
-        let apart = five.enumerated().map { Self.dot($1.id, x: 100 + CGFloat($0) * 20) }
+        let spread = (0..<5).map { Self.dot(String($0 + 1), x: 100 + CGFloat($0) * 3) }
+        #expect(TrackFrame.packs(of: spread, selection: nil, previous: []).isEmpty)
+        #expect(TrackFrame.packs(of: spread, selection: nil, previous: [pack.members]).count == 1)
+        let apart = spread.enumerated().map { Self.dot($1.id, x: 100 + CGFloat($0) * 20) }
         #expect(TrackFrame.packs(of: apart, selection: nil, previous: [pack.members]).isEmpty)
+    }
+
+    /// Four on one range, where three rows would put the fourth on the third: a pill of four, the
+    /// favourite and the athlete tapped on it a dot's width apart rather than on one another. Three
+    /// there stay three dots, one above the other.
+    @Test func foldsFourOnOneRangeAndSpreadsThoseOnTheirPill() throws {
+        let four = (1...4).map { Self.dot(String($0), x: 150, favorite: $0 == 2) }
+        let packs = TrackFrame.packs(of: four, selection: "3", previous: [])
+        let pack = try #require(packs.first)
+        #expect(packs.count == 1)
+        #expect(pack.members == ["1", "2", "3", "4"])
+        #expect(pack.hidden == ["1", "4"])
+        let drawn = Dictionary(TrackFrame.dots(four, on: packs).map { ($0.id, $0) }) { first, _ in first }
+        let favorite = try #require(drawn["2"]?.point)
+        let tapped = try #require(drawn["3"]?.point)
+        #expect(abs(favorite.x - tapped.x) >= TrackGeometry.rowSpacing)
+        #expect((favorite.x + tapped.x) / 2 == 150)
+        #expect(favorite.y == tapped.y)
+
+        let rows = TrackFrame.rows((1...3).map { (String($0), CGFloat(150), false) })
+        #expect(Set(rows.values) == [0, 1, 2])
+        #expect(TrackFrame.packs(of: Array(four.prefix(3)), selection: nil, previous: []).isEmpty)
     }
 
     /// On a pack, the leader and the favourites ride its top row, over its count rather than across it,

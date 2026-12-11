@@ -135,9 +135,9 @@ struct TrackFrame: Equatable {
     }
 
     /// The runs of dots each less than a dot apart, more than the rows hold, every place a dot's width
-    /// apart holding three, and at least six of them: four or five at a range stay dots. A group that
+    /// apart holding three: four on one range already, which three rows can't show apart. A group that
     /// was a pack before, in `previous`, stays one until clearly no longer: its dots up to half as far
-    /// again apart, five of them, more than twice what the rows hold. A pack then never comes and goes
+    /// again apart, more than twice what the rows hold, four at least. A pack then never comes and goes
     /// as a dot creeps along its edge.
     static func packs(of dots: [TrackDot], selection: String?, previous: [Set<String>]) -> [TrackPack] {
         let sorted = dots.sorted { $0.point.x < $1.point.x }
@@ -168,28 +168,41 @@ struct TrackFrame: Equatable {
                 // Half its dots at least were a pack together.
                 let ids = Set(run.map(\.id))
                 guard previous.contains(where: { 2 * $0.intersection(ids).count >= $0.count }),
-                    let kept = pack(run, least: 5, perPlace: 2)
+                    let kept = pack(run, least: 4, perPlace: 2)
                 else { continue }
                 packs.append(kept)
                 taken.formUnion(ids)
             }
         }
         for run in runs(apart: TrackGeometry.rowSpacing) where !run.contains(where: { taken.contains($0.id) }) {
-            if let new = pack(run, least: 6, perPlace: 3) { packs.append(new) }
+            if let new = pack(run, least: 4, perPlace: 3) { packs.append(new) }
         }
         return packs.sorted { $0.minX < $1.minX }
     }
 
     /// `dots` with `packs` drawn: those a pill stands for hidden, the others on it, the leader, the
-    /// favourites and the athlete tapped, raised to its top row, over its count rather than across it.
+    /// favourites and the athlete tapped, raised to its top row, over its count rather than across it,
+    /// a dot's width apart at least: on one range they would stand on one another.
     static func dots(_ dots: [TrackDot], on packs: [TrackPack]) -> [TrackDot] {
         let hidden = Set(packs.flatMap(\.hidden))
-        let onTop = Set(packs.flatMap { $0.members.subtracting($0.hidden) })
+        var raised: [String: CGFloat] = [:]
+        for pack in packs {
+            let shown = dots.filter { pack.members.contains($0.id) && !pack.hidden.contains($0.id) }
+                .sorted { ($0.point.x, Int($0.id) ?? .max, $0.id) < ($1.point.x, Int($1.id) ?? .max, $1.id) }
+            var xs = shown.map(\.point.x)
+            for index in xs.indices.dropFirst() {
+                xs[index] = max(xs[index], xs[index - 1] + TrackGeometry.rowSpacing)
+            }
+            // Around where they were, as many either side.
+            let shift = (shown.map(\.point.x).reduce(0, +) - xs.reduce(0, +)) / CGFloat(max(xs.count, 1))
+            for (dot, x) in zip(shown, xs) { raised[dot.id] = x + shift }
+        }
         return dots.map { dot in
             var dot = dot
             if hidden.contains(dot.id) { dot.opacity = 0 }
-            if onTop.contains(dot.id) {
-                dot.point.y = TrackGeometry.lineY - CGFloat(TrackGeometry.maxRow) * TrackGeometry.rowSpacing
+            if let x = raised[dot.id] {
+                dot.point = CGPoint(
+                    x: x, y: TrackGeometry.lineY - CGFloat(TrackGeometry.maxRow) * TrackGeometry.rowSpacing)
             }
             return dot
         }
