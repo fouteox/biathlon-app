@@ -18,6 +18,9 @@ struct LiveRaceSections: View {
     /// The point an interval start's standings hold, which the bar under the list shows and changes.
     let held: HeldPoint
     @Environment(LiveSubtitle.self) private var subtitle: LiveSubtitle?
+    /// Where the favourite's row stands, for the bar that keeps them in view: in the race order or the
+    /// standings at the point held.
+    let sight: FavoriteSight
     /// The point the reader picked, `nil` to follow the race.
     @State private var pickedPointID: LiveRace.Point.ID?
     /// Whether the reader opened the range, from the standings' header.
@@ -61,9 +64,10 @@ struct LiveRaceSections: View {
             RangeSection(athletes: shooting, favorites: favorites, open: opensRange ? $rangeOpen : nil)
         }
         if showsRaceOrder {
-            RaceOrderSection(race: race, favorites: favorites, category: category, rangeOpen: $rangeOpen)
+            RaceOrderSection(race: race, favorites: favorites, category: category, sight: sight, rangeOpen: $rangeOpen)
         } else if Self.holdsPoint(race, format: format) {
-            HeldPointSection(race: race, favorites: favorites, category: category, held: held, rangeOpen: $rangeOpen)
+            HeldPointSection(
+                race: race, favorites: favorites, category: category, held: held, sight: sight, rangeOpen: $rangeOpen)
         } else if let point {
             let standings = race.standings(at: point)
             Section {

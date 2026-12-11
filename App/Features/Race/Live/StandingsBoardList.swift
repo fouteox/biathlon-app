@@ -86,6 +86,33 @@ import UIKit
         }
     }
 
+    /// Scrolls `list` by `delta` points of its content, within its ends: for a row inside a board,
+    /// which a scroll to the board's id reaches only by its top, middle or bottom. The list the row lies
+    /// in, not the one the last board to change lies in: a race open in a sheet over another leaves two.
+    /// In a spring unless not `animated`, the offset set at once and its change drawn: the list's update
+    /// every second would stop a scroll view's own animation on its way, the offset left between.
+    /// Whether there was a list to scroll.
+    static func scroll(_ list: UICollectionView?, by delta: CGFloat, animated: Bool) -> Bool {
+        guard let list else { return false }
+        let insets = list.adjustedContentInset
+        let lowest = -insets.top
+        let highest = max(lowest, list.contentSize.height + insets.bottom - list.bounds.height)
+        let y = min(max(list.contentOffset.y + delta, lowest), highest)
+        guard abs(y - list.contentOffset.y) > 0.5 else { return true }
+        let target = CGPoint(x: list.contentOffset.x, y: y)
+        guard animated else {
+            list.setContentOffset(target, animated: false)
+            return true
+        }
+        UIView.animate(
+            withDuration: 0.45, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0,
+            options: [.allowUserInteraction, .beginFromCurrentState]
+        ) {
+            list.contentOffset = target
+        }
+        return true
+    }
+
     /// An empty view behind a board that finds the list holding it and the board's row of it, and
     /// follows the reader's finger on the list.
     struct Finder: UIViewRepresentable {

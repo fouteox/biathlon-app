@@ -36,12 +36,16 @@ import SwiftUI
 /// VoiceOver hears, once each as it comes: who is out of the race, and a later point with times. New
 /// times told in words, the navigation bar's subtitle says (`LiveSubtitle`), and VoiceOver hears them
 /// from it.
+///
+/// The best placed of the reader's favourites at the point held is kept in view: their row tells
+/// `sight` where it stands, for the bar that stands in for it while it is off screen.
 struct HeldPointSection: View {
     let race: LiveRace
     let favorites: FavoriteSet
     /// Whose race it is, which a status agrees with in French: « Doublée » in a women's race.
     let category: RaceCategory?
     let held: HeldPoint
+    let sight: FavoriteSight
     /// Whether the range shows above, which the header's button changes (`RangeHeader`).
     @Binding var rangeOpen: Bool
     @Environment(LiveSubtitle.self) private var subtitle: LiveSubtitle?
@@ -57,9 +61,10 @@ struct HeldPointSection: View {
     private var women: Bool { category == .women }
 
     var body: some View {
-        let board = HeldPointBoard(
-            held.standings.rows.isEmpty ? Self.first(race, held: held, favorites: favorites) : held.standings,
-            race: race, favorites: favorites)
+        let standings =
+            held.standings.rows.isEmpty ? Self.first(race, held: held, favorites: favorites) : held.standings
+        let board = HeldPointBoard(standings, race: race, favorites: favorites)
+        let favorite = standings.favorite(in: favorites)?.bib
         Section {
             if !board.main.isEmpty {
                 StandingsBoard(
@@ -76,8 +81,10 @@ struct HeldPointSection: View {
                         }
                     }
                     .accessibilityIdentifier("standing")
+                    .favoriteRow(tracked: entry.athlete.bib == favorite, sight: sight)
                 }
                 .modifier(updating(while: true))
+                .id(FavoritePin.Board.main.id)
             }
         } header: {
             RangeHeader(shooting: race.onRange.count, open: $rangeOpen) {
@@ -105,10 +112,12 @@ struct HeldPointSection: View {
                         folded(entry)
                     }
                     .accessibilityIdentifier("out-of-race")
+                    .favoriteRow(tracked: entry.athlete.bib == favorite, sight: sight)
                 }
                 // No row on the board, everyone set aside: the standings still follow the race and the
                 // point the reader picks, where their times may stand.
                 .modifier(updating(while: board.main.isEmpty))
+                .id(FavoritePin.Board.aside.id)
             } header: {
                 Text(
                     "Out of the race",
@@ -153,6 +162,7 @@ struct HeldPointSection: View {
         let after = held.standings.main.map(\.id)
         plan = StandingsBoardPlan(
             from: before, to: after, change: StandingsBoardPlan.Change(update.change), arrivals: update.arrivals)
+        sight.keep(FavoritePin.best(in: held.standings, of: race, favorites: favorites, women: women))
         summary = update.summaries.first { if case .timed = $0 { true } else { false } }
         announce(update.summaries)
     }

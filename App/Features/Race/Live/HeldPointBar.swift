@@ -5,28 +5,48 @@ import SwiftUI
 /// hold, a menu to hold another, and once a later point has times, a button that holds it, "Shooting 2
 /// · 12 timed"; until then, "Up to date". Always there while the standings show, so that nothing comes
 /// and goes over the rows: only the reader changes the point (`HeldPointSection`).
+///
+/// While the favourite's row is below the screen, their line comes over the point, in the same glass:
+/// one bar under the list rather than two floating one over the other. The glass grows to take it, at
+/// once under Reduce Motion.
 struct HeldPointBar: View {
     let race: LiveRace
     let held: HeldPoint
+    /// The favourite, while their row is below the screen (`FavoriteSight`).
+    var favorite: FavoritePin? = nil
+    /// Brings the favourite's row, at a tap on their line.
+    var bring: () -> Void = {}
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let point = held.standings.point ?? race.latestPoint ?? race.points.first
         let offer = held.standings.offer
         GlassEffectContainer {
-            HStack(spacing: 12) {
-                if let point {
-                    menu(point)
+            VStack(spacing: 0) {
+                if let favorite {
+                    FavoriteLine(pin: favorite, side: .below, bring: bring)
+                        .padding(.top, 2)
+                        .transition(.opacity)
+                    Divider()
                 }
-                Spacer(minLength: 0)
-                next(offer)
+                HStack(spacing: 12) {
+                    if let point {
+                        menu(point)
+                    }
+                    Spacer(minLength: 0)
+                    next(offer)
+                }
+                .frame(minHeight: favorite == nil ? 48 : 44)
             }
             .padding(.horizontal, 20)
-            .frame(minHeight: 48)
-            .glassEffect(.regular, in: .capsule)
+            // A capsule while alone, its corners the same once the favourite's line is over it.
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 4)
-        // A bar of one line: at the largest sizes, its words would leave no room for the rows.
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: favorite == nil)
+        // A bar of one line, two with the favourite's: at the largest sizes, its words would leave no
+        // room for the rows.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
@@ -110,17 +130,5 @@ struct HeldPointBar: View {
             comment:
                 "In the bar under an interval start's standings: how many are timed at a later point than the one held."
         )
-    }
-}
-
-extension View {
-    /// Under the list, while `shown`, the bar of the point `held`, if `race`'s standings hold a point
-    /// (`LiveRaceSections.holdsPoint(_:format:)`).
-    func heldPointBar(_ held: HeldPoint, race: LiveRace, format: RaceFormat?, shown: Bool) -> some View {
-        safeAreaBar(edge: .bottom) {
-            if shown, LiveRaceSections.holdsPoint(race, format: format) {
-                HeldPointBar(race: race, held: held)
-            }
-        }
     }
 }

@@ -17,6 +17,8 @@ struct RaceView: View {
     @State private var held = HeldPoint()
     /// What the navigation bar's subtitle says while the race is live.
     @State private var subtitle = LiveSubtitle()
+    /// Where the favourite's row stands while the race is live, for the bar that keeps them in view.
+    @State private var sight = FavoriteSight()
     @State private var tvGuide = Loader<TVGuide>()
     /// When the results last loaded, which the list says while the race is live.
     @State private var updatedAt: Date?
@@ -68,7 +70,7 @@ struct RaceView: View {
                         scheduledStart: competition.startTime, category: competition.category)
                     LiveRaceSections(
                         race: live, favorites: FavoriteSet(favorites), format: RaceFormat(competition),
-                        category: competition.category, held: held)
+                        category: competition.category, held: held, sight: sight)
                 } else if !results.rows.isEmpty {
                     Section {
                         ForEach(results.standings) { row in
@@ -104,7 +106,9 @@ struct RaceView: View {
                 }
             }
             .refreshable { await load() }
-            .heldPointBar(held, race: live, format: RaceFormat(competition), shown: isLive && live.tellsMoreThanResults)
+            .liveRaceBars(
+                held: held, sight: sight, race: live, format: RaceFormat(competition),
+                shown: isLive && live.tellsMoreThanResults)
         }
         .environment(subtitle)
         .navigationTitle(race.title)

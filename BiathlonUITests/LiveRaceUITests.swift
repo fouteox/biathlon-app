@@ -608,6 +608,183 @@ final class LiveRaceUITests: XCTestCase {
         return try XCTUnwrap(still, "The list never stood still")
     }
 
+    /// Head to head, the best placed favourite's row off screen leaves a bar in its place at the edge it
+    /// left by, a glass of its own, one element for VoiceOver: a tap brings the row back into view, and
+    /// the bar goes.
+    @MainActor func testTheBestPlacedFavoriteStaysInViewAtTheEdgeTheirRowLeftBy() throws {
+        // A mass start (`--sample-format`): every row in race order, three lines each, more than the
+        // screen holds.
+        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live", "--sample-format", "mass-start"])
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+        let rows = app.descendants(matching: .any).matching(identifier: "race-order")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        let bar = app.buttons["favorite-bar"]
+        XCTAssertFalse(bar.exists, "A bar without a favorite")
+        let list = app.collectionViews.containing(.any, identifier: "race-order").firstMatch
+
+        // The last, followed: from the list's top, their row is below the screen, and the bar under it.
+        let last = try follow(rowOf: rows, at: .bottom, in: app)
+        list.swipeDown(velocity: .fast)
+        list.swipeDown(velocity: .fast)
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "No bar once the favorite's row left the screen")
+        XCTAssertGreaterThan(bar.frame.midY, app.frame.midY, "The bar isn't at the foot")
+        XCTAssertEqual(bar.elementType, .button)
+        XCTAssertTrue(bar.label.contains(last), bar.label)
+        XCTAssertTrue(bar.label.contains("Favorite"), bar.label)
+        XCTAssertFalse(app.buttons["timing-point"].exists)
+        keepScreenshot(of: app, named: "Live race, the favorite's bar at the foot")
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+
+        // A tap brings the row over where the bar stood, and the bar goes.
+        let foot = bar.frame.maxY
+        bar.tap()
+        let first = try brought(in: app, rows: "race-order")
+        XCTAssertTrue(first.label.contains(last), first.label)
+        XCTAssertLessThanOrEqual(first.row.maxY, foot, "The row is still under the bar")
+
+        // The leader, followed too, is the best placed: their row on screen, no bar.
+        let leader = try follow(rowOf: rows, at: .top, in: app)
+        XCTAssertNotEqual(leader, last)
+        XCTAssertFalse(bar.exists, "A bar while the best placed favorite's row shows")
+
+        // Scrolled to the list's foot, the leader's row leaves the screen by its top: the bar stands there.
+        list.swipeUp(velocity: .fast)
+        list.swipeUp(velocity: .fast)
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "No bar once the favorite's row left the screen")
+        XCTAssertLessThan(bar.frame.midY, app.frame.midY, "The bar isn't at the top")
+        XCTAssertTrue(bar.label.contains(leader), bar.label)
+        keepScreenshot(of: app, named: "Live race, the favorite's bar at the top")
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+
+        // A tap brings the row back into view, below where the bar stood, and the bar goes.
+        let top = bar.frame.minY
+        bar.tap()
+        let best = try brought(in: app, rows: "race-order")
+        XCTAssertTrue(best.label.contains(leader), best.label)
+        XCTAssertGreaterThanOrEqual(best.row.minY, top, "The row is still under the navigation bar")
+        XCTAssertLessThan(best.row.maxY, app.frame.maxY * 0.75, "The row is still low on screen")
+    }
+
+    /// With an interval start, the favourite's row below the screen puts their line over the point held,
+    /// in the same glass as the bar under the list: one bar there, never two. A tap brings the row, and
+    /// the line leaves the bar.
+    @MainActor func testOnAnIntervalStartTheFavoriteJoinsTheBarOfThePointHeld() throws {
+        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live"])
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+        // At the first split, halfway round the first lap, which everyone has passed: the standings there
+        // hold still.
+        let point = app.buttons["timing-point"]
+        XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        point.tap()
+        let split = try app.splitInMenu(0)
+        let first = split.label
+        split.tap()
+        XCTAssertTrue(app.heldPoint(first).waitForExistence(timeout: 5))
+        let rows = app.descendants(matching: .any).matching(identifier: "standing")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
+
+        // The last at the first split, followed: from the list's top, their row is below the screen.
+        let name = try follow(rowOf: rows, at: .bottom, in: app)
+        let list = app.collectionViews.containing(.any, identifier: "standing").firstMatch
+        list.swipeDown(velocity: .fast)
+        list.swipeDown(velocity: .fast)
+        let bar = app.buttons["favorite-bar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "No bar once the favorite's row left the screen")
+        XCTAssertEqual(bar.elementType, .button)
+        XCTAssertTrue(bar.label.contains(name), bar.label)
+        XCTAssertTrue(bar.label.contains("Favorite"), bar.label)
+        // Right over the point held, in the same glass: a divider between them, no gap.
+        let held = app.heldPoint(first)
+        XCTAssertTrue(held.exists)
+        XCTAssertLessThanOrEqual(bar.frame.maxY, held.frame.minY + 1, "The favorite's line isn't over the point")
+        XCTAssertLessThan(held.frame.minY - bar.frame.maxY, 8, "The favorite's line floats apart from the point")
+        keepScreenshot(of: app, named: "Live race, the favorite's line over the point held")
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+
+        // A tap brings the row into view, over the bar, which gives the line back.
+        bar.tap()
+        let shown = try brought(in: app, rows: "standing")
+        XCTAssertTrue(shown.label.contains(name), shown.label)
+        let menu = try XCTUnwrap(shown.held, "No point held under the list")
+        XCTAssertGreaterThan(shown.row.minY, app.frame.maxY * 0.25, "The row is still high on screen")
+        XCTAssertLessThanOrEqual(shown.row.maxY, menu.minY, "The row is still under the bar")
+    }
+
+    /// The favourite's row, of those identified as `rows`, and the menu of the point held, as the first
+    /// snapshot of the app with no bar standing in for the row shows them, once a tap brought it: the
+    /// race goes on, and an update may move the row off the screen again a moment later, the bar back.
+    @MainActor private func brought(in app: XCUIApplication, rows: String) throws -> Brought {
+        let deadline = Date.now.addingTimeInterval(5)
+        var shown: [any XCUIElementSnapshot]?
+        while shown == nil, Date.now < deadline {
+            let elements = Self.elements(of: try app.snapshot())
+            if !elements.contains(where: { $0.identifier == "favorite-bar" }) { shown = elements }
+        }
+        let elements = try XCTUnwrap(shown, "The bar stayed once the row was brought")
+        let row = try XCTUnwrap(
+            elements.first { $0.identifier == rows && $0.label.contains("Favorite") }, "No favorite's row")
+        let held = elements.first { $0.identifier == "timing-point" }
+        return Brought(row: row.frame, label: row.label, held: held?.frame)
+    }
+
+    /// The favourite's row and the menu of the point held, as `brought(in:rows:)` found them.
+    private struct Brought {
+        let row: CGRect
+        let label: String
+        let held: CGRect?
+    }
+
+    /// Every element of `snapshot`, in the order VoiceOver reads them.
+    @MainActor private static func elements(of snapshot: any XCUIElementSnapshot) -> [any XCUIElementSnapshot] {
+        [snapshot] + snapshot.children.flatMap(elements(of:))
+    }
+
+    /// Follows the athlete of the row at `edge` of `rows`, the list scrolled to that end: on their screen,
+    /// the star, then back to the race. Returns their name, as their row names them.
+    @MainActor private func follow(
+        rowOf rows: XCUIElementQuery, at edge: ListEnd, in app: XCUIApplication
+    ) throws -> String {
+        let list = app.collectionViews.containing(.any, identifier: rows.firstMatch.identifier).firstMatch
+        if edge == .bottom {
+            list.swipeUp(velocity: .fast)
+            list.swipeUp(velocity: .fast)
+        } else {
+            list.swipeDown(velocity: .fast)
+            list.swipeDown(velocity: .fast)
+        }
+        let all = rows.allElementsBoundByIndex.filter { $0.isHittable }.sorted { $0.frame.minY < $1.frame.minY }
+        let row = try XCTUnwrap(edge == .top ? all.first : all.last)
+        // "FERRATI M.": their screen's title begins with the family name.
+        let name = LiveBoard.name(in: row.label)
+        let theirs = app.navigationBars.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "\(name.split(separator: " ")[0]) "))
+        row.tap()
+        // Back to the race, starring their screen on the way: the tap may stack the screens of the card's
+        // other athletes over theirs.
+        let add = app.navigationBars.buttons["Add to favorites"]
+        let remove = app.navigationBars.buttons["Remove from favorites"]
+        let star = app.navigationBars.buttons.matching(
+            NSPredicate(format: "label IN %@", ["Add to favorites", "Remove from favorites"]))
+        var starred = false
+        for _ in 0..<12 {
+            XCTAssertTrue(star.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
+            if !starred, theirs.firstMatch.exists {
+                add.tap()
+                XCTAssertTrue(remove.waitForExistence(timeout: 5))
+                starred = true
+            }
+            app.navigationBars.buttons.matching(identifier: "BackButton").firstMatch.tap()
+            if rows.firstMatch.waitForExistence(timeout: 2) { break }
+        }
+        XCTAssertTrue(starred, "\(name) wasn't followed")
+        XCTAssertTrue(rows.firstMatch.exists, "Not back to the race")
+        return name
+    }
+
     /// As `AccessibilityUITests` audits: the text sizes, clipping and contrast are the system's.
     private static let auditTypes = XCUIAccessibilityAuditType.all.subtracting([
         .dynamicType, .textClipped, .contrast,
@@ -619,6 +796,12 @@ final class LiveRaceUITests: XCTestCase {
         screenshot.name = name
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    /// An end of the list.
+    private enum ListEnd {
+        case top
+        case bottom
     }
 }
 

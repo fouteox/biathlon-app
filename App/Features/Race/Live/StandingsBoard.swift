@@ -91,6 +91,7 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
                 if let ghost {
                     // Over the whole card, rows the new order brings below the old ones fading in too.
                     rows(ghost, ghost: true)
+                        .environment(\.standingsBoardGhost, true)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxHeight: .infinity, alignment: .top)
                         .background(Color(.secondarySystemGroupedBackground))
@@ -114,6 +115,7 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
             .overlay {
                 StandingsBoardPlacement(footed: hold.footed) {
                     rows(shown, ghost: false)
+                        .environment(\.standingsBoardMeasure, measured)
                         .fixedSize(horizontal: false, vertical: true)
                         .onGeometryChange(for: CGFloat.self) {
                             $0.size.height
@@ -489,6 +491,14 @@ nonisolated enum StandingsBoardCell {
 /// them, such as a row out of the race folding.
 nonisolated enum StandingsBoardSlide {
     static let duration: TimeInterval = 0.35
+}
+
+extension EnvironmentValues {
+    /// Whether a standings board draws the rows of its order before an update told in words, fading
+    /// over the new one: copies of the rows, which stand for nothing.
+    @Entry var standingsBoardGhost = false
+    /// The board a row lies on, which knows the list it lies in (`StandingsBoardList`).
+    @Entry var standingsBoardMeasure: StandingsBoardMeasure?
 }
 
 extension View {
