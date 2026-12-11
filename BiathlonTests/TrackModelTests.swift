@@ -47,6 +47,59 @@ struct TrackModelTests {
         return race
     }
 
+    /// The same athlete as the race tells it at `date` after it said nothing a while: through the range
+    /// and timed at the second split already, kilometres further on than estimated.
+    static func raceTimedFarOn(at date: Date) throws -> LiveRace {
+        let start = Int64((now.timeIntervalSince1970 - 400) * 1_000)
+        let json = """
+            {
+              "points": [
+                {"id": "I1", "kind": "split", "km": 1.65},
+                {"id": "ST1", "kind": "shooting"},
+                {"id": "I2", "kind": "split", "km": 4.95},
+                {"id": "ST2", "kind": "shooting"},
+                {"id": "I3", "kind": "split", "km": 8.25},
+                {"id": "finish", "kind": "finish"}
+              ],
+              "athletes": [
+                {"bib": "1", "name": "ONE A.", "nation": "NOR", "start": \(start),
+                 "passings": [
+                   {"point": "I1", "time": 300000, "rank": 1, "behind": 0},
+                   {"point": "ST1", "time": 350000, "rank": 1, "behind": 0},
+                   {"point": "I2", "time": 395000, "rank": 1, "behind": 0}
+                 ],
+                 "shootings": [{"lane": 3, "penalties": 0, "done": true}]}
+              ]
+            }
+            """
+        var race = try JSONDecoder().decode(LiveRace.self, from: Data(json.utf8))
+        race.updatedAt = date
+        return race
+    }
+
+    /// A tap finds a dot where it is drawn: as it glides on after a race that moved it far, at the place
+    /// it still is rather than the one it is going to.
+    @Test func findsTheDotTappedWhereItIsDrawn() throws {
+        let model = try Self.model()
+        let favorites = FavoriteSet(athleteIDs: [], nations: [])
+        let measure: (TrackLabelText) -> CGSize = { _ in CGSize(width: 60, height: 16) }
+        model.update(try Self.race(shooting: false, at: Self.now), favorites: favorites, at: Self.now)
+        let before = model.frame(at: Self.now, width: 330, selection: nil, glides: true, measure: measure)
+        let was = try #require(before.dots.first { $0.id == "1" }).point
+
+        let later = Self.now + 0.6
+        model.update(try Self.raceTimedFarOn(at: later), favorites: favorites, at: later)
+        let drawn = model.frame(at: later, width: 330, selection: nil, glides: true, measure: measure)
+        let shown = try #require(drawn.dots.first { $0.id == "1" }).point
+        let going = try #require(model.current?.dots.first { $0.id == "1" }).point
+        #expect(shown == was)
+        #expect(going.x - shown.x > 22)
+        // The estimate it glides to would miss it.
+        #expect(model.current?.athlete(near: shown) == nil)
+        #expect(model.drawn?.athlete(near: shown) == "1")
+        #expect(model.drawn?.athlete(near: going) == nil)
+    }
+
     /// Once a frame is drawn, a race that puts the athlete on the range is told at once, the count
     /// beside its mark and the words, rather than at the next frame drawn, or never should the feed stop.
     @Test func tellsEachRaceAtOnceWithoutAFrameDrawn() throws {

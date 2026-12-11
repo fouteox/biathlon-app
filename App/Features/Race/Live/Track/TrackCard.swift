@@ -119,7 +119,8 @@ private struct TrackCard: View {
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .contentShape(.rect)
         .onTapGesture { location in
-            let tapped = model.current?.athlete(near: location)
+            // Where the dots are drawn, on their way to the latest estimate.
+            let tapped = model.drawn?.athlete(near: location)
             selection = tapped == selection ? nil : tapped
         }
     }
@@ -244,7 +245,7 @@ extension GraphicsContext {
     /// last, then the names, each tied to its dot when apart from it.
     fileprivate func drawAthletes(_ frame: TrackFrame, width: CGFloat, selection: String?, women: Bool) {
         let radius = TrackGeometry.radius
-        for pack in frame.packs {
+        for pack in frame.packs where pack.opacity >= 0.01 {
             var faded = self
             faded.opacity = pack.opacity
             faded.drawPack(pack, within: width)

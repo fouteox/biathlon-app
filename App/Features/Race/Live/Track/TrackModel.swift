@@ -35,6 +35,9 @@ final class TrackModel {
     private var placed: Date?
     private var previous: TrackFrame?
     private(set) var current: TrackFrame?
+    /// The frame last drawn, where a tap finds the dot under it: on its way from the estimate before
+    /// while it glides, those a pill stands for in it too.
+    private(set) var drawn: TrackFrame?
     /// When the latest estimate was drawn, and for what.
     private var estimate: (date: Date, width: CGFloat, selection: String?)?
     private let memory = TrackLabelMemory()
@@ -155,7 +158,8 @@ final class TrackModel {
 
     /// The frame to draw at `now` for a track `width` wide: the athletes placed anew once the latest
     /// estimate is `interval` old, or drawn for another width or another athlete tapped; when it
-    /// `glides`, on their way from the estimate before.
+    /// `glides`, on their way from the estimate before. Those out of sight in it are left to the
+    /// drawing, which skips them, and to a tap, which finds one a pill stands for.
     func frame(
         at now: Date, width: CGFloat, selection: String?, glides: Bool, measure: (TrackLabelText) -> CGSize
     ) -> TrackFrame {
@@ -181,16 +185,21 @@ final class TrackModel {
                 measure: measure)
             estimate = (now, width, selection)
         }
-        return shown(at: now, glides: glides) ?? TrackFrame()
+        let frame = shown(at: now, glides: glides, trimmed: false) ?? TrackFrame()
+        drawn = frame
+        return frame
     }
 
-    /// The latest estimate as drawn at `now`, on its way from the one before when it `glides`.
-    private func shown(at now: Date, glides: Bool) -> TrackFrame? {
+    /// The latest estimate as drawn at `now`, on its way from the one before when it `glides`, without
+    /// what is out of sight once `trimmed`, as a frame to glide from.
+    private func shown(at now: Date, glides: Bool, trimmed: Bool = true) -> TrackFrame? {
         guard let current else { return nil }
         guard glides, let previous, let estimate else { return current }
         var frame = current.glided(from: previous, share: now.timeIntervalSince(estimate.date) / Self.interval)
-        frame.dots.removeAll { $0.opacity < 0.01 }
-        frame.packs.removeAll { $0.opacity < 0.01 }
+        if trimmed {
+            frame.dots.removeAll { $0.opacity < 0.01 }
+            frame.packs.removeAll { $0.opacity < 0.01 }
+        }
         return frame
     }
 }
