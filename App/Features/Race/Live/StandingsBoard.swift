@@ -213,9 +213,7 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
         }
         // Under the reader's finger, the rows as they are, until it lifts.
         guard !touch.held else { return }
-        // The caller's plan, if it starts from the rows shown: else, as after the finger lifts, the
-        // change since plays by the board's rules.
-        let planned = plan.flatMap { $0.from == old && $0.to == new ? $0 : nil }
+        let planned = StandingsBoardPlan.followed(plan, from: old, to: new)
         if planned?.change == .still, new != old {
             // A jump, as another subject's rows: in place at once.
             marks = MoveMarks()
@@ -246,13 +244,7 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
         let arrivals = planned?.arrivals ?? move.arrivals(timed: timed)
         let fading = Set(arrivals)
         let slide = StandingsMove(from: old.filter { !fading.contains($0) }, to: new.filter { !fading.contains($0) })
-        // A list that has only the rows timed at the point brings them rather than moves them: they
-        // count as rows moved. A planning caller lists every row, and only those that slide count.
-        let brought = plan == nil ? arrivals.count : 0
-        let tells =
-            planned.map { $0.change == .told }
-            ?? (slide.isToldInWords || slide.moved.count + brought > StandingsMove.mostMoved)
-        if tells {
+        if StandingsBoardPlan.tells(planned, slide: slide, arrivals: arrivals.count) {
             tell(next)
         } else if reduceMotion {
             next.change = .dissolve
@@ -412,6 +404,22 @@ struct StandingsBoardPlan: Equatable {
     let change: Change
     /// The rows that fade into their place rather than slide, new to the board by their ids.
     var arrivals: [String] = []
+
+    /// `plan`, if the board follows it this time: if it starts from the rows `old` the board shows and
+    /// ends at `new`. Else, as once the reader's finger lifts after updates it held back, the board plays
+    /// the change by its own rules.
+    static func followed(_ plan: StandingsBoardPlan?, from old: [String], to new: [String]) -> StandingsBoardPlan? {
+        plan.flatMap { $0.from == old && $0.to == new ? $0 : nil }
+    }
+
+    /// Whether the card fades from one order to the other rather than sliding: as `planned` has it, the
+    /// plan the board follows this time. Else, by the board's own rules: when `slide`, the rows that do
+    /// not arrive, moves more than the eye follows, the rows that arrive from afar, `arrivals`, counted
+    /// as moved.
+    static func tells(_ planned: StandingsBoardPlan?, slide: StandingsMove, arrivals: Int) -> Bool {
+        if let planned { return planned.change == .told }
+        return slide.isToldInWords || slide.moved.count + arrivals > StandingsMove.mostMoved
+    }
 }
 
 /// A list row's room around a row of the board: its insets and least height, as measured on the list's

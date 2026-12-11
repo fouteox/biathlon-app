@@ -74,11 +74,7 @@ struct HeldPointSection: View {
                     }
                     .accessibilityIdentifier("standing")
                 }
-                .onChange(of: Trigger(race: race, favorites: favorites, picked: held.picked), initial: true) {
-                    update(at: .now)
-                }
-                .task(id: held.standings.nextAside) { await setAside() }
-                .task(id: tints.values.min()) { await untint() }
+                .modifier(updating(while: true))
             }
         } header: {
             // The point held is in the bar under the list: the header names it too, where the rows are.
@@ -105,6 +101,9 @@ struct HeldPointSection: View {
                     }
                     .accessibilityIdentifier("out-of-race")
                 }
+                // No row on the board, everyone set aside: the standings still follow the race and the
+                // point the reader picks, where their times may stand.
+                .modifier(updating(while: board.main.isEmpty))
             } header: {
                 Text(
                     "Out of the race",
@@ -115,6 +114,17 @@ struct HeldPointSection: View {
                     comment: "Under those out of a race being run: why they have no rank.")
             }
         }
+    }
+
+    /// What keeps the standings up to date while `active`: the race, the reader's favorites and the
+    /// point held taken as they change, the next row folded set aside, the tints taken off. On one board
+    /// at a time, the standings' or, with no row there, the one of those set aside: a list keeps a
+    /// row's modifiers only while the row is there.
+    private func updating(while active: Bool) -> Updating {
+        Updating(
+            trigger: active ? Trigger(race: race, favorites: favorites, picked: held.picked) : nil,
+            asideAt: active ? held.standings.nextAside : nil, untintAt: active ? tints.values.min() : nil,
+            update: { update(at: .now) }, setAside: setAside, untint: untint)
     }
 
     /// A row out of the race in a single line, with the point the athlete last passed.
@@ -210,6 +220,29 @@ struct HeldPointSection: View {
         let race: LiveRace
         let favorites: FavoriteSet
         let picked: LiveRace.Point.ID?
+    }
+
+    /// See `updating(while:)`: inactive, its values `nil`, it does nothing.
+    private struct Updating: ViewModifier {
+        let trigger: Trigger?
+        let asideAt: Date?
+        let untintAt: Date?
+        let update: () -> Void
+        let setAside: () async -> Void
+        let untint: () async -> Void
+
+        func body(content: Content) -> some View {
+            content
+                .onChange(of: trigger, initial: true) {
+                    if trigger != nil { update() }
+                }
+                .task(id: asideAt) {
+                    if asideAt != nil { await setAside() }
+                }
+                .task(id: untintAt) {
+                    if untintAt != nil { await untint() }
+                }
+        }
     }
 }
 
