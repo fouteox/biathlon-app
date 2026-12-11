@@ -15,11 +15,15 @@ import SwiftUI
 /// the rows move. An update that moves more than the eye follows, the board fades into, and the
 /// navigation bar's subtitle says what it did (`LiveSubtitle`). A relay, whose teams' rows are still
 /// to come, has none of this.
+///
+/// The best placed of the reader's favourites is kept in view: their row tells `sight` where it stands,
+/// for the bar that stands in for it while it is off screen.
 struct RaceOrderSection: View {
     let race: LiveRace
     let favorites: FavoriteSet
     /// Whose race it is, which a status agrees with in French: « Doublée » in a women's race.
     let category: RaceCategory?
+    let sight: FavoriteSight
     /// Whether the range shows above, which the header's button changes (`RangeHeader`).
     @Binding var rangeOpen: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -47,6 +51,7 @@ struct RaceOrderSection: View {
 
     var body: some View {
         let board = shown ?? RaceOrderBoard(race: race, favorites: favorites)
+        let favorite = board.rows.favorite(in: race, favorites: favorites)?.id
         Section {
             if !board.main.isEmpty {
                 StandingsBoard(items: board.main, context: "race-order", folded: board.folded, told: tell) { entry in
@@ -58,9 +63,11 @@ struct RaceOrderSection: View {
                         }
                     }
                     .accessibilityIdentifier("race-order")
+                    .favoriteRow(tracked: entry.id == favorite, sight: sight)
                 }
                 .onChange(of: Trigger(race: race, favorites: favorites), initial: true) { update(at: .now) }
                 .task(id: nextAside) { await setAside() }
+                .id(FavoritePin.Board.main.id)
             }
         } header: {
             RangeHeader(shooting: race.onRange.count, open: $rangeOpen) {
@@ -82,7 +89,9 @@ struct RaceOrderSection: View {
                         RaceOrderFoldedLine(entry: entry, women: women)
                     }
                     .accessibilityIdentifier("out-of-race")
+                    .favoriteRow(tracked: entry.id == favorite, sight: sight)
                 }
+                .id(FavoritePin.Board.aside.id)
             } header: {
                 Text(
                     "Out of the race",
@@ -128,6 +137,7 @@ struct RaceOrderSection: View {
             }
         }
         shown = RaceOrderBoard(board, race: race, favorites: favorites)
+        sight.keep(FavoritePin.best(in: board, of: race, favorites: favorites, women: women))
         nextAside =
             order.rows.filter { $0.isFolded && !ledger.graceIsOver(for: $0.id, at: now) }
             .compactMap { ledger.seen[$0.id] }.min()

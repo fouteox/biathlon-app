@@ -3279,6 +3279,23 @@
         }
       }
     },
+    "Shows their row in the list.": {
+      "comment": "VoiceOver, the bar that stands in for the favorite's row of a race being run while the row is off screen: what a tap does.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigt die Zeile in der Liste."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affiche sa ligne dans la liste."
+          }
+        }
+      }
+    },
     "Skiing time, without the time on the range.": {
       "localizations": {
         "de": {

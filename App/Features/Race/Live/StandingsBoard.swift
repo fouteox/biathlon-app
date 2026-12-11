@@ -91,6 +91,7 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
                 if let ghost {
                     // Over the whole card, rows the new order brings below the old ones fading in too.
                     rows(ghost, ghost: true)
+                        .environment(\.standingsBoardGhost, true)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxHeight: .infinity, alignment: .top)
                         .background(Color(.secondarySystemGroupedBackground))
@@ -489,6 +490,12 @@ nonisolated enum StandingsBoardCell {
 /// them, such as a row out of the race folding.
 nonisolated enum StandingsBoardSlide {
     static let duration: TimeInterval = 0.35
+}
+
+extension EnvironmentValues {
+    /// Whether a standings board draws the rows of its order before an update told in words, fading
+    /// over the new one: copies of the rows, which stand for nothing.
+    @Entry var standingsBoardGhost = false
 }
 
 extension View {
