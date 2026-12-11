@@ -48,7 +48,8 @@ import UIKit
         window.rootViewController = UIHostingController(
             rootView: NavigationStack {
                 List {
-                    HeldPointSection(race: race, favorites: favorites, category: nil, held: held)
+                    HeldPointSection(
+                        race: race, favorites: favorites, category: nil, held: held, rangeOpen: .constant(false))
                 }
             })
         window.makeKeyAndVisible()

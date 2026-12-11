@@ -10,6 +10,10 @@ final class LiveRaceUITests: XCTestCase {
         let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
         XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
         accessory.tap()
+        // The range shows once the reader opens it, from the standings' header.
+        let range = app.buttons["range-toggle"]
+        XCTAssertTrue(range.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        range.tap()
 
         // Whoever is shooting, read as one element with the shooting, the lane and the targets.
         let shooting = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "of 5 targets hit")).firstMatch
@@ -490,6 +494,91 @@ final class LiveRaceUITests: XCTestCase {
         try app.performAccessibilityAudit(for: Self.auditTypes)
     }
 
+    /// The range takes no room in the list until the reader opens it, from the button in the standings'
+    /// header that says how many shoot: a tap shows whoever is shooting above the standings, another
+    /// hides them. Closed, athletes come onto the range and leave it while the standings hold still.
+    @MainActor func testTheRangeOpensOnDemandAndTheStandingsHoldStillWhileItIsClosed() throws {
+        // Ten times faster (`--sample-speed`): someone on the range as the app starts, then athletes
+        // coming and going for a minute and more (`SampleLiveRace`).
+        try checkRangeOnDemand(arguments: ["--sample-speed", "10"], rows: "standing")
+    }
+
+    /// Head to head as well, from the race order's header: a mass start's field comes onto the range
+    /// and leaves it together.
+    @MainActor func testHeadToHeadTheRangeOpensOnDemandAndTheRaceOrderHoldsStill() throws {
+        try checkRangeOnDemand(
+            arguments: ["--sample-format", "mass-start", "--sample-speed", "10"], rows: "race-order")
+    }
+
+    /// Opens the range once someone shoots, and closes it, the track card above holding still, then reads
+    /// the list from one snapshot at a time, once it stands still, as
+    /// `testStandingsRowsKeepTheirPlaceAsTheOrderChangesElsewhere` reads it: whenever the button's count
+    /// changes, the header and the standings' first row keep their frames.
+    @MainActor private func checkRangeOnDemand(arguments: [String], rows: String) throws {
+        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live"] + arguments)
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+
+        // Closed: the button says what it opens and how many shoot, and the range shows no one.
+        let toggle = app.buttons["range-toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        XCTAssertEqual(toggle.label, "Show the range")
+        let track = app.descendants(matching: .any).matching(identifier: "track").firstMatch
+        XCTAssertTrue(track.exists)
+        let card = track.frame
+        let shooting = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "of 5 targets hit"))
+        XCTAssertFalse(app.staticTexts["Range"].exists)
+        XCTAssertFalse(shooting.firstMatch.exists)
+        let someone = app.buttons.matching(
+            NSPredicate(format: "identifier == 'range-toggle' AND value MATCHES '[0-9]+ shooting'")
+        ).firstMatch
+        XCTAssertTrue(someone.waitForExistence(timeout: 90), "\(toggle.value ?? "")")
+
+        // Open: whoever is shooting, read as one element with the shooting, the lane and the targets.
+        // Ten times faster, a range can empty within seconds: then the next to come.
+        toggle.tap()
+        XCTAssertTrue(app.staticTexts["Range"].waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.label, "Hide the range")
+        XCTAssertEqual(track.frame, card, "The track moved as the range opened")
+        XCTAssertTrue(shooting.firstMatch.waitForExistence(timeout: 90))
+        XCTAssertTrue(shooting.firstMatch.label.contains("Lane"), shooting.firstMatch.label)
+        keepScreenshot(of: app, named: "Live race, range open (\(rows))")
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+
+        // Closed again.
+        toggle.tap()
+        XCTAssertTrue(app.staticTexts["Range"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(toggle.label, "Show the range")
+        XCTAssertEqual(track.frame, card, "The track moved as the range closed")
+        XCTAssertFalse(shooting.firstMatch.exists)
+
+        let list = app.collectionViews.containing(.button, identifier: "range-toggle").firstMatch
+        var last: RangeScreen?
+        var still: RangeScreen?
+        var arrived = false
+        var left = false
+        let end = Date.now + 120
+        while Date.now < end, !(arrived && left) {
+            let screen = try RangeScreen(list.snapshot(), rows: rows)
+            defer { last = screen }
+            guard screen == last else { continue }
+            defer { still = screen }
+            XCTAssertEqual(screen.shown, 0, "The range shows while closed")
+            XCTAssertNotNil(screen.firstRow, "No row under the header")
+            guard let before = still, screen.shooting != before.shooting else { continue }
+            if screen.shooting > before.shooting { arrived = true } else { left = true }
+            XCTAssertEqual(
+                screen.toggle, before.toggle,
+                "The header moved as the range went from \(before.shooting) to \(screen.shooting)")
+            XCTAssertEqual(
+                screen.firstRow, before.firstRow,
+                "The standings moved as the range went from \(before.shooting) to \(screen.shooting)")
+        }
+        XCTAssertTrue(arrived, "No athlete came onto the range")
+        XCTAssertTrue(left, "No athlete left the range")
+    }
+
     /// As `AccessibilityUITests` audits: the text sizes, clipping and contrast are the system's.
     private static let auditTypes = XCUIAccessibilityAuditType.all.subtracting([
         .dynamicType, .textClipped, .contrast,
@@ -563,8 +652,9 @@ private struct LiveBoard: Equatable {
                 point = element.label
             } else if element.identifier == "standing" {
                 rows.append(Row(name: Self.name(in: element.label), frame: element.frame))
-            } else if element.label.contains("of 5 targets hit") {
-                range += 1
+            } else if element.identifier == "range-toggle" {
+                // "3 shooting", "Nobody shooting": the range closed, its button in the header says it.
+                range = Int((element.value as? String ?? "").prefix(while: \.isNumber)) ?? 0
             }
             element.children.forEach(walk)
         }
@@ -654,6 +744,48 @@ private struct RaceOrderScreen: Equatable {
     /// of a point.
     func frame(of place: Int, onCard: Bool) -> CGRect {
         let frame = main[place].frame.offsetBy(dx: 0, dy: onCard ? -main[0].frame.minY : 0)
+        func rounded(_ value: CGFloat) -> CGFloat { (value * 100).rounded() / 100 }
+        return CGRect(
+            x: rounded(frame.minX), y: rounded(frame.minY), width: rounded(frame.width), height: rounded(frame.height))
+    }
+}
+
+/// The live race's list as one snapshot shows it, for the range on demand: the button in the standings'
+/// header and how many it says shoot, the standings' first row, and how many athletes the range shows.
+private struct RangeScreen: Equatable {
+    let toggle: CGRect
+    let shooting: Int
+    /// The top of the card, whoever is in it.
+    let firstRow: CGRect?
+    let shown: Int
+
+    /// `rows`: the identifier of the standings' rows.
+    @MainActor init(_ list: any XCUIElementSnapshot, rows: String) throws {
+        var toggle: CGRect?
+        var shooting = 0
+        var frames: [CGRect] = []
+        var shown = 0
+        func walk(_ element: any XCUIElementSnapshot) {
+            if element.identifier == "range-toggle" {
+                toggle = element.frame
+                // "3 shooting", "Nobody shooting".
+                shooting = Int((element.value as? String ?? "").prefix(while: \.isNumber)) ?? 0
+            } else if element.identifier == rows {
+                frames.append(element.frame)
+            } else if element.label.contains("of 5 targets hit") {
+                shown += 1
+            }
+            element.children.forEach(walk)
+        }
+        walk(list)
+        self.toggle = Self.rounded(try XCTUnwrap(toggle))
+        self.shooting = shooting
+        firstRow = frames.min { $0.minY < $1.minY }.map(Self.rounded)
+        self.shown = shown
+    }
+
+    /// To a hundredth of a point.
+    private static func rounded(_ frame: CGRect) -> CGRect {
         func rounded(_ value: CGFloat) -> CGFloat { (value * 100).rounded() / 100 }
         return CGRect(
             x: rounded(frame.minX), y: rounded(frame.minY), width: rounded(frame.width), height: rounded(frame.height))
