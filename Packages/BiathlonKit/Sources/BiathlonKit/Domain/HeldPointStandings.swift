@@ -51,8 +51,8 @@ public struct HeldPointStandings: Hashable, Sendable {
         case still
         /// Each row moved slides to its place at once, each of `arrivals` fading into its own.
         case slide
-        /// The board fades to its new order, `summaries` saying what happened: after a silence of the
-        /// feed, new times that move more than the eye follows.
+        /// The board fades to its new order, `summaries` saying what happened: new times that move more
+        /// than the eye follows, after a silence of the feed, or even once the rows from afar arrived.
         case told
     }
 
@@ -109,11 +109,11 @@ public struct HeldPointStandings: Hashable, Sendable {
         let outs = race.athletes.isEmpty ? [] : Set(ledger.note(out: out, at: date))
         if jumped { arrived = [:] }
         let entries = Self.entries(race, at: held, ledger: ledger, date: date)
-        func board() -> [Row] {
+        func board(_ arrived: [String: Int]) -> [Row] {
             entries.map { Row(id: Self.id(of: $0.bib, arrived), standing: $0.standing, state: $0.state) }
         }
         let before = main.map(\.id)
-        var rows = board()
+        var rows = board(arrived)
         var after = rows.filter { $0.state != .aside }.map(\.id)
         let wasTimed = Set(self.rows.filter { $0.state == .timed }.map(\.bib))
         let newly = jumped ? [] : Set(rows.filter { $0.state == .timed && !wasTimed.contains($0.bib) }.map(\.bib))
@@ -121,23 +121,33 @@ public struct HeldPointStandings: Hashable, Sendable {
         var change: Change = jumped || before == after ? .still : .slide
         var arrivals: [String] = []
         var summaries: [UpdateSummary] = []
-        if change == .slide, let held, silence >= UpdateSummary.silent, !newly.isEmpty, move.isToldInWords {
-            change = .told
-            let timed = rows.filter { newly.contains($0.bib) }
-            let favorite = timed.first { favorites.contains($0.standing.athlete) }
-            summaries.append(
-                UpdateSummary(
-                    timed: Set(timed.map(\.id)), at: held.id, order: after, favorite: favorite?.id, silence: silence))
-        } else if change == .slide {
-            // The arrival ids are counted here only: a jump starts them again, and a board told in
-            // words fades whole.
-            let far = Set(move.arrivals(timed: Set(rows.filter { $0.state == .timed }.map(\.id))))
+        if change == .slide, let held {
+            // Only a row newly timed arrives from afar: a time once given stands. Its arrivals counted,
+            // the rows from afar fading into their places, an update that still moves more than the eye
+            // follows, as a batch of new times pushing a row farther than the rows on screen, is told in
+            // words; so is one after a silence of the feed. Told, the board fades whole: no row arrives.
+            var landing = arrived
+            let far = Set(move.arrivals(timed: Set(rows.filter { newly.contains($0.bib) }.map(\.id))))
             let bibs = Set(rows.filter { far.contains($0.id) }.map(\.bib))
-            for bib in bibs { arrived[bib, default: 0] += 1 }
-            rows = board()
-            after = rows.filter { $0.state != .aside }.map(\.id)
-            arrivals = rows.filter { bibs.contains($0.bib) }.map(\.id)
-            move = StandingsMove(from: before, to: after)
+            for bib in bibs { landing[bib, default: 0] += 1 }
+            let landed = board(landing)
+            let slide = StandingsMove(from: before, to: landed.filter { $0.state != .aside }.map(\.id))
+            let silent = silence >= UpdateSummary.silent && move.isToldInWords
+            if !newly.isEmpty, silent || slide.isToldInWords {
+                change = .told
+                let timed = rows.filter { newly.contains($0.bib) }
+                let favorite = timed.first { favorites.contains($0.standing.athlete) }
+                summaries.append(
+                    UpdateSummary(
+                        timed: Set(timed.map(\.id)), at: held.id, order: after, favorite: favorite?.id,
+                        silence: silence))
+            } else {
+                arrived = landing
+                rows = landed
+                after = rows.filter { $0.state != .aside }.map(\.id)
+                arrivals = rows.filter { bibs.contains($0.bib) }.map(\.id)
+                move = slide
+            }
         }
         if !outs.isEmpty {
             summaries.append(.out(rows.filter { outs.contains($0.bib) }.map(\.id)))
@@ -158,12 +168,13 @@ public struct HeldPointStandings: Hashable, Sendable {
     }
 
     /// Everyone at `point`, by bib, in the board's order: those timed there by rank, then time; then the
-    /// others in start order, the order of `race.athletes`, as the server sorts the starters; then those
-    /// set aside, in start order.
+    /// others in start order; then those set aside, in start order. Start order is by start time, which
+    /// every athlete of an interval start has, then by bib: never the order of `race.athletes`, which is
+    /// the results' when they told the race first.
     private static func entries(_ race: LiveRace, at point: LiveRace.Point?, ledger: OutOfRaceLedger, date: Date)
         -> [Row]
     {
-        let keyed = race.athletes.enumerated().map { start, athlete in
+        let keyed = race.athletes.map { athlete in
             let passing = point.flatMap { athlete.passing(at: $0) }
             let state: State =
                 if passing != nil {
@@ -177,7 +188,9 @@ public struct HeldPointStandings: Hashable, Sendable {
             let shootings = point.flatMap { race.shootingSummary(of: athlete, at: $0) }
             let standing = LiveRace.Standing(athlete: athlete, passing: passing, shootings: shootings)
             let row = Row(id: athlete.bib, standing: standing, state: state)
-            return (key: (group, passing?.rank ?? 0, passing?.time ?? .zero, start), row: row)
+            let start = athlete.start ?? .distantFuture
+            let key = (group, passing?.rank ?? 0, passing?.time ?? .zero, start, Int(athlete.bib) ?? .max, athlete.bib)
+            return (key: key, row: row)
         }
         return keyed.sorted { $0.key < $1.key }.map(\.row)
     }

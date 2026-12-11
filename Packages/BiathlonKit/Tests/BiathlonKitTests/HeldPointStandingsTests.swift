@@ -10,16 +10,18 @@ struct HeldPointStandingsTests {
 
     static let start = Date(timeIntervalSince1970: 1_800_000_000)
 
-    /// A sprint whose clock reads `seconds`: athletes "1"…"`count`" in start order, `timed` at each
-    /// point those timed there in rank order, `irm` those out of the race.
+    /// A sprint whose clock reads `seconds`: athletes "1"…"`count`" starting 30 s apart in bib order,
+    /// or without start times unless `started`, listed in `order` or by bib; `timed` at each point
+    /// those timed there in rank order, `irm` those out of the race.
     static func sprint(
-        _ count: Int, _ timed: [Int: [Int]], irm: [Int: String] = [:], at seconds: TimeInterval
+        _ count: Int, _ timed: [Int: [Int]], irm: [Int: String] = [:], order: [Int]? = nil, started: Bool = true,
+        at seconds: TimeInterval
     ) -> LiveRace {
         var race = liveRace(3)
-        race.athletes = (1...count).map { bib in
+        race.athletes = (order ?? Array(1...count)).map { bib in
             LiveRace.Athlete(
                 bib: String(bib), athleteID: "IBU\(bib)", name: "ATHLETE \(bib)", shortName: nil, nation: nil,
-                start: start + TimeInterval(bib * 30), irm: irm[bib],
+                start: started ? start + TimeInterval(bib * 30) : nil, irm: irm[bib],
                 passings: timed.keys.sorted().compactMap { point in
                     timed[point]?.firstIndex(of: bib).map { index in
                         LiveRace.Passing(
@@ -46,6 +48,18 @@ struct HeldPointStandingsTests {
         standings.update(race, holding: "P1", at: Self.start)
         #expect(standings.rows.map(\.id) == ["2", "1", "3", "5", "4", "6"])
         #expect(standings.rows.map(\.rank) == [1, 2, 3, 4, nil, nil])
+    }
+
+    /// A race the results told first lists its athletes in their order, and keeps it as the feed comes:
+    /// those not yet timed, and those set aside, go by start time, else by bib as a number.
+    @Test(arguments: [true, false])
+    func startOrderIsNeverTheArrayOrder(started: Bool) {
+        var standings = HeldPointStandings()
+        let order = [11, 7, 3, 9, 2, 10, 5, 1, 8, 4, 6]
+        let irm = [3: "DNS", 10: "DNF"]
+        standings.update(Self.sprint(11, [1: [7, 2]], irm: irm, order: order, started: started, at: 0), at: Self.start)
+        #expect(standings.rows.map(\.id) == ["7", "2", "1", "4", "5", "6", "8", "9", "11", "3", "10"])
+        #expect(standings.rows.suffix(2).allSatisfy { $0.state == .aside })
     }
 
     @Test func aRowNewlyTimedFarUpArrivesAndOneNearSlides() {
@@ -156,6 +170,22 @@ struct HeldPointStandingsTests {
             #expect(update.arrivals == ["9#1", "10#1", "11#1", "12#1"])
             #expect(update.summaries.isEmpty)
         }
+    }
+
+    /// Six new times at once land above 1, 2 and 3, which fall six places: only a row newly timed
+    /// arrives, and those rows would still slide farther than the rows on screen. Told in words, though
+    /// the feed was not silent, no row arriving.
+    @Test func aBatchPushingOldRowsFarIsToldInWords() {
+        var standings = HeldPointStandings()
+        standings.update(Self.sprint(12, [1: [1, 2, 3]], at: 0), at: Self.start)
+        let race = Self.sprint(12, [1: [4, 5, 6, 7, 8, 9, 1, 2, 3]], at: 1)
+        let update = standings.update(race, at: Self.start + 1)
+        let leader = Standout(id: "4", role: .leader, places: nil)
+        #expect(update.move.places == ["1": -6, "2": -6, "3": -6])
+        #expect(update.change == .told)
+        #expect(update.arrivals.isEmpty)
+        #expect(update.summaries == [.timed(count: 6, point: "P1", silence: nil, standout: leader)])
+        #expect(standings.rows.map(\.id) == ["4", "5", "6", "7", "8", "9", "1", "2", "3", "10", "11", "12"])
     }
 
     /// A sprint in miniature run to `now` seconds: ten athletes 30 s apart in bib order, timed at P1, P2
