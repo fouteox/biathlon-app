@@ -15,6 +15,8 @@ struct RaceView: View {
     @State private var live = LiveRace()
     /// The point an interval start's standings hold while it is live, in the bar under the list.
     @State private var held = HeldPoint()
+    /// What the navigation bar's subtitle says while the race is live.
+    @State private var subtitle = LiveSubtitle()
     @State private var tvGuide = Loader<TVGuide>()
     /// When the results last loaded, which the list says while the race is live.
     @State private var updatedAt: Date?
@@ -104,8 +106,10 @@ struct RaceView: View {
             .refreshable { await load() }
             .heldPointBar(held, race: live, format: RaceFormat(competition), shown: isLive && live.tellsMoreThanResults)
         }
+        .environment(subtitle)
         .navigationTitle(race.title)
         .navigationBarTitleDisplayMode(.inline)
+        .liveSubtitle(subtitle, state: liveState)
         .toolbar {
             // A race has dozens of rows: the analysis sits in the bar rather than below them all.
             if let analysis {
@@ -157,8 +161,20 @@ struct RaceView: View {
             let updates = liveRaces.follow(raceID: race.id) { error in
                 Logger.data.error("Following the live race failed: \(String(describing: error), privacy: .public)")
             }
-            for await state in updates { live = state }
+            for await state in updates {
+                subtitle.hear(state.updatedAt)
+                live = state
+            }
         }
+    }
+
+    /// The race's state in the subtitle while it is live: when it last changed, by the race being run
+    /// once it tells more than the results.
+    private var liveState: String? {
+        guard isLive else { return nil }
+        let date = live.tellsMoreThanResults ? live.updatedAt : updatedAt
+        guard let date else { return String(localized: "Live") }
+        return String(localized: "Updated at \(date.formatted(.dateTime.hour().minute()))")
     }
 
     /// The analysis of the results, once they are in and the IBU has timed the race.

@@ -312,6 +312,128 @@ final class LiveRaceUITests: XCTestCase {
         XCTAssertEqual(closes.count, 1)
     }
 
+    /// The navigation bar's subtitle says when the race last changed, and for a minute what an update
+    /// the standings fade into rather than slide through did, whole at the default text size.
+    @MainActor func testTheSubtitleTellsAnUpdateTheStandingsFadeInto() throws {
+        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live", "--sample-speed", "10"])
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+        XCTAssertTrue(app.liveSubtitle(beginning: "Updated at ").waitForExistence(timeout: XCUIApplication.dataTimeout))
+
+        let (words, split) = try toldHoldingTheThirdSplit(in: app)
+        let leads = "^.+ leads · \(NSRegularExpression.escapedPattern(for: split)) \\+\\d+$"
+        XCTAssertNotNil(words.range(of: leads, options: .regularExpression), words)
+        keepScreenshot(of: app, named: "Live race, an update told in the subtitle")
+
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+    }
+
+    /// In French and in German, the update told fits the subtitle as well.
+    @MainActor func testTheSubtitleTellsAnUpdateInFrenchAndGerman() throws {
+        for (language, region, leads) in [("fr", "fr_FR", "en tête"), ("de", "de_DE", "führt")] {
+            let app = XCUIApplication()
+            app.launchArguments += [
+                "-AppleLanguages", "(\(language))", "-AppleLocale", region, "--sample-data", "--sample-live",
+                "--sample-speed", "10",
+            ]
+            app.launch()
+            let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+            XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+            accessory.tap()
+
+            let (words, split) = try toldHoldingTheThirdSplit(in: app)
+            XCTAssertTrue(words.contains(" \(leads) · \(split) +"), words)
+            keepScreenshot(of: app, named: "Live race, an update told in the subtitle (\(language))")
+            app.terminate()
+        }
+    }
+
+    /// Holds the third split until the subtitle tells an update, whole, and returns its words and the
+    /// split's name as the menu gives it, both with plain spaces.
+    @MainActor private func toldHoldingTheThirdSplit(in app: XCUIApplication) throws -> (words: String, split: String) {
+        // Ten times faster (`--sample-speed`): the fastest athlete comes first at the third split at about
+        // 48 s from eight rows down, after the feed said nothing 43 s: too far to slide, the standings
+        // fade (`SampleLiveRace`).
+        let point = app.buttons["timing-point"]
+        XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        point.tap()
+        let third = try app.splitInMenu(2)
+        let held = third.label
+        third.tap()
+        XCTAssertTrue(app.heldPoint(held).waitForExistence(timeout: 5))
+        // The split's name, any space in it as the subtitle may space it.
+        let name = NSRegularExpression.escapedPattern(for: Self.plain(held)).replacing(" ", with: ".")
+        let told = app.navigationBars.staticTexts.matching(
+            NSPredicate(format: "label MATCHES %@", ".+ · \(name) \\+.*")
+        ).firstMatch
+        XCTAssertTrue(told.waitForExistence(timeout: 90), "Never told in the subtitle")
+        let words = Self.plain(told.label)
+
+        // Whole: the system's subtitle, cut, takes all the room between the bar's buttons but 16 points
+        // each side.
+        let buttons = app.navigationBars.firstMatch.buttons.allElementsBoundByIndex.map(\.frame)
+            .sorted { $0.minX < $1.minX }
+        let first = try XCTUnwrap(buttons.first)
+        let last = try XCTUnwrap(buttons.last)
+        let room = last.minX - first.maxX - 32
+        XCTAssertLessThan(told.frame.width, room, "\(words) is cut")
+        return (words, Self.plain(held))
+    }
+
+    /// `text` without the subtitle's zero-width space, its no-break spaces plain.
+    private static func plain(_ text: String) -> String {
+        text.replacingOccurrences(of: zeroWidthSpace, with: "").replacing(/[\u{00A0}\u{202F}]/, with: " ")
+    }
+
+    /// At the largest text size, the subtitle keeps its size from one text to the next as long, "Updated
+    /// at 1:42 PM" a minute after "Updated at 1:41 PM", and the title stays in the bar: under iOS 27.2
+    /// the system's subtitle grows past the bar unless the two differ in length (`SubtitleText`).
+    @MainActor func testTheSubtitleKeepsItsSizeAtTheLargestTextSize() throws {
+        // Ten times faster: the race's minute changes every six seconds.
+        let app = XCUIApplication.launchInEnglish(arguments: [
+            "--sample-live", "--sample-speed", "10",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ])
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+        let subtitle = app.liveSubtitle(beginning: "Updated at ")
+        XCTAssertTrue(subtitle.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        let bar = app.navigationBars.firstMatch
+        let title = bar.staticTexts.matching(NSPredicate(format: "NOT (label BEGINSWITH %@)", "Updated at ")).firstMatch
+
+        func read() -> (words: String, subtitle: CGRect, title: CGRect) {
+            let words = subtitle.label.replacingOccurrences(of: Self.zeroWidthSpace, with: "")
+            return (words, subtitle.roundedFrame, title.roundedFrame)
+        }
+        var before = read()
+        keepScreenshot(of: app, named: "Largest text, before")
+        var after = before
+        let end = Date.now + 40
+        while Date.now < end {
+            after = read()
+            if after.words != before.words {
+                if after.words.utf16.count == before.words.utf16.count { break }
+                before = after
+            }
+            usleep(200_000)
+        }
+        XCTAssertNotEqual(after.words, before.words, "The subtitle never changed")
+        XCTAssertEqual(after.words.utf16.count, before.words.utf16.count, "\(before.words), then \(after.words)")
+        keepScreenshot(of: app, named: "Largest text, after")
+
+        // The bar's 16 points, not the caption's 43 at this size, and the title where it was, in the bar.
+        XCTAssertLessThan(after.subtitle.height, 25, after.words)
+        XCTAssertEqual(after.subtitle.height, before.subtitle.height, after.words)
+        XCTAssertEqual(after.title, before.title)
+        XCTAssertGreaterThanOrEqual(after.title.minY, bar.frame.minY)
+        XCTAssertLessThanOrEqual(after.subtitle.maxY, bar.frame.maxY)
+    }
+
+    /// U+200B, which the subtitle may end with: see `SubtitleText`.
+    private static let zeroWidthSpace = "\u{200B}"
+
     /// As `AccessibilityUITests` audits: the text sizes, clipping and contrast are the system's.
     private static let auditTypes = XCUIAccessibilityAuditType.all.subtracting([
         .dynamicType, .textClipped, .contrast,
@@ -333,14 +455,21 @@ extension XCUIApplication {
     }
 
     /// The split `index` along the leg, from 0, in the menu of points, open: a split reads as its
-    /// distance, which the race's format tells, and the menu, opening upwards from the bar, lists the
-    /// points from the finish.
+    /// distance, "8.3 km", "8,3 km", which the race's format tells, and the menu, opening upwards from
+    /// the bar, lists the points from the finish.
     @MainActor func splitInMenu(_ index: Int) throws -> XCUIElement {
-        func km(_ split: XCUIElement) -> Double { Double(split.label.prefix { $0 != " " }) ?? .infinity }
-        let query = buttons.matching(NSPredicate(format: "label MATCHES %@", #"[0-9.]+ km"#))
+        func km(_ split: XCUIElement) -> Double {
+            Double(split.label.prefix { $0.isNumber || $0 == "." || $0 == "," }.replacing(",", with: ".")) ?? .infinity
+        }
+        let query = buttons.matching(NSPredicate(format: "label MATCHES %@", #"[0-9]+([.,][0-9]+)?.km"#))
         XCTAssertTrue(query.firstMatch.waitForExistence(timeout: 5))
         let splits = query.allElementsBoundByIndex.sorted { km($0) < km($1) }
         return try XCTUnwrap(splits.indices.contains(index) ? splits[index] : nil, "\(splits.map(\.label))")
+    }
+
+    /// The navigation bar's subtitle, once it begins with `words`.
+    @MainActor func liveSubtitle(beginning words: String) -> XCUIElement {
+        navigationBars.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
     }
 
     /// The bar's button that holds a later point, once one has times.

@@ -13,7 +13,8 @@ import SwiftUI
 ///   instead, those between sliding a place each (`StandingsMove.arrivals(timed:)`);
 /// - under Reduce Motion, nothing slides: each place whose row changes fades from one to the other;
 /// - one that moves more than the eye follows (`StandingsMove.isToldInWords`), the rows it brings
-///   counted as moved: the card fades from its order before to the new one, nothing sliding.
+///   counted as moved: the card fades from its order before to the new one, nothing sliding, and tells
+///   its caller (`told`), whose words say what the update did.
 ///
 /// A caller with rules of its own, as an interval start's standings at a point held, plans each update
 /// (`StandingsBoardPlan`): the board plays it as planned, at once, sliding or told in words.
@@ -45,6 +46,9 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
     let tint: TimeInterval?
     /// How the caller has the board play the change to `items`, when it has its own rules.
     let plan: StandingsBoardPlan?
+    /// Told of each update the board fades into rather than slides through, for the caller to say what
+    /// it did: in the navigation bar's subtitle (`LiveSubtitle`).
+    let told: ((StandingsBoardTold) -> Void)?
     let row: (Item) -> Row
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -67,7 +71,8 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
 
     init(
         items: [Item], context: AnyHashable, timed: Set<String> = [], folded: Set<String> = [],
-        tint: TimeInterval? = nil, plan: StandingsBoardPlan? = nil, @ViewBuilder row: @escaping (Item) -> Row
+        tint: TimeInterval? = nil, plan: StandingsBoardPlan? = nil, told: ((StandingsBoardTold) -> Void)? = nil,
+        @ViewBuilder row: @escaping (Item) -> Row
     ) {
         self.items = items
         self.context = context
@@ -75,6 +80,7 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
         self.folded = folded
         self.tint = tint
         self.plan = plan
+        self.told = told
         self.row = row
         _shown = State(initialValue: Shown(items: items, context: context, timed: timed, folded: folded))
     }
@@ -251,6 +257,8 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
         let fading = Set(arrivals)
         let slide = StandingsMove(from: old.filter { !fading.contains($0) }, to: new.filter { !fading.contains($0) })
         if StandingsBoardPlan.tells(planned, slide: slide, arrivals: arrivals.count) {
+            told?(
+                StandingsBoardTold(from: old, to: new, timed: timed.subtracting(shown.timed), planned: planned != nil))
             tell(next)
         } else if reduceMotion {
             next.change = .dissolve
@@ -434,6 +442,17 @@ struct StandingsBoardPlan: Equatable {
         if let planned { return planned.change == .told }
         return slide.isToldInWords || slide.moved.count + arrivals > StandingsMove.mostMoved
     }
+}
+
+/// An update a board faded into rather than slid through, as it moved more than the eye follows: from
+/// the rows it showed to the new ones, by their ids.
+struct StandingsBoardTold: Equatable {
+    let from: [String]
+    let to: [String]
+    /// The rows timed at the point in `to` that the board showed untimed, or not at all.
+    let timed: Set<String>
+    /// Whether the board played its caller's plan, rather than its own rules.
+    let planned: Bool
 }
 
 /// The rows a board tints a moment, as those newly timed at a point held. Each from when the board plays
