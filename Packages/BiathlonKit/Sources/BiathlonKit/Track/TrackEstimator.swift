@@ -1,0 +1,420 @@
+import Foundation
+
+/// Where each athlete is along their leg between the timing points the live feed gives, and where
+/// they are eight times out of ten: the design lab's « Piste précise », live, on a flat course.
+///
+/// How long the athlete should take on a stretch is the field's time on it, each of those who
+/// skied it scaled by the athlete's pace against theirs on the last stretches and on the same
+/// stretch every lap earlier; the stretch to a range ends at the arrival on it. The dot is where the
+/// athlete most likely is given that the next point hasn't timed them yet, so it never passes it,
+/// and each correction a passing brings is caught up over a few seconds. The band is as wide as
+/// both how far off the same guess was for those who skied the stretch before and how far a flat
+/// reading of a loop's climbs and descents is off.
+///
+/// Give it each race the server sends, `update(_:rangeArrivals:)`, then ask where everyone is at
+/// any date.
+public final class TrackEstimator {
+    /// The quantiles of the arrival the band's ends take, slow and fast.
+    static let quantiles = (slow: 0.9, fast: 0.1)
+    /// How far off a guess may be, as a share of the time, a tenth of the athletes beyond it on each
+    /// side, before five guesses of its kind could be checked.
+    static let defaultSpread = 0.04
+    /// The latest of those who skied a stretch whose errors tell the spread.
+    static let spreadSample = 20
+    /// Those who skied the stretch a guess is taken from, all of a World Cup's field, and the
+    /// stretches before it the athlete's pace is compared on, few, as the weaker tire as they go.
+    static let references = 40
+    static let recentStretches = 2
+    /// Head to head, those who set off on a stretch within this many seconds count as one among the
+    /// errors the band is drawn from: a pack's errors move together.
+    static let packGap: TimeInterval = 2
+    /// How far off a flat reading places an athlete whose time on a stretch is known, eight times
+    /// out of ten, in km: this times the root of the stretch's length in km and of the shares skied
+    /// and left, as a Brownian bridge's spread grows. Some 55 m at the middle of a 1 km stretch.
+    /// Measured on the server's reliefs of Hochfilzen and Östersund under a skier's power balance,
+    /// for seven layouts of the splits.
+    static let flatSpread = 0.11
+    /// Metres a second when nothing tells the athlete's pace yet.
+    static let defaultSpeed = 6.6
+    /// How long after a passing the athlete counts as timed there.
+    static let timedFor: TimeInterval = 4
+    /// How much faster or slower than the athlete the dot may run to catch a correction up, as a
+    /// share of their speed; and the longest it takes, in seconds. The corrections are looked for
+    /// twice as far back, those that one under way began from included.
+    static let catchUp = 0.7
+    static let window = 15
+
+    private typealias Run = TrackTimeline.Run
+
+    private enum Plan: Equatable {
+        case waiting
+        case stretch(Stretch)
+        case done
+
+        var stretch: Stretch? {
+            if case .stretch(let stretch) = self { stretch } else { nil }
+        }
+    }
+
+    /// What the estimator knows of an athlete's stretch at a cutoff.
+    private struct Stretch: Equatable {
+        let from: Date
+        let fromKm: Double
+        let toKm: Double
+        /// How long the athlete should take, half of them faster.
+        let skiing: TimeInterval
+        /// How unsure that time is, the scale of a logistic law of it: the dot's, and the band's,
+        /// wider when few errors tell it.
+        let scale: TimeInterval
+        let widened: TimeInterval
+        let shooting: Int?
+
+        var speed: Double { max(1, (toKm - fromKm) * 1_000 / skiing) }
+
+        /// The share of the stretch skied at `date` by the athlete who arrives at quantile `p` of the
+        /// times still possible: the next point hasn't timed them, so they arrive after `date`.
+        func share(at date: Date, quantile p: Double) -> Double {
+            let elapsed = max(0, date.timeIntervalSince(from))
+            let scale = p == 0.5 ? scale : widened
+            let z = (elapsed - skiing) / scale
+            let logOfSum = z > 0 ? z + log1p(p * exp(-z)) : log(p + exp(z))
+            return elapsed / (skiing + scale * (logOfSum - log(1 - p)))
+        }
+    }
+
+    /// What a guess of a stretch's time rests on.
+    private enum Source {
+        case field, fewOfTheField, lapBefore, pace, nothing
+    }
+
+    private struct Key: Hashable {
+        let bib: String
+        let value: Int
+    }
+
+    let course: TrackCourse
+    /// Not read yet: the course is taken as flat.
+    let heights: LapHeights?
+    private var start: FirstStart
+    private var race = LiveRace()
+    private var arrivals: [String: [Date?]] = [:]
+    /// When an update first showed each shooting under way, after the race found on arriving, by bib
+    /// and number.
+    private var seenArriving: [Key: Date] = [:]
+    private var timeline = TrackTimeline()
+    /// By bib and second.
+    private var plans: [Key: Plan] = [:]
+    /// By bib and stretch.
+    private var residuals: [Key: (error: Double, source: Source)] = [:]
+
+    /// `nil` for a relay, or a race whose lap's length the format doesn't tell. `scheduledStart` is
+    /// the race's start in the calendar, which a race head to head is timed from.
+    public init?(format: RaceFormat, scheduledStart: Date? = nil, heights: LapHeights? = nil) {
+        guard let course = TrackCourse(format: format) else { return nil }
+        self.course = course
+        self.heights = heights
+        start = FirstStart(scheduled: scheduledStart)
+    }
+
+    /// When the race started, head to head: the time scheduled, as its passings correct it.
+    public var firstStart: Date? { start.date }
+
+    /// The race as the feed tells it now. `rangeArrivals`, by bib: when the athlete arrived on the
+    /// range of each shooting they began, in order, `nil` where the feed doesn't tell it; without it,
+    /// when an update first showed the shooting.
+    public func update(_ race: LiveRace, rangeArrivals: [String: [Date?]] = [:]) {
+        if let updatedAt = race.updatedAt, !self.race.athletes.isEmpty {
+            let begun = Dictionary(self.race.athletes.map { ($0.bib, $0.shootings.count) }) { first, _ in first }
+            for athlete in race.athletes
+            where athlete.shootings.last?.done == false && athlete.shootings.count > begun[athlete.bib] ?? 0 {
+                seenArriving[Key(bib: athlete.bib, value: athlete.shootings.count)] = updatedAt
+            }
+        }
+        if course.format.start != .interval { start.observe(race) }
+        self.race = race
+        arrivals = rangeArrivals
+        residuals = [:]
+        timeline = TrackTimeline(race: race, course: course, firstStart: start.date, arrival: arrival(of:shooting:))
+        // The plans the window still reaches, for the corrections they blend in.
+        if let second = race.updatedAt.map({ Int($0.timeIntervalSince1970) }) {
+            plans = plans.filter { abs($0.key.value - second) <= 2 * Self.window + 2 }
+        }
+    }
+
+    /// Where each athlete is at `date`, by bib.
+    public func placements(at date: Date) -> [String: TrackPlacement] {
+        Dictionary(race.athletes.map { ($0.bib, placement(of: $0, at: date)) }) { first, _ in first }
+    }
+
+    public func placement(of bib: String, at date: Date) -> TrackPlacement? {
+        race.athletes.first { $0.bib == bib }.map { placement(of: $0, at: date) }
+    }
+
+    private func arrival(of bib: String, shooting number: Int) -> Date? {
+        let told = arrivals[bib].flatMap { $0.indices.contains(number - 1) ? $0[number - 1] : nil }
+        return told ?? seenArriving[Key(bib: bib, value: number)]
+    }
+
+    private func held(_ state: TrackPlacement.State, km: Double) -> TrackPlacement {
+        TrackPlacement(state: state, km: km, course: course)
+    }
+
+    private func placement(of athlete: LiveRace.Athlete, at date: Date) -> TrackPlacement {
+        guard let run = timeline.runs[athlete.bib] else { return held(.waiting, km: 0) }
+        if athlete.irm != nil { return held(.out, km: run.passed.isEmpty ? 0 : run.route[run.passed.count - 1].km) }
+        guard let origin = run.setOff ?? run.passed.first, date >= origin else { return held(.waiting, km: 0) }
+        let number = athlete.shootings.count
+        if let shooting = athlete.shootings.last, !shooting.done {
+            return glideOntoRange(of: athlete, run: run, at: date)
+                ?? held(.range(number: number), km: course.rangeKm(number, bib: athlete.bib))
+        }
+        let done = run.passed.count == run.route.count
+        // Off the range, not yet past its way out: on the penalty loop, or about to leave.
+        if !done, let shooting = athlete.shootings.last,
+            number > run.route.prefix(run.passed.count).count(where: { $0.shooting != nil })
+        {
+            let km = course.rangeKm(number, bib: athlete.bib)
+            guard case .loop = course.format.penalty, shooting.penalties > 0 else { return held(.course, km: km) }
+            return held(.penaltyLoop(laps: shooting.penalties), km: km)
+        }
+        return blended(athlete.bib, run: run, at: date, done: done, reached: number)
+    }
+
+    // MARK: Plans
+
+    /// What the race told of the athlete of `bib` by `second`.
+    private func plan(of run: Run, _ bib: String, by second: Int) -> Plan {
+        let key = Key(bib: bib, value: second)
+        if let plan = plans[key] { return plan }
+        let cutoff = Date(timeIntervalSince1970: TimeInterval(second))
+        let passed = run.passedCount(by: cutoff)
+        let plan: Plan
+        if passed == run.route.count, passed > 0 {
+            plan = .done
+        } else if passed < run.route.count, let from = run.departure(onto: passed), from <= cutoff {
+            let guess = predicted(of: run, bib, stretch: passed, by: cutoff)
+            let spread = scale(of: run, bib, stretch: passed, by: cutoff, source: guess.source)
+            plan = .stretch(
+                Stretch(
+                    from: from, fromKm: run.fromKm(passed), toKm: run.route[passed].km, skiing: guess.time,
+                    scale: spread.plain * guess.time, widened: spread.widened * guess.time,
+                    shooting: run.route[passed].shooting))
+        } else {
+            plan = .waiting
+        }
+        plans[key] = plan
+        return plan
+    }
+
+    /// How long the athlete of `bib` should take on `stretch`, by `cutoff`: as long as those who
+    /// skied it took, each scaled by how the athlete compares with them; failing them, as on the
+    /// same stretch a lap earlier, or at their pace so far. With what it rests on.
+    private func predicted(of run: Run, _ bib: String, stretch: Int, by cutoff: Date) -> (
+        time: TimeInterval, source: Source
+    ) {
+        var laps: [Int] = []
+        var earlier = run.lapBefore[stretch]
+        while let lap = earlier {
+            laps.append(lap)
+            earlier = run.lapBefore[lap]
+        }
+        var guesses: [Double] = []
+        for finisher in (timeline.finishers[run.key(stretch)] ?? []).reversed()
+        where finisher.date <= cutoff && finisher.bib != bib {
+            guard let other = timeline.runs[finisher.bib], let theirs = other.skied(run.key(stretch)) else { continue }
+            var pace = ratio(run, other, on: max(0, stretch - Self.recentStretches)..<stretch) ?? 1
+            // Half of it against theirs on the same stretch every lap earlier: the same climbs.
+            let terrain = laps.compactMap { ratio(run, other, on: $0..<$0 + 1) }
+            if !terrain.isEmpty {
+                pace = (pace * exp(terrain.reduce(0) { $0 + log($1) } / Double(terrain.count))).squareRoot()
+            }
+            guesses.append(theirs * pace)
+            if guesses.count == Self.references { break }
+        }
+        if !guesses.isEmpty { return (max(1, median(guesses)), guesses.count >= 3 ? .field : .fewOfTheField) }
+        if let before = run.lapBefore[stretch], run.skied[before] > 0 { return (run.skied[before], .lapBefore) }
+        let metres = (run.route[stretch].km - run.fromKm(stretch)) * 1_000
+        let known = (0..<stretch).filter { run.skied[$0] > 0 }
+        let skied = known.reduce(0) { $0 + run.skied[$1] }
+        let length = known.reduce(0) { $0 + (run.route[$1].km - run.fromKm($1)) * 1_000 }
+        if length > 0 { return (max(1, metres * skied / length), .pace) }
+        return (max(1, metres / Self.defaultSpeed), .nothing)
+    }
+
+    /// The athlete's time against `other`'s on the stretches of `stretches` both skied.
+    private func ratio(_ run: Run, _ other: Run, on stretches: Range<Int>) -> Double? {
+        var own = 0.0
+        var theirs = 0.0
+        for stretch in stretches where run.skied[stretch] > 0 {
+            guard let time = other.skied(run.key(stretch)) else { continue }
+            own += run.skied[stretch]
+            theirs += time
+        }
+        return own > 0 && theirs > 0 ? own / theirs : nil
+    }
+
+    /// How unsure a guess from `source` is, as a share of the time: from how far off the same kind of
+    /// guess was for those who skied the stretch last, each made as they set off on it, the band that
+    /// held eight of ten of them; failing enough of them, on the stretches before; failing those, any
+    /// kind of guess; failing all, `defaultSpread`. For the band, the error of rank ⌈(n + 1) × 0.8⌉
+    /// among n, as split conformal prediction has it (Vovk et al. 2005, Angelopoulos and Bates
+    /// 2021): drawn from few errors, it still holds the next athlete eight times out of ten.
+    private func scale(of run: Run, _ bib: String, stretch: Int, by cutoff: Date, source: Source) -> (
+        plain: Double, widened: Double
+    ) {
+        var setOffs: [(stretch: Int, date: Date)] = []
+        func errors(alike: Bool) -> [Double] {
+            var errors: [Double] = []
+            setOffs = []
+            for earlier in [stretch] + (0..<stretch).reversed() {
+                for finisher in (timeline.finishers[run.key(earlier)] ?? []).reversed()
+                where finisher.date <= cutoff && finisher.bib != bib {
+                    guard let other = timeline.runs[finisher.bib], let index = other.stretches[run.key(earlier)],
+                        let residual = residual(of: other, finisher.bib, stretch: index),
+                        !alike || residual.source == source
+                    else { continue }
+                    errors.append(abs(residual.error))
+                    setOffs.append((earlier, other.departure(onto: index) ?? .distantPast))
+                    if errors.count == Self.spreadSample { break }
+                }
+                if errors.count >= (earlier == stretch ? 5 : Self.spreadSample) { break }
+            }
+            return errors
+        }
+        var found = errors(alike: true)
+        if found.count < 5 { found = errors(alike: false) }
+        guard found.count >= 5 else { return (Self.defaultSpread / log(9), Self.defaultSpread / log(9)) }
+        var count = found.count
+        if course.format.start == .mass {
+            let sorted = setOffs.sorted { ($0.stretch, $0.date) < ($1.stretch, $1.date) }
+            count =
+                1
+                + zip(sorted, sorted.dropFirst()).count {
+                    $0.stretch != $1.stretch || $1.date.timeIntervalSince($0.date) > Self.packGap
+                }
+        }
+        let rank = (Double(count + 1) * 0.8).rounded(.up)
+        let level = count < 2 ? 1 : min(1, (rank - 1) / Double(count - 1))
+        return (max(quantile(found, 0.8), 0.004) / log(9), max(quantile(found, level), 0.004) / log(9))
+    }
+
+    /// How far off the guess for the athlete of `bib` on `stretch` was, made as they set off on it,
+    /// as a share of the guess, with what it rested on: `nil` until they reach its end.
+    private func residual(of run: Run, _ bib: String, stretch: Int) -> (error: Double, source: Source)? {
+        let key = Key(bib: bib, value: stretch)
+        if let known = residuals[key] { return known }
+        guard run.skied.indices.contains(stretch), run.skied[stretch] > 0, let departure = run.departure(onto: stretch)
+        else { return nil }
+        let guess = predicted(of: run, bib, stretch: stretch, by: departure)
+        let residual = (run.skied[stretch] / guess.time - 1, guess.source)
+        residuals[key] = residual
+        return residual
+    }
+
+    // MARK: Placing
+
+    /// The plan's places at `date`, slowest tenth, dot, fastest tenth, in km of the leg: at the range
+    /// once the athlete is on it, whatever the plan said. As far as the arrival's spread and the flat
+    /// reading's error take the athlete together, neither past the stretch's ends.
+    private func places(_ plan: Plan, at date: Date, reached: Int) -> [Double] {
+        switch plan {
+        case .waiting: return [0, 0, 0]
+        case .done: return Array(repeating: course.totalKm, count: 3)
+        case .stretch(let stretch):
+            if let shooting = stretch.shooting, reached >= shooting { return Array(repeating: stretch.toKm, count: 3) }
+            let length = stretch.toKm - stretch.fromKm
+            func place(_ p: Double) -> Double { stretch.fromKm + length * stretch.share(at: date, quantile: p) }
+            let middle = stretch.share(at: date, quantile: 0.5)
+            let dot = stretch.fromKm + length * middle
+            let reading = Self.flatSpread * (length * middle * (1 - middle)).squareRoot()
+            return [
+                max(stretch.fromKm, dot - hypot(dot - place(Self.quantiles.slow), reading)), dot,
+                min(stretch.toKm, dot + hypot(place(Self.quantiles.fast) - dot, reading)),
+            ]
+        }
+    }
+
+    /// The latest plan's place, each correction of the last seconds caught up rather than jumped to:
+    /// from where the dot was, it heads for where the newer plan will be once the correction is
+    /// caught up at `catchUp` of the athlete's speed, or within `window` seconds, and meets it there
+    /// or sooner. It never moves back but for a correction too large to catch up so, or of a plan
+    /// that nears a point the athlete is late at, and then slowly.
+    private func blended(_ bib: String, run: Run, at date: Date, done: Bool, reached: Int) -> TrackPlacement {
+        let latest = Int(min(date, race.updatedAt ?? date).timeIntervalSince1970.rounded(.down))
+        var changes: [(second: Int, plan: Plan)] = []
+        for second in (latest - 2 * Self.window)...latest {
+            let plan = plan(of: run, bib, by: second)
+            if changes.last?.plan != plan { changes.append((second, plan)) }
+        }
+        // The correction under way: from where and when, to where the newer plan is when it ends.
+        var catching: (at: Date, km: Double, until: Date, to: Double, back: Bool)?
+        func dot(_ plan: Plan, at date: Date) -> Double {
+            let target = places(plan, at: date, reached: reached)[1]
+            guard let catching, date < catching.until else { return target }
+            let share = date.timeIntervalSince(catching.at) / catching.until.timeIntervalSince(catching.at)
+            let line = catching.km + (catching.to - catching.km) * share
+            return catching.back ? max(target, line) : min(target, line)
+        }
+        for (previous, change) in zip(changes, changes.dropFirst()) {
+            let at = Date(timeIntervalSince1970: TimeInterval(change.second))
+            let from = dot(previous.plan, at: at)
+            let gap = (places(change.plan, at: at, reached: reached)[1] - from) * 1_000
+            // Not from before the set-off, where the race didn't place them.
+            guard previous.plan != .waiting, gap != 0 else {
+                catching = nil
+                continue
+            }
+            let speed = (change.plan.stretch ?? previous.plan.stretch)?.speed ?? Self.defaultSpeed
+            let until = at + min(TimeInterval(Self.window), abs(gap) / (Self.catchUp * speed))
+            catching = (at, from, until, places(change.plan, at: until, reached: reached)[1], gap < 0)
+        }
+        let plan = changes[changes.count - 1].plan
+        let km = dot(plan, at: date)
+        if plan == .waiting { return held(.waiting, km: 0) }
+        if done, km >= course.totalKm { return held(.finished, km: course.totalKm) }
+        guard let stretch = plan.stretch else { return held(.course, km: km) }
+        // Never past the next point, which hasn't timed them yet.
+        let dot = min(km, stretch.toKm)
+        guard date.timeIntervalSince(stretch.from) >= Self.timedFor else { return held(.course, km: dot) }
+        let band = places(plan, at: date, reached: reached)
+        return TrackPlacement(
+            state: .course, km: dot, course: course, estimated: true, band: min(band[0], dot)...max(band[2], dot))
+    }
+
+    /// On the range a moment ago, but the dot still behind it: it glides there rather than jumping,
+    /// no faster than a correction catches up, slowing to a stop as the athlete did; `nil` once there.
+    private func glideOntoRange(of athlete: LiveRace.Athlete, run: Run, at date: Date) -> TrackPlacement? {
+        let number = athlete.shootings.count
+        // From where the dot was when the race showed the athlete there.
+        guard
+            let shown = seenArriving[Key(bib: athlete.bib, value: number)]
+                ?? arrival(of: athlete.bib, shooting: number),
+            let stretch = plan(of: run, athlete.bib, by: Int(shown.timeIntervalSince1970.rounded(.down))).stretch
+        else { return nil }
+        let before = blended(athlete.bib, run: run, at: shown, done: false, reached: number - 1)
+        let range = course.rangeKm(number, bib: athlete.bib)
+        let gap = (range - before.km) * 1_000
+        guard before.state == .course, gap > 0.01 else { return nil }
+        let length = min(TimeInterval(Self.window), max(1, 2 * gap / ((1 + Self.catchUp) * stretch.speed)))
+        let share = max(0, date.timeIntervalSince(shown)) / length
+        guard share < 1 else { return nil }
+        let eased = 1 - (1 - share) * (1 - share)
+        return TrackPlacement(state: .range(number: number), km: range - (1 - eased) * gap / 1_000, course: course)
+    }
+}
+
+/// The middle value of `values`, not empty.
+private func median(_ values: [Double]) -> Double {
+    let sorted = values.sorted()
+    let middle = sorted.count / 2
+    return sorted.count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
+}
+
+/// The value below which `share` of `values` are, not empty.
+private func quantile(_ values: [Double], _ share: Double) -> Double {
+    let sorted = values.sorted()
+    let position = share * Double(sorted.count - 1)
+    let low = Int(position.rounded(.down))
+    let high = min(low + 1, sorted.count - 1)
+    return sorted[low] + (sorted[high] - sorted[low]) * (position - Double(low))
+}
