@@ -1,6 +1,91 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@ did not finish": {
+      "comment": "VoiceOver, as an athlete gives up during a race being run. The argument is the athlete.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ gibt auf"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ abandonne"
+          }
+        }
+      }
+    },
+    "%@ did not start": {
+      "comment": "VoiceOver, as an athlete on the start list of a race being run is told not to have started. The argument is the athlete.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ist nicht gestartet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ne prend pas le départ"
+          }
+        }
+      }
+    },
+    "%@ is disqualified": {
+      "comment": "VoiceOver, as an athlete is disqualified from a race being run. The argument is the athlete.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ist disqualifiziert"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ est disqualifié"
+          }
+        }
+      }
+    },
+    "%@ is lapped": {
+      "comment": "VoiceOver, as the leader laps an athlete, out of a pursuit being run. The argument is the athlete.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ist überrundet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ est doublé"
+          }
+        }
+      }
+    },
+    "%@ is out of the race": {
+      "comment": "VoiceOver, as an athlete leaves a race being run for a reason the app doesn't name. The argument is the athlete.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ist ausgeschieden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ est hors course"
+          }
+        }
+      }
+    },
     "%@ · %@": {
       "localizations": {
         "de": {
@@ -45,6 +130,65 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ : victoire de %2$@."
+          }
+        }
+      }
+    },
+    "%lld athletes out of the race": {
+      "comment": "VoiceOver, as several athletes leave a race being run at once. The argument is how many.",
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Athlet ausgeschieden"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Athleten ausgeschieden"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld athlete out of the race"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld athletes out of the race"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld athlète hors course"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld athlètes hors course"
+                }
+              }
+            }
           }
         }
       }
@@ -429,6 +573,65 @@
           "stringUnit": {
             "state": "translated",
             "value": "Athlètes"
+          }
+        }
+      }
+    },
+    "athletesOut.women": {
+      "comment": "VoiceOver, as several women leave a race being run at once. The argument is how many.",
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Athletin ausgeschieden"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Athletinnen ausgeschieden"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld athlete out of the race"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld athletes out of the race"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld athlète hors course"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld athlètes hors course"
+                }
+              }
+            }
           }
         }
       }
@@ -1050,6 +1253,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "Individuel"
+          }
+        }
+      }
+    },
+    "isDisqualified.woman": {
+      "comment": "VoiceOver, as a woman is disqualified from a race being run. The argument is her name.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ist disqualifiziert"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is disqualified"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ est disqualifiée"
+          }
+        }
+      }
+    },
+    "isLapped.woman": {
+      "comment": "VoiceOver, as the leader laps a woman, out of a pursuit being run. The argument is her name.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ist überrundet"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is lapped"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ est doublée"
           }
         }
       }
@@ -1809,6 +2058,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Autres pays"
+          }
+        }
+      }
+    },
+    "Out of the race": {
+      "comment": "Header of those out of a pursuit or a mass start being run, below the race order.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausgeschieden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hors course"
           }
         }
       }
@@ -2741,6 +3007,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "En cours"
+          }
+        }
+      }
+    },
+    "Unranked, as in the results.": {
+      "comment": "Under those out of a pursuit or a mass start being run: why they have no rank.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne Rang, wie in den Ergebnissen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sans rang, comme dans les résultats."
           }
         }
       }
