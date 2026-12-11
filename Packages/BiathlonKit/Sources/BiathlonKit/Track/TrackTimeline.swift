@@ -33,10 +33,16 @@ struct TrackCourse {
 
     var totalKm: Double { Double(laps) * lapKm }
 
+    /// The laps the athlete of `bib` shoots after, from 1: a mass start 60's bibs 1 to 30 skiing its
+    /// extra lap first (`RaceFormat.rangeLaps`).
+    func rangeLaps(bib: String) -> [Int] {
+        format.rangeLaps(skippingFirstRange: Int(bib).map { $0 <= 30 } ?? false)
+    }
+
     /// Where the range of shooting `number` is for the athlete of `bib`: at the end of the lap it
-    /// falls after, a mass start 60's bibs 1 to 30 skiing its extra lap first (`RaceFormat.rangeLaps`).
+    /// falls after.
     func rangeKm(_ number: Int, bib: String) -> Double {
-        let laps = format.rangeLaps(skippingFirstRange: Int(bib).map { $0 <= 30 } ?? false)
+        let laps = rangeLaps(bib: bib)
         return Double(laps.indices.contains(number - 1) ? laps[number - 1] : number) * lapKm
     }
 

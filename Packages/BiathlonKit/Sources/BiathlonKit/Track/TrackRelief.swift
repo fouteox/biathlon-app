@@ -107,19 +107,16 @@ struct TrackRelief {
 
     let lapMetres: Double
     let laps: Int
-    /// The laps a range ends, from 1.
-    let ranges: Set<Int>
     /// Each part's length along a lap, and its grade, rising positive.
     let lengths: [Double]
     let grades: [Double]
 
     /// `loop` as `course` skis it, lap after lap: its metres by its own nominal length, should the
-    /// race name the lap a little off it; its ranges where `RaceFormat.rangeLaps()` puts them, so
-    /// that a mass start 60's bibs 1 to 30 are read easing into their first range a lap early.
+    /// race name the lap a little off it. Each table reads the ranges of one athlete, at the end of
+    /// the laps `TrackCourse.rangeLaps(bib:)` gives, which a mass start 60 has two of.
     init(loop: CourseRelief.Loop, course: TrackCourse) {
         lapMetres = course.lapKm * 1_000
         laps = course.laps
-        ranges = Set(course.format.rangeLaps())
         let lapMetres = lapMetres
         // The last part shorter where the lap isn't a multiple of 10 m, and no part from a rounding alone.
         let lengths = (0..<max(1, Int((lapMetres / Self.part - 1e-6).rounded(.up)))).map {
@@ -133,12 +130,14 @@ struct TrackRelief {
         }
     }
 
-    /// Whether the athlete sets off on `lap` from a standstill, at the start or off a range.
-    private func launches(_ lap: Int) -> Bool { lap == 1 || ranges.contains(lap - 1) }
+    /// Whether the athlete whose ranges end `ranges` sets off on `lap` from a standstill, at the
+    /// start or off a range.
+    private static func launches(_ lap: Int, _ ranges: [Int]) -> Bool { lap == 1 || ranges.contains(lap - 1) }
 
-    /// How long each part of the leg takes under `rule`, in metres of flat: each part's speed
-    /// relaxing towards its grade's around the loop, then the starts slower.
-    func table(_ rule: Rule) -> Table {
+    /// How long each part of the leg takes under `rule` the athlete whose ranges end the laps of
+    /// `ranges`, in metres of flat: each part's speed relaxing towards its grade's around the loop,
+    /// then the starts slower.
+    func table(_ rule: Rule, ranges: [Int]) -> Table {
         let target = grades.map { 1 / max(0.3, 1 + rule.climb * max($0, 0) - rule.descent * max(-$0, 0)) }
         // Twice round the loop, so that its start carries its end's speed.
         let share = 1 - exp(-Self.part / Self.carry)
@@ -154,7 +153,7 @@ struct TrackRelief {
         for lap in 1...laps {
             var into = 0.0
             for index in speeds.indices {
-                let launching = launches(lap) && into < Self.launch.metres
+                let launching = Self.launches(lap, ranges) && into < Self.launch.metres
                 costs.append(lengths[index] / speeds[index] * (launching ? Self.launch.factor : 1))
                 into += lengths[index]
             }
@@ -165,8 +164,8 @@ struct TrackRelief {
     /// How long each part of the leg takes `Skier` holding `snow.flatSpeed` on the flat on snow of
     /// `snow.friction`, in seconds: from a standstill, or off the range at some 3.5 m/s, momentum
     /// carried from a metre to the next against gravity, the snow and the air, easing off over the
-    /// last 150 m into a range and onto it at some 4 m/s.
-    func powerTable(_ snow: Snow) -> Table {
+    /// last 150 m into a range and onto it at some 4 m/s, at the end of the laps of `ranges`.
+    func powerTable(_ snow: Snow, ranges: [Int]) -> Table {
         let gravity = 9.81
         func drag(_ area: Double) -> Double { 0.5 * Skier.air * area / Skier.mass }
         // Watts a kilogram that hold the flat's speed.
@@ -176,7 +175,7 @@ struct TrackRelief {
         var speed = 0.5
         for lap in 1...laps {
             let range = ranges.contains(lap)
-            if lap > 1, launches(lap) { speed = 3.5 }
+            if lap > 1, Self.launches(lap, ranges) { speed = 3.5 }
             var metre = 0.0
             for (index, grade) in grades.enumerated() {
                 let angle = atan(grade)
@@ -243,16 +242,26 @@ final class TrackRuleLearner {
         let ratio: Double
     }
 
+    /// The pairs of the athletes whose ranges end the same laps, which one table reads.
+    private struct Group {
+        let ranges: [Int]
+        var pairs: [Pair]
+    }
+
     private struct Skied: Hashable {
         let bib: String
         let stretch: TrackTimeline.Key
     }
 
     let relief: TrackRelief
+    private let course: TrackCourse
     private var rules: [Int: TrackRelief.Rule] = [:]
     private var snows: [Int: TrackRelief.Snow] = [:]
 
-    init(relief: TrackRelief) { self.relief = relief }
+    init(relief: TrackRelief, course: TrackCourse) {
+        self.relief = relief
+        self.course = course
+    }
 
     /// Which fit the race leads to by `cutoff`: how many stretches it had seen skied, in `every`s.
     func version(in timeline: TrackTimeline, by cutoff: Date) -> Int {
@@ -277,14 +286,14 @@ final class TrackRuleLearner {
         let prior = TrackRelief.Rule.published
         if version == 0 { return prior }
         if let fit = rules[version] { return fit }
-        let pairs = pairs(version: version, in: timeline)
+        let groups = groups(version: version, in: timeline)
         func misfit(_ rule: TrackRelief.Rule) -> Double {
             let climb = (rule.climb / prior.climb - 1) / Self.priorSpread
             let descent = (rule.descent / prior.descent - 1) / Self.priorSpread
-            return self.misfit(relief.table(rule), pairs) + climb * climb + descent * descent
+            return self.misfit(groups) { relief.table(rule, ranges: $0) } + climb * climb + descent * descent
         }
         var best = prior
-        if !pairs.isEmpty {
+        if !groups.isEmpty {
             var bestMisfit = misfit(prior)
             for (span, steps) in [(0.6, 6), (0.12, 3)] {
                 let centre = best
@@ -327,18 +336,16 @@ final class TrackRuleLearner {
             speeds.sort()
             fit.flatSpeed = TrackRelief.Skier.flatOverMean * speeds[speeds.count / 2]
         }
-        let pairs = pairs(version: version, in: timeline)
-        if !pairs.isEmpty {
+        let groups = groups(version: version, in: timeline)
+        if !groups.isEmpty {
             var bestMisfit = Double.infinity
             for step in 0...14 {
-                let friction = 0.02 + 0.0025 * Double(step)
-                let spread = (friction / published.friction - 1) / Self.priorSpread
-                let value =
-                    misfit(relief.powerTable(.init(friction: friction, flatSpeed: fit.flatSpeed)), pairs)
-                    + spread * spread
+                let snow = TrackRelief.Snow(friction: 0.02 + 0.0025 * Double(step), flatSpeed: fit.flatSpeed)
+                let spread = (snow.friction / published.friction - 1) / Self.priorSpread
+                let value = misfit(groups) { relief.powerTable(snow, ranges: $0) } + spread * spread
                 if value < bestMisfit {
                     bestMisfit = value
-                    fit.friction = friction
+                    fit.friction = snow.friction
                 }
             }
         }
@@ -360,13 +367,15 @@ final class TrackRuleLearner {
     }
 
     /// Each pair of stretches one after the other in a lap among the first `version` × `every`
-    /// skied, the second not into a range, by bib.
-    private func pairs(version: Int, in timeline: TrackTimeline) -> [Pair] {
+    /// skied, the second not into a range, by bib, those of the athletes whose ranges end the same
+    /// laps together.
+    private func groups(version: Int, in timeline: TrackTimeline) -> [Group] {
         let known = known(version: version, in: timeline)
         let lapKm = relief.lapMetres / 1_000
         func lap(_ km: Double) -> Int { Int((km / lapKm + 1e-6).rounded(.down)) }
-        var pairs: [Pair] = []
+        var groups: [Group] = []
         for (bib, run) in timeline.runs.sorted(by: { $0.key < $1.key }) {
+            var pairs: [Pair] = []
             for stretch in run.skied.indices.dropFirst() {
                 let (from, through) = (run.fromKm(stretch - 1), run.fromKm(stretch))
                 guard lap(from) == lap(through), run.route[stretch].shooting == nil, run.skied[stretch - 1] > 0,
@@ -378,19 +387,29 @@ final class TrackRuleLearner {
                         from: from, through: through, to: run.route[stretch].km,
                         ratio: log(run.skied[stretch] / run.skied[stretch - 1])))
             }
+            guard !pairs.isEmpty else { continue }
+            let ranges = course.rangeLaps(bib: bib)
+            if let group = groups.firstIndex(where: { $0.ranges == ranges }) {
+                groups[group].pairs += pairs
+            } else {
+                groups.append(Group(ranges: ranges, pairs: pairs))
+            }
         }
-        return pairs
+        return groups
     }
 
-    /// How badly `table` explains `pairs`' ratios: Huber's loss, so that an athlete who falls or
-    /// stops weighs no more than a few.
-    private func misfit(_ table: TrackRelief.Table, _ pairs: [Pair]) -> Double {
+    /// How badly the tables `read` makes for each group's ranges explain its pairs' ratios: Huber's
+    /// loss, so that an athlete who falls or stops weighs no more than a few.
+    private func misfit(_ groups: [Group], _ read: ([Int]) -> TrackRelief.Table) -> Double {
         var total = 0.0
-        for pair in pairs {
-            let first = table.cost(at: pair.through) - table.cost(at: pair.from)
-            let second = table.cost(at: pair.to) - table.cost(at: pair.through)
-            let error = (pair.ratio - log(second / first)) / Self.ratioNoise
-            total += abs(error) < 2 ? error * error : 4 * abs(error) - 4
+        for group in groups {
+            let table = read(group.ranges)
+            for pair in group.pairs {
+                let first = table.cost(at: pair.through) - table.cost(at: pair.from)
+                let second = table.cost(at: pair.to) - table.cost(at: pair.through)
+                let error = (pair.ratio - log(second / first)) / Self.ratioNoise
+                total += abs(error) < 2 ? error * error : 4 * abs(error) - 4
+            }
         }
         return total
     }

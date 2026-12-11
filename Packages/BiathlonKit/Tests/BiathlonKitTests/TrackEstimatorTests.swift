@@ -402,7 +402,8 @@ struct TrackEstimatorTests {
     @Test func readsTheClimbsSlowerThanTheDescents() throws {
         let relief = TrackRelief(
             loop: try CourseReliefTests.loop(), course: try #require(TrackCourse(format: Self.sprint)))
-        for table in [relief.table(.published), relief.powerTable(.published)] {
+        let ranges = Self.sprint.rangeLaps()
+        for table in [relief.table(.published, ranges: ranges), relief.powerTable(.published, ranges: ranges)] {
             // Hochfilzen's last climb, 18 m up from 1.75 km, and 17 m down after its top.
             #expect(table.cost(at: 1.9) - table.cost(at: 1.75) > 1.5 * (table.cost(at: 2.15) - table.cost(at: 2)))
             for km in [0, 0.42, 2.5, 3.333, 7.5] { #expect(abs(table.km(atCost: table.cost(at: km)) - km) < 1e-9) }
@@ -431,9 +432,31 @@ struct TrackEstimatorTests {
             LiveRace(
                 points: GeneratedRace.points(of: Self.massStart), athletes: [Self.athlete("1", [])], updatedAt: start))
         let reading = try #require(estimator.relief)
-        let table = reading.averaged(reading.table(.published), reading.powerTable(.published))
+        let ranges = Self.massStart.rangeLaps()
+        let table = reading.averaged(
+            reading.table(.published, ranges: ranges), reading.powerTable(.published, ranges: ranges))
         let km = try #require(estimator.placement(of: "1", at: start + 60)).km
         #expect(abs(km - table.km(atCost: 60 * TrackEstimator.defaultSpeed)) < 0.001)
+    }
+
+    /// A mass start 60's bibs 1 to 30 ski its extra lap first: read off no range after the first
+    /// lap, but after the second, and the other bibs the other way round.
+    @Test func aMassStart60ReadsEachHalfsRanges() throws {
+        let format = RaceFormat(
+            laps: [6], lapKm: 2.5, positions: [.prone, .prone, .standing, .standing], spareRounds: 0,
+            penalty: .loop(metres: 150), start: .mass)
+        let estimator = try #require(
+            TrackEstimator(
+                format: format, scheduledStart: GeneratedRace.scheduled, relief: GeneratedRace.oestersundRelief))
+        let first = try #require(estimator.table(of: "12", at: GeneratedRace.scheduled))
+        let second = try #require(estimator.table(of: "42", at: GeneratedRace.scheduled))
+        // The last 150 m of `lap` and the first 50 m after: some 19 % longer where a range ends it.
+        func across(_ table: TrackRelief.Table, lap: Int) -> Double {
+            table.cost(at: 2.5 * Double(lap) + 0.05) - table.cost(at: 2.5 * Double(lap) - 0.15)
+        }
+        #expect(across(second, lap: 1) > 1.1 * across(first, lap: 1))
+        #expect(across(first, lap: 2) > 1.1 * across(second, lap: 2))
+        for lap in 3...5 { #expect(abs(across(first, lap: lap) / across(second, lap: lap) - 1) < 0.01) }
     }
 
     /// Head to head, the race starts when scheduled until the passings, as they come, tell it
