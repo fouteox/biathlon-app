@@ -9,6 +9,7 @@ struct RaceView: View {
     @Environment(\.ibu) private var ibu
     @Environment(\.server) private var server
     @Environment(\.liveRaces) private var liveRaces
+    @Environment(\.storedRaces) private var storedRaces
     @Environment(LiveActivities.self) private var liveActivities
     @State private var loader = Loader<RaceResults>()
     /// The race as it is run, shot by shot, while it is live.
@@ -25,6 +26,11 @@ struct RaceView: View {
     @State private var liveActivityFailed = false
     @State private var liveActivityFailure = ""
     @State private var calendarEntry: RaceCalendarEntry?
+    /// The race as the server kept it, once finished, to replay: `nil` until it loads, and for a race
+    /// the server never kept.
+    @State private var kept: LiveRace?
+    /// Whether the server told the race kept, or that it kept none: asked once.
+    @State private var askedKept = false
     @Query private var favorites: [Favorite]
 
     /// The race as its results last gave it, or as the calendar did.
@@ -116,6 +122,19 @@ struct RaceView: View {
         .navigationBarTitleDisplayMode(.inline)
         .liveSubtitle(subtitle, state: liveState)
         .toolbar {
+            // In the bar rather than over the results, which it would push down as it loads.
+            if let replay {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: Route.replay(replay)) {
+                        Label(
+                            String(
+                                localized: "Replay the race",
+                                comment: "The button of a finished race's screen that replays the race as it was run."),
+                            systemImage: "play.circle")
+                    }
+                    .accessibilityIdentifier("replay")
+                }
+            }
             // A race has dozens of rows: the analysis sits in the bar rather than below them all.
             if let analysis {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -140,7 +159,7 @@ struct RaceView: View {
             // A followed race keeps its toggle to stop following.
             if liveActivities.isAvailable, canBeFollowed || liveActivities.followedRaceIDs.contains(race.id) {
                 // A state, apart from the actions before it.
-                if analysis != nil || podium != nil || state == .scheduled {
+                if replay != nil || analysis != nil || podium != nil || state == .scheduled {
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -156,6 +175,8 @@ struct RaceView: View {
             Text(liveActivityFailure)
         }
         .task { await load() }
+        // Beside the results, never before them.
+        .task(id: state == .finished) { await loadKept() }
         .task {
             guard let server else { return }
             await tvGuide.load { try await server.tvGuide() }
@@ -180,6 +201,11 @@ struct RaceView: View {
         let date = live.tellsMoreThanResults ? live.updatedAt : updatedAt
         guard let date else { return String(localized: "Live") }
         return String(localized: "Updated at \(date.formatted(.dateTime.hour().minute()))")
+    }
+
+    /// The race replayed, once finished, kept and its results in.
+    private var replay: KeptRace? {
+        KeptRace(latest, state: state, kept: kept, results: loader.state.value)
     }
 
     /// The analysis of the results, once they are in and the IBU has timed the race.
@@ -263,6 +289,20 @@ struct RaceView: View {
     private func load() async {
         if await loader.load({ try await ibu.results(raceID: race.id) }) {
             updatedAt = .now
+        }
+    }
+
+    /// The race as the server kept it, once it is finished: no replay for a race it never kept, nor for
+    /// one whose times can't be dated, and none should it fail to load, until the screen shows again.
+    private func loadKept() async {
+        guard state == .finished, !askedKept, let storedRaces else { return }
+        do {
+            let race = try await storedRaces.race(raceID: race.id)
+            kept = KeptRace.replayable(race, of: latest)
+            askedKept = true
+        } catch {
+            guard !Task.isCancelled else { return }
+            Logger.data.error("Loading the race kept failed: \(String(describing: error), privacy: .public)")
         }
     }
 }

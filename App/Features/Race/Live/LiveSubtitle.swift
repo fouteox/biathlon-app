@@ -63,6 +63,13 @@ import SwiftUI
         AccessibilityNotification.Announcement(announcement).post()
     }
 
+    /// Forgets the updates heard and the one told, as a replay jumps through the race: what they said
+    /// was of another moment, and the time between them no silence of the feed.
+    func forget() {
+        told = nil
+        heard = (nil, nil)
+    }
+
     /// Gives the subtitle back to the race's state once the update told is `holds` old at `date`, by
     /// the reader's clock.
     func expire(at date: Date) {

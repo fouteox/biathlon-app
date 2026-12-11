@@ -916,6 +916,186 @@ final class LiveRaceUITests: XCTestCase {
         return name
     }
 
+    // MARK: Replay
+
+    /// A finished sprint the server kept replays from its screen, from the first start: the live
+    /// screen's sections at the player's date, and under the list, in one glass, the point held over
+    /// the player. A chapter is a button that goes to it, the previous goes back, the standings follow
+    /// the race there and back, and the audit passes.
+    @MainActor func testAFinishedSprintReplaysWithItsPlayer() throws {
+        let app = XCUIApplication.launchInEnglish()
+        try openFinishedRace("Men's Sprint", of: "Nordvik", ofSeasonsBack: 1, in: app)
+        let replay = app.buttons["replay"]
+        XCTAssertTrue(replay.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        XCTAssertEqual(replay.label, "Replay the race")
+        replay.tap()
+
+        // Playing from the first start, at the speed it was run.
+        let play = app.buttons["replay-play"]
+        XCTAssertTrue(play.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        XCTAssertEqual(play.label, "Pause")
+        let speed = app.buttons["replay-speed"]
+        XCTAssertEqual(speed.label, "Playback speed")
+        XCTAssertEqual(speed.value as? String, "Normal speed")
+        let position = app.descendants(matching: .any).matching(identifier: "replay-position").firstMatch
+        XCTAssertEqual(position.label, "Position in the race")
+        XCTAssertNotNil(
+            (position.value as? String)?.range(
+                of: #"^\d+ seconds? of \d+ minutes, Start$"#, options: .regularExpression),
+            "\(position.value ?? "")")
+        XCTAssertTrue(app.liveSubtitle(beginning: "Replay").exists)
+        let tabBar = app.tabBars.firstMatch
+        XCTAssertFalse(tabBar.exists && tabBar.isHittable, "The tab bar under the player")
+
+        // The chapters, a button each: the start, the two shootings, the finish.
+        let chapters = app.buttons.matching(identifier: "replay-chapter")
+        XCTAssertEqual(chapters.allElementsBoundByIndex.map(\.label), ["Start", "Shooting 1", "Shooting 2", "Finish"])
+        XCTAssertTrue(chapters["Start"].isSelected)
+        XCTAssertTrue((chapters["Start"].value as? String)?.hasPrefix("Playing, ") == true)
+        XCTAssertEqual(app.buttons["replay-next"].label, "Go to Shooting 1")
+
+        // The point the standings hold is the player's first line, in the same glass.
+        let held = app.buttons["timing-point"]
+        XCTAssertTrue(held.waitForExistence(timeout: 5))
+        XCTAssertLessThan(held.frame.maxY, chapters["Start"].frame.minY)
+        XCTAssertLessThan(chapters["Start"].frame.minY - held.frame.maxY, 30, "The point held floats apart")
+        keepScreenshot(of: app, named: "Replay, a sprint from its start")
+
+        // Twenty times faster; paused, the button says so.
+        speed.tap()
+        app.buttons["20 times faster"].tap()
+        XCTAssertEqual(speed.value as? String, "20 times faster")
+        play.tap()
+        XCTAssertEqual(play.label, "Play")
+
+        // To the finish: whoever the race timed there, the first ranked.
+        chapters["Finish"].tap()
+        XCTAssertTrue(chapters["Finish"].isSelected)
+        XCTAssertTrue((position.value as? String)?.hasSuffix(", Finish") == true, "\(position.value ?? "")")
+        XCTAssertEqual(app.buttons["replay-previous"].label, "Back to Shooting 2")
+        XCTAssertFalse(app.buttons["replay-next"].isEnabled)
+        let atFinish = try replayedStandings(in: app)
+        // A jump, not an update: nothing told in words.
+        XCTAssertTrue(app.liveSubtitle(beginning: "Replay").exists, "A jump told as the race going on")
+        keepScreenshot(of: app, named: "Replay, a sprint at its finish")
+
+        // Back to the first shooting: the standings follow the race back.
+        chapters["Shooting 1"].tap()
+        XCTAssertTrue(chapters["Shooting 1"].isSelected)
+        XCTAssertEqual(chapters["Finish"].value as? String, "Upcoming")
+        XCTAssertEqual(chapters["Start"].value as? String, "Played")
+        let atRange = try replayedStandings(in: app)
+        XCTAssertNotEqual(atRange, atFinish, "The standings stayed at the finish")
+        keepScreenshot(of: app, named: "Replay, a sprint back at its first shooting")
+
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+    }
+
+    /// Head to head, a mass start replays in race order, no point to hold; the favourite's line comes
+    /// into the player's glass while their row is off screen, one bar under the list, never two.
+    @MainActor func testAFinishedMassStartReplaysInRaceOrder() throws {
+        let app = XCUIApplication.launchInEnglish()
+        app.openTab("Calendar")
+        let tabs = app.circuitTabs
+        XCTAssertTrue(tabs.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        tabs.buttons["IBU Cup"].tap()
+        try openFinishedRace("Men's Mass Start 60", of: "Skogheim", ofSeasonsBack: 1, in: app)
+        let replay = app.buttons["replay"]
+        XCTAssertTrue(replay.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        replay.tap()
+
+        let play = app.buttons["replay-play"]
+        XCTAssertTrue(play.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        play.tap()
+        let chapters = app.buttons.matching(identifier: "replay-chapter")
+        XCTAssertEqual(
+            chapters.allElementsBoundByIndex.map(\.label),
+            ["Start", "Shooting 1", "Shooting 2", "Shooting 3", "Shooting 4", "Finish"])
+        XCTAssertFalse(app.buttons["timing-point"].exists, "A point to pick, head to head")
+
+        chapters["Finish"].tap()
+        let rows = app.descendants(matching: .any).matching(identifier: "race-order")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        let atFinish = try Self.elements(of: app.snapshot()).filter { $0.identifier == "race-order" }.map(\.label)
+        // A jump, not an update: nothing told in words, no row marked with the places it gained.
+        XCTAssertTrue(app.liveSubtitle(beginning: "Replay").exists, "A jump told as the race going on")
+        XCTAssertFalse(atFinish.contains { $0.contains(" places") }, "\(atFinish)")
+        keepScreenshot(of: app, named: "Replay, a mass start at its finish")
+
+        // At the last shooting, the last, followed: from the list's top, their row is below the screen,
+        // their line in the player's glass, right over the chapters. Not at the finish, where the
+        // folded track, a pack of eight by the line, trips the audit's check of text: the track card's,
+        // not the player's.
+        chapters["Shooting 4"].tap()
+        XCTAssertTrue(chapters["Shooting 4"].isSelected)
+        let last = try follow(rowOf: rows, at: .bottom, in: app)
+        let list = app.collectionViews.containing(.any, identifier: "race-order").firstMatch
+        list.swipeDown(velocity: .fast)
+        list.swipeDown(velocity: .fast)
+        let bar = app.buttons["favorite-bar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "No line once the favorite's row left the screen")
+        XCTAssertEqual(app.buttons.matching(identifier: "favorite-bar").count, 1)
+        XCTAssertTrue(bar.label.contains(last), bar.label)
+        let start = chapters["Start"]
+        XCTAssertLessThanOrEqual(bar.frame.maxY, start.frame.minY, "The favorite's line isn't over the player")
+        XCTAssertLessThan(start.frame.minY - bar.frame.maxY, 40, "The favorite's line floats apart")
+        keepScreenshot(of: app, named: "Replay, the favorite's line in the player")
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+
+        // Back to the first shooting: the race order follows the race back.
+        chapters["Shooting 1"].tap()
+        XCTAssertTrue(chapters["Shooting 1"].isSelected)
+        func order() throws -> [String] {
+            try Self.elements(of: app.snapshot()).filter { $0.identifier == "race-order" }.map(\.label)
+        }
+        let deadline = Date.now + 5
+        while try order() == atFinish, Date.now < deadline {}
+        XCTAssertNotEqual(try order(), atFinish, "The race order stayed at the finish")
+    }
+
+    /// A race of a season the server didn't keep has no replay: its screen stays as it was.
+    @MainActor func testARaceNeverKeptOffersNoReplay() throws {
+        let app = XCUIApplication.launchInEnglish()
+        try openFinishedRace("Men's Sprint", of: "Nordvik", ofSeasonsBack: 2, in: app)
+        XCTAssertTrue(app.buttons["share"].waitForExistence(timeout: XCUIApplication.dataTimeout))
+        XCTAssertFalse(app.buttons["replay"].waitForExistence(timeout: 3))
+    }
+
+    /// Opens `race` of the event at `place` of the season `back` seasons before this one, from the
+    /// calendar on the circuit it shows: over whatever today's date.
+    @MainActor private func openFinishedRace(
+        _ race: String, of place: String, ofSeasonsBack back: Int, in app: XCUIApplication
+    ) throws {
+        app.openTab("Calendar")
+        let picker = app.seasonPicker
+        XCTAssertTrue(picker.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        // The label ends with the season shown, "2026-27": its first year, `back` years before.
+        let start = try XCTUnwrap(Int(picker.label.suffix(7).prefix(4)), picker.label)
+        let season = "\(start - back)-\(String(start - back + 1).suffix(2))"
+        picker.tap()
+        app.buttons.matching(NSPredicate(format: "label == %@", season)).firstMatch.tap()
+        let event = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", place)).firstMatch
+        XCTAssertTrue(event.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        event.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", race)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        row.tap()
+    }
+
+    /// An interval start's standings replayed, by label from the top, once they hold still.
+    @MainActor private func replayedStandings(in app: XCUIApplication) throws -> [String] {
+        let rows = app.descendants(matching: .any).matching(identifier: "standing")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        var last: [String]?
+        let end = Date.now + 5
+        while Date.now < end {
+            let read = rows.allElementsBoundByIndex.sorted { $0.frame.minY < $1.frame.minY }.map(\.label)
+            if read == last { return read }
+            last = read
+        }
+        return try XCTUnwrap(last)
+    }
+
     /// As `AccessibilityUITests` audits: the text sizes, clipping and contrast are the system's.
     private static let auditTypes = XCUIAccessibilityAuditType.all.subtracting([
         .dynamicType, .textClipped, .contrast,

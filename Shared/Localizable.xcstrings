@@ -836,6 +836,65 @@
         }
       }
     },
+    "%lld times faster": {
+      "comment": "VoiceOver, how fast a race's replay plays. The argument is how many times faster than it was run.",
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld-mal schneller"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld-mal schneller"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld times faster"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld times faster"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld fois plus vite"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld fois plus vite"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld years old": {
       "comment": "An athlete's age, after their birthdate.",
       "localizations": {
@@ -1165,6 +1224,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Automatique · %@"
+          }
+        }
+      }
+    },
+    "Back to %@": {
+      "comment": "VoiceOver, the player's button that goes back to a chapter of a race's replay.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurück zu: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revenir à : %@"
           }
         }
       }
@@ -1850,6 +1926,23 @@
         }
       }
     },
+    "Go to %@": {
+      "comment": "VoiceOver, the player's button that goes on to a chapter of a race's replay.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiter zu: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aller à : %@"
+          }
+        }
+      }
+    },
     "Headlines from Google News in %@. Each article opens on its outlet's site.": {
       "comment": "Below a list of press headlines. The argument is the press's language, or a list of them, in the app's language (German; French, German, and English).",
       "localizations": {
@@ -1991,6 +2084,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ est doublée"
+          }
+        }
+      }
+    },
+    "Its times can't be dated.": {
+      "comment": "Under the title of a race's replay that can't be played: why.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Zeiten des Rennens lassen sich nicht datieren."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les temps de la course ne peuvent pas être datés."
           }
         }
       }
@@ -2503,6 +2613,23 @@
         }
       }
     },
+    "Next chapter": {
+      "comment": "VoiceOver, the player's button, off, in a race's last chapter.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächstes Kapitel"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chapitre suivant"
+          }
+        }
+      }
+    },
     "Next race": {
       "localizations": {
         "de": {
@@ -2730,6 +2857,23 @@
         }
       }
     },
+    "Normal speed": {
+      "comment": "VoiceOver, a race's replay played at the speed it was run.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normale Geschwindigkeit"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitesse normale"
+          }
+        }
+      }
+    },
     "Not ranked": {
       "localizations": {
         "de": {
@@ -2941,6 +3085,125 @@
         }
       }
     },
+    "Pause": {
+      "comment": "The player's button that pauses a race's replay.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause"
+          }
+        }
+      }
+    },
+    "Play": {
+      "comment": "The player's button that plays a race's replay.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiedergabe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lecture"
+          }
+        }
+      }
+    },
+    "Play again from the start": {
+      "comment": "The player's button, once a race's replay is over.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut ab dem Start abspielen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revoir depuis le départ"
+          }
+        }
+      }
+    },
+    "Playback speed": {
+      "comment": "The menu of a race replay's speeds, and its name for VoiceOver.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiedergabegeschwindigkeit"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vitesse de lecture"
+          }
+        }
+      }
+    },
+    "Played": {
+      "comment": "VoiceOver, a chapter of a race's replay already played.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gesehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vu"
+          }
+        }
+      }
+    },
+    "Playing, %@": {
+      "comment": "VoiceOver, the chapter of a race's replay playing. The argument is how much of it is played: 40%.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Läuft, %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En cours, %@"
+          }
+        }
+      }
+    },
+    "Position in the race": {
+      "comment": "VoiceOver, the time of a race's replay.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position im Rennen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position dans la course"
+          }
+        }
+      }
+    },
     "Press language": {
       "comment": "The globe in the toolbar of a press screen, which picks the language of the articles; read by VoiceOver.",
       "localizations": {
@@ -2954,6 +3217,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Langue de la presse"
+          }
+        }
+      }
+    },
+    "Previous chapter": {
+      "comment": "VoiceOver, the player's button, off, at a race's start.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorheriges Kapitel"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chapitre précédent"
           }
         }
       }
@@ -3116,6 +3396,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "Retirer des favoris"
+          }
+        }
+      }
+    },
+    "Replay": {
+      "comment": "The navigation bar's subtitle of a race being replayed.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiederholung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replay"
+          }
+        }
+      }
+    },
+    "Replay the race": {
+      "comment": "The button of a finished race's screen that replays the race as it was run.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rennen erneut ansehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revoir la course"
+          }
+        }
+      }
+    },
+    "replay.position": {
+      "comment": "VoiceOver, where a race's replay is. The arguments are how far into the race and its length: 12 minutes, 30 seconds of 47 minutes.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ von %2$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ of %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ sur %2$@"
+          }
+        }
+      }
+    },
+    "replay.positionInChapter": {
+      "comment": "VoiceOver, where a race's replay is. The arguments are how far into the race, its length and the chapter playing: 12 minutes, 30 seconds of 47 minutes, Shooting 1.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ von %2$@, %3$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ of %2$@, %3$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ sur %2$@, %3$@"
           }
         }
       }
@@ -3492,6 +3852,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Classement · %@"
+          }
+        }
+      }
+    },
+    "Start": {
+      "comment": "The chapter of a race's replay from its first start.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Départ"
           }
         }
       }
@@ -3913,6 +4290,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cette course ne peut pas encore être suivie en direct. Réessayez dans quelques minutes."
+          }
+        }
+      }
+    },
+    "This race can't be replayed": {
+      "comment": "The title of a race's replay that can't be played.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Rennen lässt sich nicht wiederholen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette course ne peut pas être revue"
           }
         }
       }
