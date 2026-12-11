@@ -62,11 +62,32 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.kit != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      # In the swift image, as on any machine with Docker.
-      - run: scripts/swift.sh test --package-path Packages/BiathlonKit
+      # Diagnostic only, never merged: the tests hang on Linux since #219. After 240 s of tests,
+      # every test process gets SIGQUIT, and Swift's backtracer prints all of its threads.
+      - run: |
+          docker run --rm --cap-add=SYS_PTRACE --security-opt seccomp=unconfined \
+            --user "$(id -u):$(id -g)" --env HOME=/tmp \
+            --env SWIFT_BACKTRACE=enable=yes,interactive=no,threads=all,sanitize=no,color=no \
+            --volume "$PWD:/work" --workdir /work swift:6.4 bash -c '
+              nproc
+              swift build --build-tests --package-path Packages/BiathlonKit || exit 1
+              for attempt in 1 2 3; do
+                echo "=== attempt $attempt"
+                ( sleep 240
+                  for p in /proc/[0-9]*; do
+                    if tr "\0" " " < $p/cmdline 2>/dev/null | grep -q "PackageTests"; then
+                      echo "=== SIGQUIT to ${p#/proc/}: $(tr "\0" " " < $p/cmdline)"
+                      kill -QUIT ${p#/proc/}
+                    fi
+                  done ) &
+                watchdog=$!
+                swift test --skip-build --package-path Packages/BiathlonKit 2>&1 | grep --line-buffered -v "^. Test .* started\.$"
+                kill $watchdog 2>/dev/null
+              done
+            '
 
   format:
     name: Swift format
