@@ -343,6 +343,42 @@ struct TrackEstimatorTests {
         #expect(past.state == .course && past.km > 4.87)
     }
 
+    /// A plan for a second past the update, as the glide onto a range whose arrival the feed tells
+    /// for after its update draws one, isn't kept: once a later update tells more of that second,
+    /// the athlete is where they would be had the estimator not been asked in between.
+    @Test func drawsAPlanPastTheUpdateAfreshAtTheNextUpdate() throws {
+        let start = GeneratedRace.scheduled
+        let toRange: [(point: String, seconds: Double)] = [("I1", 150), ("R1", 320)]
+        let arriving = LiveRace.Shooting(penalties: 0, done: false, arrival: start + 340.5)
+        func race(at seconds: TimeInterval, shooting: Bool, ahead: Bool) -> LiveRace {
+            // The athlete ahead reaches the range at 335, which only the last update tells.
+            let other = LiveRace.Shooting(penalties: 0, done: false, arrival: start + 335)
+            return LiveRace(
+                points: GeneratedRace.points(of: Self.sprint),
+                athletes: [
+                    Self.athlete("1", start: start, toRange, shootings: shooting ? [arriving] : []),
+                    Self.athlete("2", start: start - 20, toRange, shootings: ahead ? [other] : []),
+                ], updatedAt: start + seconds)
+        }
+        let updates = [
+            race(at: 300, shooting: false, ahead: false), race(at: 330, shooting: true, ahead: false),
+            race(at: 336, shooting: true, ahead: true),
+        ]
+        let asked = try #require(TrackEstimator(format: Self.sprint, scheduledStart: start))
+        let fresh = try #require(TrackEstimator(format: Self.sprint, scheduledStart: start))
+        for update in updates.dropLast() {
+            asked.update(update)
+            fresh.update(update)
+        }
+        // On the range under the update at 330, the glide's plan by 340 drawn without the athlete ahead.
+        #expect(asked.placement(of: "1", at: start + 341.5)?.state == .range(number: 1))
+        asked.update(updates[2])
+        fresh.update(updates[2])
+        let answer = try #require(fresh.placement(of: "1", at: start + 341.5))
+        #expect(answer.state == .range(number: 1) && answer.km < 2.5)
+        #expect(asked.placement(of: "1", at: start + 341.5) == answer)
+    }
+
     /// A shooting whose way out the feed didn't time still counts: in an individual, its penalty
     /// minutes come off every passing after it, and the athlete is past it, on the course.
     @Test func countsAShootingWhoseWayOutWentUntimed() throws {

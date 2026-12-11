@@ -222,11 +222,12 @@ public final class TrackEstimator {
 
     // MARK: Plans
 
-    /// What the race told of the athlete of `bib` by `second`; kept for the updates after unless
-    /// `keep` is false, for a second past the update, which a later update may tell more of.
-    private func plan(of run: Run, _ bib: String, by second: Int, keep: Bool = true) -> Plan {
+    /// What the race told of the athlete of `bib` by `second`, kept for the updates after; past the
+    /// update's second, which a later update may tell more of, drawn afresh each time.
+    private func plan(of run: Run, _ bib: String, by second: Int) -> Plan {
         let key = Key(bib: bib, value: second)
-        if let plan = plans[key] { return plan }
+        let kept = race.updatedAt.map { second <= Int($0.timeIntervalSince1970.rounded(.down)) } ?? true
+        if kept, let plan = plans[key] { return plan }
         let cutoff = Date(timeIntervalSince1970: TimeInterval(second))
         let passed = run.passedCount(by: cutoff)
         let plan: Plan
@@ -243,7 +244,7 @@ public final class TrackEstimator {
         } else {
             plan = .waiting
         }
-        if keep { plans[key] = plan }
+        if kept { plans[key] = plan }
         return plan
     }
 
@@ -516,7 +517,7 @@ public final class TrackEstimator {
         }
         var changes: [(second: Int, plan: Plan)] = []
         for second in (updated - 2 * Self.window)...latest {
-            let plan = plan(of: run, bib, by: second, keep: second <= updated)
+            let plan = plan(of: run, bib, by: second)
             if changes.last?.plan != plan { changes.append((second, plan)) }
         }
         let along = Along(table: changes[changes.count - 1].plan.stretch.flatMap { reading($0.reading) })
