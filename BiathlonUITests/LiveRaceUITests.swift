@@ -1,7 +1,7 @@
 import XCTest
 
-/// A race being run, shot by shot: who is on the range, then the standings at the timing point held,
-/// or head to head the race order.
+/// A race being run, shot by shot: where everyone is on the track, who is on the range, then the
+/// standings at the timing point held, or head to head the race order.
 final class LiveRaceUITests: XCTestCase {
     @MainActor func testRaceShowsTheRangeAndTheStandingsAtThePointPicked() throws {
         // The sample's race being run (`--sample-live`), with someone on its range as the app starts
@@ -243,6 +243,61 @@ final class LiveRaceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Out of the race"].exists)
         XCTAssertFalse(card.matching(NSPredicate(format: "label CONTAINS %@", "Lapped")).firstMatch.exists)
         keepScreenshot(of: app, named: "Live race, out of the race (\(format))")
+
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+    }
+
+    /// Above the standings, the track: a dot for each athlete on one line, and a tap on a dot telling
+    /// who it is and, while estimated, how sure the place is, in words. One at a time, ten times faster.
+    @MainActor func testSprintTrackTellsTheMarginOfTheDotTapped() throws {
+        try assertTrackTellsTheMarginOfADotTapped(arguments: ["--sample-live", "--sample-speed", "10"])
+    }
+
+    /// The same head to head: a mass start, its packs in numbered pills, a tap on one naming an athlete
+    /// in it.
+    @MainActor func testMassStartTrackTellsTheMarginOfTheDotTapped() throws {
+        try assertTrackTellsTheMarginOfADotTapped(arguments: [
+            "--sample-live", "--sample-format", "mass-start", "--sample-speed", "10",
+        ])
+    }
+
+    /// Taps along the track's line until a dot estimated between two points tells its margin, "estimated
+    /// · within 20 m": a dot just timed, on the range or tapped twice tells none. The line is found from
+    /// the line beneath the track, 30 points below it: while the track is the card's only element, it
+    /// takes the whole card's frame.
+    @MainActor private func assertTrackTellsTheMarginOfADotTapped(arguments: [String]) throws {
+        let app = XCUIApplication.launchInEnglish(arguments: arguments)
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+
+        let track = app.descendants(matching: .any).matching(identifier: "track").firstMatch
+        XCTAssertTrue(track.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        XCTAssertTrue(app.staticTexts["On the track"].exists)
+        XCTAssertTrue(track.label.hasPrefix("Track"), track.label)
+        XCTAssertTrue((track.value as? String)?.contains("racing") == true, "\(track.value ?? "")")
+
+        let selection = app.descendants(matching: .any).matching(identifier: "track-selection").firstMatch
+        XCTAssertTrue(selection.exists)
+        let line = selection.frame.minY - 30
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        var told: String?
+        let end = Date.now + 60
+        search: while Date.now < end {
+            for step in 1..<20 {
+                let x = track.frame.minX + track.frame.width * Double(step) / 20
+                origin.withOffset(CGVector(dx: x, dy: line)).tap()
+                // Read once: the line tells the athlete anew at each estimate, twice a second.
+                let read = selection.label
+                if read.contains("estimated · within ") {
+                    told = read
+                    break search
+                }
+            }
+        }
+        let label = try XCTUnwrap(told, "No dot tapped told its margin")
+        XCTAssertNotNil(label.range(of: #"within \d+ m"#, options: .regularExpression), label)
+        keepScreenshot(of: app, named: "Live race, the track and the athlete tapped")
 
         try app.performAccessibilityAudit(for: Self.auditTypes)
     }

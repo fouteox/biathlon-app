@@ -61,6 +61,9 @@ struct RaceView: View {
                 }
                 // Once the race being run tells more than the results, which it does sooner.
                 if isLive, live.tellsMoreThanResults {
+                    TrackSection(
+                        race: live, favorites: FavoriteSet(favorites), format: RaceFormat(competition),
+                        scheduledStart: competition.startTime, category: competition.category)
                     LiveRaceSections(
                         race: live, favorites: FavoriteSet(favorites), format: RaceFormat(competition),
                         category: competition.category, held: held)
