@@ -72,10 +72,14 @@ jobs:
           # Finds the test binary, shows each of its threads' state and CPU time twice, 5 s apart,
           # then sends it SIGQUIT so that Swift's backtracer prints every thread.
           sleep 180
+          echo "=== processes: pid exe cmdline"
+          for p in /proc/[0-9]*; do
+            echo "${p#/proc/} $(readlink "$p/exe" 2>&1) $(tr "\0" " " < "$p/cmdline" 2>/dev/null | cut -c1-200)"
+          done
           for p in /proc/[0-9]*; do
             exe=$(readlink "$p/exe" 2>/dev/null) || continue
             case "$exe" in
-              *PackageTests* | *swiftpm-testing-helper*) ;;
+              */.build/*) ;;
               *) continue ;;
             esac
             pid=${p#/proc/}
