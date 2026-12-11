@@ -22,8 +22,8 @@ struct LiveRaceSections: View {
     @State private var pickedPointID: LiveRace.Point.ID?
     /// Whether the reader opened the range, from the standings' header.
     @State private var rangeOpen = false
-    /// VoiceOver's focus, from the range's button a tap takes away to its twin in the other header.
-    @State private var rangeFocus = RangeButtonFocus()
+    /// What the range's button's two headers share: VoiceOver's focus, and the room for their titles.
+    @State private var rangeHeaders = RangeHeaders()
 
     /// The point picked, as long as the race has it.
     private var point: LiveRace.Point? {
@@ -51,7 +51,7 @@ struct LiveRaceSections: View {
     private var opensRange: Bool { showsRaceOrder || Self.holdsPoint(race, format: format) || point != nil }
 
     var body: some View {
-        sections.environment(rangeFocus)
+        sections.environment(rangeHeaders)
     }
 
     @ViewBuilder private var sections: some View {

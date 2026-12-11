@@ -30,7 +30,7 @@ struct RangeSection: View {
             }
         } header: {
             if let open {
-                RangeButtonHeader(shooting: athletes.count, open: open) { Text("Range") }
+                RangeButtonHeader(shooting: athletes.count, open: open) { RangeTitle() }
             } else {
                 Text("Range")
             }
@@ -48,18 +48,59 @@ struct RangeHeader<Title: View>: View {
 
     var body: some View {
         if open {
-            title
+            StandingsTitle { title }
         } else {
-            RangeButtonHeader(shooting: shooting, open: $open) { title }
+            RangeButtonHeader(shooting: shooting, open: $open) { StandingsTitle { title } }
         }
     }
 }
 
-/// Where VoiceOver's focus goes when a tap on the range's button takes it away for its twin in the
-/// other header: to the twin, as it comes.
-@Observable final class RangeButtonFocus {
+/// What the range's button's two headers, the standings' and the range's, share: where VoiceOver's
+/// focus goes when a tap takes the button away for its twin in the other header, and at the
+/// accessibility sizes, the room for the title above the button, the same in both headers so that the
+/// button stays in place.
+@Observable final class RangeHeaders {
     /// Whether the next button to show takes VoiceOver's focus.
     var handedOver = false
+    /// At the accessibility sizes, the height of the standings' title, the range's taken in it.
+    var titleHeight: CGFloat?
+}
+
+/// A standings' title, at the accessibility sizes as tall as the range's at least, the range's unseen
+/// in it, and its height kept for the range's header (`RangeHeaders`).
+private struct StandingsTitle<Title: View>: View {
+    @ViewBuilder let title: Title
+    @Environment(RangeHeaders.self) private var headers: RangeHeaders?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            // The range's title as it is, not as tall as this one, which would keep this one from shrinking.
+            ZStack(alignment: .topLeading) {
+                Text("Range").hidden()
+                title
+            }
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.height
+            } action: {
+                headers?.titleHeight = $0
+            }
+        } else {
+            title
+        }
+    }
+}
+
+/// The range's title, at the accessibility sizes as tall as the standings' (`StandingsTitle`).
+private struct RangeTitle: View {
+    @Environment(RangeHeaders.self) private var headers: RangeHeaders?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        Text("Range")
+            .frame(
+                minHeight: dynamicTypeSize.isAccessibilitySize ? headers?.titleHeight : nil, alignment: .topLeading)
+    }
 }
 
 /// A header with the range's button on its trailing side. The title wraps under the button's room
@@ -101,7 +142,7 @@ private struct RangeToggle: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(RangeButtonFocus.self) private var focus: RangeButtonFocus?
+    @Environment(RangeHeaders.self) private var headers: RangeHeaders?
     @AccessibilityFocusState private var focused: Bool
 
     /// The most a range holds at once, two digits as any count it shows.
@@ -111,7 +152,7 @@ private struct RangeToggle: View {
         let large = dynamicTypeSize.isAccessibilitySize
         Button {
             // The tap takes this button away for its twin in the other header.
-            focus?.handedOver = voiceOver
+            headers?.handedOver = voiceOver
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { open.toggle() }
         } label: {
             ZStack(alignment: large ? .leading : .trailing) {
@@ -131,8 +172,8 @@ private struct RangeToggle: View {
         .accessibilityIdentifier("range-toggle")
         .accessibilityFocused($focused)
         .onAppear {
-            guard let focus, focus.handedOver else { return }
-            focus.handedOver = false
+            guard let headers, headers.handedOver else { return }
+            headers.handedOver = false
             focused = true
         }
     }
