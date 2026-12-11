@@ -43,13 +43,52 @@ struct LiveRaceTests {
             martin.passings.first
                 == LiveRace.Passing(point: "I1", time: .milliseconds(395_400), rank: 1, behind: .zero))
         let weber = race.athletes[1].shootings.last
+        // Still on the range: no departure yet.
         #expect(
             weber
                 == LiveRace.Shooting(
                     lane: 9, shots: [true, true, false], targets: [true, true, false, false, false], penalties: 0,
-                    done: false))
+                    done: false, arrival: Date(timeIntervalSince1970: 1_796_909_513.9)))
         #expect(race.athletes.map(\.irm) == [nil, nil, nil, "DNF"])
         #expect(race.updatedAt == nil)
+    }
+
+    /// The live feed times each shooting from the range's entry to its exit, in milliseconds since 1970.
+    @Test func shootingsTellTheirTimesOnTheRange() throws {
+        let martin = try Self.fixture().race.athletes[0]
+        #expect(
+            martin.shootings.map(\.arrival)
+                == [Date(timeIntervalSince1970: 1_796_908_920.6), Date(timeIntervalSince1970: 1_796_909_477.3)])
+        #expect(
+            martin.shootings.map(\.departure)
+                == [Date(timeIntervalSince1970: 1_796_908_949.9), Date(timeIntervalSince1970: 1_796_909_506.1)])
+        let first = try #require(martin.shootings.first)
+        let seconds = try #require(first.departure).timeIntervalSince(try #require(first.arrival))
+        #expect(abs(seconds - 29.3) < 0.001)
+    }
+
+    /// The results tell no time on the range.
+    @Test func shootingsFromTheResultsHaveNoTimes() throws {
+        let shootings = try Self.fixture().fromResults.flatMap(\.update.athletes).flatMap(\.shootings)
+        #expect(!shootings.isEmpty)
+        #expect(shootings.allSatisfy { $0.arrival == nil && $0.departure == nil })
+    }
+
+    /// As the race does, whatever the coder's date strategy: ActivityKit's for a Live Activity.
+    @Test func aShootingEncodesItsTimesAsTheServerSendsThem() throws {
+        struct Times: Decodable, Equatable {
+            let arrival: Int64
+            let departure: Int64
+        }
+        let shooting = try #require(Self.fixture().race.athletes[0].shootings.first)
+        let data = try JSONEncoder().encode(shooting)
+        #expect(
+            try JSONDecoder().decode(Times.self, from: data)
+                == Times(arrival: 1_796_908_920_600, departure: 1_796_908_949_900))
+        #expect(try JSONDecoder().decode(LiveRace.Shooting.self, from: data) == shooting)
+        let untimed = LiveRace.Shooting(penalties: 1, done: false)
+        let keys = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(untimed)) as? [String: Any])
+        #expect(Set(keys.keys) == ["penalties", "done"])
     }
 
     /// A relay's points tell their leg.
