@@ -453,12 +453,14 @@ final class LiveRaceUITests: XCTestCase {
         let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
         XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
         accessory.tap()
-        // Everyone has passed the first point.
+        // Everyone has passed the first split, halfway round the first lap.
         let point = app.buttons["timing-point"]
         XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
         point.tap()
-        app.buttons["2 km"].tap()
-        XCTAssertTrue(app.heldPoint("2 km").waitForExistence(timeout: 5))
+        let split = try app.splitInMenu(0)
+        let first = split.label
+        split.tap()
+        XCTAssertTrue(app.heldPoint(first).waitForExistence(timeout: 5))
         try checkARowOpensItsAthleteAlone(app.descendants(matching: .any).matching(identifier: "standing"), in: app)
     }
 
