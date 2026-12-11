@@ -655,6 +655,65 @@
         }
       }
     },
+    "%lld shooting": {
+      "comment": "In a race being run, on the button over the standings that shows the range: how many athletes are on it now.",
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld schießt"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld schießen"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld shooting"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld shooting"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld au tir"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld au tir"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld spare rounds": {
       "localizations": {
         "de": {
@@ -1723,6 +1782,23 @@
         }
       }
     },
+    "Hide the range": {
+      "comment": "VoiceOver, the button over the standings of a race being run that hides the range shown above them.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schießstand ausblenden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masquer le pas de tir"
+          }
+        }
+      }
+    },
     "Home": {
       "localizations": {
         "de": {
@@ -2552,6 +2628,23 @@
         }
       }
     },
+    "Nobody shooting": {
+      "comment": "In a race being run, no athlete is on the range now.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niemand schießt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personne au tir"
+          }
+        }
+      }
+    },
     "Not ranked": {
       "localizations": {
         "de": {
@@ -3132,6 +3225,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tir %lld"
+          }
+        }
+      }
+    },
+    "Show the range": {
+      "comment": "VoiceOver, the button over the standings of a race being run that shows who is on the range above them.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schießstand anzeigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher le pas de tir"
           }
         }
       }

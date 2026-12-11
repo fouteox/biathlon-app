@@ -20,6 +20,8 @@ struct RaceOrderSection: View {
     let favorites: FavoriteSet
     /// Whose race it is, which a status agrees with in French: « Doublée » in a women's race.
     let category: RaceCategory?
+    /// Whether the range shows above, which the header's button changes (`RangeHeader`).
+    @Binding var rangeOpen: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(LiveSubtitle.self) private var subtitle: LiveSubtitle?
     /// Since when the reader knows each row is out of the race, by the reader's clock.
@@ -61,9 +63,11 @@ struct RaceOrderSection: View {
                 .task(id: nextAside) { await setAside() }
             }
         } header: {
-            Text(
-                "Race order",
-                comment: "Header of a pursuit or a mass start being run, everyone in the order they race in.")
+            RangeHeader(shooting: race.onRange.count, open: $rangeOpen) {
+                Text(
+                    "Race order",
+                    comment: "Header of a pursuit or a mass start being run, everyone in the order they race in.")
+            }
         } footer: {
             if let updatedAt = race.updatedAt {
                 Text("Updated at \(updatedAt, format: .dateTime.hour().minute().second())")

@@ -2,11 +2,12 @@ import BiathlonKit
 import Foundation
 import SwiftUI
 
-/// A race as it is run, shot by shot: who is on the range, then the standings. From an interval start,
-/// at the point the reader holds, in the bar under the list (`HeldPointSection`, `HeldPointBar`); head
-/// to head, the race order (`RaceOrderSection`). A relay, or a race whose format can't be told: at a
-/// timing point, the last one anyone passed until the reader picks another, in one card whose rows
-/// slide to their new places (`StandingsBoard`).
+/// A race as it is run, shot by shot: who is on the range, on demand from the standings' header
+/// (`RangeSection`), then the standings. From an interval start, at the point the reader holds, in the
+/// bar under the list (`HeldPointSection`, `HeldPointBar`); head to head, the race order
+/// (`RaceOrderSection`). A relay, or a race whose format can't be told: at a timing point, the last one
+/// anyone passed until the reader picks another, in one card whose rows slide to their new places
+/// (`StandingsBoard`).
 struct LiveRaceSections: View {
     let race: LiveRace
     let favorites: FavoriteSet
@@ -19,6 +20,10 @@ struct LiveRaceSections: View {
     @Environment(LiveSubtitle.self) private var subtitle: LiveSubtitle?
     /// The point the reader picked, `nil` to follow the race.
     @State private var pickedPointID: LiveRace.Point.ID?
+    /// Whether the reader opened the range, from the standings' header.
+    @State private var rangeOpen = false
+    /// What the range's button's two headers share: VoiceOver's focus, and the room for their titles.
+    @State private var rangeHeaders = RangeHeaders()
 
     /// The point picked, as long as the race has it.
     private var point: LiveRace.Point? {
@@ -42,21 +47,23 @@ struct LiveRaceSections: View {
         return !LiveRaceOrder.isRelay(race) && !race.points.isEmpty
     }
 
+    /// Whether the standings show with a header, whose button opens the range.
+    private var opensRange: Bool { showsRaceOrder || Self.holdsPoint(race, format: format) || point != nil }
+
     var body: some View {
+        sections.environment(rangeHeaders)
+    }
+
+    @ViewBuilder private var sections: some View {
         let shooting = race.onRange
-        if !shooting.isEmpty {
-            Section("Range") {
-                ForEach(shooting) { athlete in
-                    AthleteLink(id: athlete.athleteID, name: athlete.name) {
-                        RangeLine(athlete: athlete, highlighted: favorites.contains(athlete))
-                    }
-                }
-            }
+        // Without a header to open it from, the range shows whenever someone shoots.
+        if opensRange ? rangeOpen : !shooting.isEmpty {
+            RangeSection(athletes: shooting, favorites: favorites, open: opensRange ? $rangeOpen : nil)
         }
         if showsRaceOrder {
-            RaceOrderSection(race: race, favorites: favorites, category: category)
+            RaceOrderSection(race: race, favorites: favorites, category: category, rangeOpen: $rangeOpen)
         } else if Self.holdsPoint(race, format: format) {
-            HeldPointSection(race: race, favorites: favorites, category: category, held: held)
+            HeldPointSection(race: race, favorites: favorites, category: category, held: held, rangeOpen: $rangeOpen)
         } else if let point {
             let standings = race.standings(at: point)
             Section {
@@ -86,7 +93,9 @@ struct LiveRaceSections: View {
                     }
                 }
             } header: {
-                Text("Live")
+                RangeHeader(shooting: shooting.count, open: $rangeOpen) {
+                    Text("Live")
+                }
             } footer: {
                 if let updatedAt = race.updatedAt {
                     Text("Updated at \(updatedAt, format: .dateTime.hour().minute().second())")
@@ -153,38 +162,5 @@ struct BoardAthleteLink<Label: View>: View {
         } else {
             label.standingsBoardCell()
         }
-    }
-}
-
-/// An athlete on the range: which shooting, on which lane, with the spare rounds of a relay, then
-/// the five targets as they fall.
-private struct RangeLine: View {
-    let athlete: LiveRace.Athlete
-    let highlighted: Bool
-
-    var body: some View {
-        RowStack(spacing: 12) { _ in
-            NationMark(code: athlete.nation)
-            VStack(alignment: .leading, spacing: 2) {
-                RowName(name: athlete.shortName ?? athlete.name, highlighted: highlighted)
-                detail
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let targets = athlete.shootings.last?.hitTargets {
-                Targets(hits: targets)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    /// "Shooting 2 · Lane 9 · 1 spare round"
-    private var detail: Text {
-        let shooting = athlete.shootings.last
-        var parts = [Text("Shooting \(athlete.shootings.count)")]
-        if let lane = shooting?.lane { parts.append(Text("Lane \(lane)")) }
-        if let spares = shooting?.spares, spares > 0 { parts.append(Text("\(spares) spare rounds")) }
-        return parts.dropFirst().reduce(parts[0]) { Text("\($0) · \($1)") }
     }
 }

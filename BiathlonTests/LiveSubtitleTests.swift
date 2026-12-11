@@ -216,7 +216,7 @@ import UIKit
         let after = try Self.headToHead(at: 2, past: [6, 5, 4, 3])
         let favorites = FavoriteSet(athleteIDs: ["IBU1"], nations: [])
         let subtitle = try await Self.host(before, after) { race in
-            RaceOrderSection(race: race, favorites: favorites, category: nil)
+            RaceOrderSection(race: race, favorites: favorites, category: nil, rangeOpen: .constant(false))
         }
         #expect(subtitle.told?.words.text == "ATHLETE 1 ▼4 · Shooting 1")
     }
@@ -230,7 +230,7 @@ import UIKit
         let held = HeldPoint()
         held.picked = "I1"
         let subtitle = try await Self.host(before, after) { race in
-            HeldPointSection(race: race, favorites: favorites, category: nil, held: held)
+            HeldPointSection(race: race, favorites: favorites, category: nil, held: held, rangeOpen: .constant(false))
         }
         #expect(subtitle.told?.words.text == "ATHLETE 11 · 2 km +4")
     }

@@ -42,6 +42,8 @@ struct HeldPointSection: View {
     /// Whose race it is, which a status agrees with in French: « Doublée » in a women's race.
     let category: RaceCategory?
     let held: HeldPoint
+    /// Whether the range shows above, which the header's button changes (`RangeHeader`).
+    @Binding var rangeOpen: Bool
     @Environment(LiveSubtitle.self) private var subtitle: LiveSubtitle?
     /// How the board plays the last update.
     @State private var plan: StandingsBoardPlan?
@@ -78,14 +80,16 @@ struct HeldPointSection: View {
                 .modifier(updating(while: true))
             }
         } header: {
-            // The point held is in the bar under the list: the header names it too, where the rows are.
-            if let point = board.point {
-                Text(
-                    "Standings · \(Text(timingPoint: point.kind, number: race.number(of: point), km: point.km))",
-                    comment:
-                        "Header of an interval start's standings being run, at the point the reader holds. The argument is the point: Shooting 2, 7.5 km, Finish."
-                )
-                .accessibilityIdentifier("held-point")
+            RangeHeader(shooting: race.onRange.count, open: $rangeOpen) {
+                // The point held is in the bar under the list: the header names it too, where the rows are.
+                if let point = board.point {
+                    Text(
+                        "Standings · \(Text(timingPoint: point.kind, number: race.number(of: point), km: point.km))",
+                        comment:
+                            "Header of an interval start's standings being run, at the point the reader holds. The argument is the point: Shooting 2, 7.5 km, Finish."
+                    )
+                    .accessibilityIdentifier("held-point")
+                }
             }
         } footer: {
             if let updatedAt = race.updatedAt {
