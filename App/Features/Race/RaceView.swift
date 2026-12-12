@@ -90,13 +90,13 @@ struct RaceView: View {
                             if competition.isRelay {
                                 DisclosureGroup {
                                     ForEach(results.legs(of: row)) { leg in
-                                        ResultLink(row: leg, highlighted: isFavorite(leg, in: results))
+                                        ResultLink(row: leg, of: results, highlighted: isFavorite(leg, in: results))
                                     }
                                 } label: {
-                                    ResultLine(row: row, highlighted: isFavorite(row, in: results))
+                                    ResultLine(row: row, of: results, highlighted: isFavorite(row, in: results))
                                 }
                             } else {
-                                ResultLink(row: row, highlighted: isFavorite(row, in: results))
+                                ResultLink(row: row, of: results, highlighted: isFavorite(row, in: results))
                             }
                         }
                     } header: {
@@ -323,11 +323,18 @@ struct RaceView: View {
 /// A result row leading to its athlete, when it has one.
 struct ResultLink: View {
     let row: ResultRow
+    let results: RaceResults
     let highlighted: Bool
+
+    init(row: ResultRow, of results: RaceResults, highlighted: Bool) {
+        self.row = row
+        self.results = results
+        self.highlighted = highlighted
+    }
 
     var body: some View {
         AthleteLink(id: row.athleteID, name: row.name) {
-            ResultLine(row: row, highlighted: highlighted)
+            ResultLine(row: row, of: results, highlighted: highlighted)
         }
     }
 }

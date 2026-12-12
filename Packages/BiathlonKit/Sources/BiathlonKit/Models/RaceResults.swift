@@ -46,6 +46,20 @@ public struct RaceResults: Decodable, Sendable {
     public func legs(of team: ResultRow) -> [ResultRow] {
         rows.filter { !$0.isTeam && $0.teamID != nil && $0.teamID == team.teamID }
     }
+
+    /// The name a row shows: an athlete's short name, a relay team its nation's in the locale's
+    /// language. The IBU names a team in English, mostly in capitals (`ITALY`, `Fed.Republic of
+    /// Germany`); its name stays for a team without a nation, for a nation with several teams
+    /// (`NORWAY 2`), and for a nation without a name (`AIN`).
+    public func name(of row: ResultRow, locale: Locale = .current) -> String {
+        if row.isTeam, let nation = row.nation, !nation.isEmpty,
+            rows.count(where: { $0.isTeam && $0.nation == nation }) == 1
+        {
+            let name = Nation.localizedName(nation, locale: locale)
+            if name != nation { return name }
+        }
+        return row.shortName ?? row.name
+    }
 }
 
 public struct ResultRow: Decodable, Identifiable, Hashable, Sendable {
