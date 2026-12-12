@@ -117,7 +117,7 @@ struct TrackFrame: Equatable {
     /// better. `labelled` tells the dots that get a name, from `names`, and `measure` a name's size.
     init(
         placements: [String: TrackPlacement], names: [String: String], favorites: Set<String>, leader: String?,
-        labelled: [String], selection: String?, geometry: TrackGeometry, previous: TrackFrame?,
+        labelled: [String], selection: String?, locked: String? = nil, geometry: TrackGeometry, previous: TrackFrame?,
         memory: TrackLabelMemory, measure: (TrackLabelText) -> CGSize
     ) {
         let racing = placements.compactMap { bib, placement -> (bib: String, x: CGFloat, placement: TrackPlacement)? in
@@ -135,7 +135,8 @@ struct TrackFrame: Equatable {
                     x: x, y: TrackGeometry.lineY - CGFloat(rows[bib] ?? 0) * TrackGeometry.rowSpacing),
                 favorite: favorites.contains(bib), leader: bib == leader, estimated: placement.estimated)
         }
-        packs = Self.packs(of: placed, selection: selection, previous: previous?.packs.map(\.members) ?? [])
+        packs = Self.packs(
+            of: placed, selection: selection, locked: locked, previous: previous?.packs.map(\.members) ?? [])
         let dots = Self.dots(placed, on: packs)
         self.dots = dots
         let named = labelled.compactMap { id in dots.first { $0.id == id } }.map { dot in
@@ -179,7 +180,8 @@ struct TrackFrame: Equatable {
     /// short of its rows at each place, more than the rows hold all told. A pack then never comes and
     /// goes as a dot creeps along its edge.
     static func packs(
-        of dots: [TrackDot], on line: TrackLine = .folded, selection: String?, previous: [Set<String>]
+        of dots: [TrackDot], on line: TrackLine = .folded, selection: String?, locked: String? = nil,
+        previous: [Set<String>]
     ) -> [TrackPack] {
         let sorted = dots.sorted { $0.point.x < $1.point.x }
         let rows = line.maxRow + 1
@@ -200,7 +202,8 @@ struct TrackFrame: Equatable {
             guard run.count >= least, run.count > perPlace * places else { return nil }
             return TrackPack(
                 members: Set(run.map(\.id)),
-                hidden: Set(run.filter { !$0.highlighted && $0.id != selection }.map(\.id)), line: line,
+                hidden: Set(run.filter { !$0.highlighted && $0.id != selection && $0.id != locked }.map(\.id)),
+                line: line,
                 minX: first.point.x, maxX: last.point.x)
         }
         var packs: [TrackPack] = []

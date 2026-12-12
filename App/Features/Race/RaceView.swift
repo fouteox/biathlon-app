@@ -22,6 +22,8 @@ struct RaceView: View {
     @State private var sight = FavoriteSight()
     /// The athlete whose sheet is open over the race being run.
     @State private var athlete: PresentedAthlete?
+    /// The athlete the screen is locked on, by bib, from their sheet: for as long as the screen is open.
+    @State private var locked: String?
     @State private var tvGuide = Loader<TVGuide>()
     /// When the results last loaded, which the list says while the race is live.
     @State private var updatedAt: Date?
@@ -120,8 +122,8 @@ struct RaceView: View {
                 shown: isLive && live.tellsMoreThanResults
             )
             .liveAthleteSheet(
-                $athlete, race: live, format: RaceFormat(competition), category: competition.category,
-                favorites: FavoriteSet(favorites))
+                $athlete, locked: $locked, race: live, format: RaceFormat(competition),
+                category: competition.category, favorites: FavoriteSet(favorites))
         }
         .environment(subtitle)
         .navigationTitle(race.title)

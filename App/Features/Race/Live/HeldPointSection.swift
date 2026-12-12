@@ -5,21 +5,26 @@ import SwiftUI
 /// under the list that shows the point and holds another (`HeldPointBar`).
 @Observable final class HeldPoint {
     /// The point the reader picked, `nil` until they pick one: the standings hold the latest point
-    /// anyone had passed as they first showed.
+    /// anyone had passed as they first showed. Locked on an athlete, the point they last passed, until
+    /// the reader picks another, which stands until they pass their next.
     var picked: LiveRace.Point.ID?
     /// The standings at the point held, as last taken.
     private(set) var standings = HeldPointStandings()
+    /// The athlete locked on, whose latest point the standings hold.
+    @ObservationIgnored private var follow = HeldPointFollow()
 
     /// Takes the next race as the first: at a jump through a replay, the point picked kept.
     func restart() {
         standings = HeldPointStandings()
     }
 
-    /// Takes `race` at `date`, by the reader's clock, at the point picked: the board's rows before, by
-    /// their ids, and what the update did.
-    func update(_ race: LiveRace, at date: Date, favorites: FavoriteSet) -> (
+    /// Takes `race` at `date`, by the reader's clock, at the point picked, or the latest point of the
+    /// athlete `locked` on, by bib, as they pass it: the board's rows before, by their ids, and what the
+    /// update did.
+    func update(_ race: LiveRace, at date: Date, favorites: FavoriteSet, locked: String? = nil) -> (
         before: [String], update: HeldPointStandings.Update
     ) {
+        if let point = follow.point(in: race, locked: locked), point != picked { picked = point }
         let before = standings.main.map(\.id)
         let update = standings.update(race, holding: picked, at: date, favorites: favorites)
         return (before, update)
@@ -42,8 +47,9 @@ import SwiftUI
 /// times told in words, the navigation bar's subtitle says (`LiveSubtitle`), and VoiceOver hears them
 /// from it.
 ///
-/// The best placed of the reader's favourites at the point held is kept in view: their row tells
-/// `sight` where it stands, for the bar that stands in for it while it is off screen.
+/// The athlete the screen is locked on (`LiveLock`), else the best placed of the reader's favourites at
+/// the point held, is kept in view: their row tells `sight` where it stands, for the bar that stands in
+/// for it while it is off screen. Locked, the point held follows the athlete (`HeldPointFollow`).
 struct HeldPointSection: View {
     let race: LiveRace
     let favorites: FavoriteSet
@@ -55,6 +61,7 @@ struct HeldPointSection: View {
     /// another, the standings show the race anew, at once, as on their first update.
     var jumps = 0
     @Environment(LiveSubtitle.self) private var subtitle: LiveSubtitle?
+    @Environment(\.liveLock) private var lock
     /// The reader's jumps the standings show the race as of: their context, which changes with the
     /// rows taken after a jump, never before them.
     @State private var shownJumps = 0
@@ -73,7 +80,8 @@ struct HeldPointSection: View {
         let standings =
             held.standings.rows.isEmpty ? Self.first(race, held: held, favorites: favorites) : held.standings
         let board = HeldPointBoard(standings, race: race, favorites: favorites)
-        let favorite = standings.favorite(in: favorites)?.bib
+        let locked = lock?.bib.flatMap { bib in standings.rows.first { $0.bib == bib }?.bib }
+        let favorite = locked ?? standings.favorite(in: favorites)?.bib
         Section {
             if !board.main.isEmpty {
                 StandingsBoard(
@@ -143,7 +151,8 @@ struct HeldPointSection: View {
     /// while the row is there.
     private func updating(while active: Bool) -> Updating {
         Updating(
-            trigger: active ? Trigger(race: race, favorites: favorites, picked: held.picked, jumps: jumps) : nil,
+            trigger: active
+                ? Trigger(race: race, favorites: favorites, picked: held.picked, locked: lock?.bib, jumps: jumps) : nil,
             asideAt: active ? held.standings.nextAside : nil, update: { update(at: .now) }, setAside: setAside)
     }
 
@@ -170,11 +179,12 @@ struct HeldPointSection: View {
             shownJumps = jumps
             held.restart()
         }
-        let (before, update) = held.update(race, at: now, favorites: favorites)
+        let (before, update) = held.update(race, at: now, favorites: favorites, locked: lock?.bib)
         let after = held.standings.main.map(\.id)
         plan = StandingsBoardPlan(
             from: before, to: after, change: StandingsBoardPlan.Change(update.change), arrivals: update.arrivals)
-        sight.keep(FavoritePin.best(in: held.standings, of: race, favorites: favorites, women: women))
+        sight.keep(
+            FavoritePin.best(in: held.standings, of: race, favorites: favorites, locked: lock?.bib, women: women))
         summary = update.summaries.first { if case .timed = $0 { true } else { false } }
         announce(update.summaries)
     }
@@ -244,6 +254,7 @@ struct HeldPointSection: View {
         let race: LiveRace
         let favorites: FavoriteSet
         let picked: LiveRace.Point.ID?
+        let locked: String?
         let jumps: Int
     }
 

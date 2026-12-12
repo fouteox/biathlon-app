@@ -158,7 +158,8 @@ extension ResultLine {
 /// A row of a standings board that opens the athlete's sheet over the race (`openAthleteRace`), as a
 /// list row leads on: a chevron at its end, grey while pressed. VoiceOver reads the row as one element,
 /// whose actions open the sheet or the athlete's profile. Outside a race's screen, where no sheet opens,
-/// it leads to the athlete `id`'s profile, when there is one.
+/// it leads to the athlete `id`'s profile, when there is one. The row of the athlete the screen is
+/// locked on is marked (`lockedRowMark`, `lockedRow`).
 ///
 /// A button, not a navigation link: the board is one row of the list, which takes every link in a row
 /// for the row's own and follows them all on a tap, whatever their style. A button with a style of its
@@ -171,17 +172,24 @@ struct BoardAthleteLink<Label: View>: View {
     @ViewBuilder let label: Label
     @Environment(\.openAthleteRace) private var open
     @Environment(\.pushRoute) private var push
+    @Environment(\.liveLock) private var lock
 
     var body: some View {
+        link.lockedRow(locked, name: name)
+    }
+
+    @ViewBuilder private var link: some View {
         if let open {
             button { open(bib) }
                 .athleteRaceActions(name: name, athleteID: id) { open(bib) }
         } else if let id, let push {
             button { push(.athlete(id: id, name: name)) }
         } else {
-            label.standingsBoardCell()
+            label.standingsBoardCell().lockedRowMark(locked)
         }
     }
+
+    private var locked: Bool { lock?.bib == bib }
 
     private func button(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -193,6 +201,7 @@ struct BoardAthleteLink<Label: View>: View {
                     .accessibilityHidden(true)
             }
             .standingsBoardCell()
+            .lockedRowMark(locked)
         }
         .buttonStyle(StandingsBoardPress())
     }

@@ -986,6 +986,205 @@ final class LiveRaceUITests: XCTestCase {
         return name
     }
 
+    // MARK: Locked on an athlete
+
+    /// From an athlete's sheet, « Follow live » locks the screen on them and closes the sheet: their row
+    /// says « Followed », and the standings hold the point they last passed, then, as they leave the
+    /// range, the shooting they were at: the point held follows them.
+    @MainActor func testLockingOnAnAthleteHoldsThePointTheyPass() throws {
+        // Twice as fast (`--sample-speed`): someone on the range as the app starts, who leaves it within
+        // a minute (`SampleLiveRace`).
+        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live", "--sample-speed", "2"])
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+        let rows = app.descendants(matching: .any).matching(identifier: "standing")
+        let shooting = rows.matching(NSPredicate(format: "label CONTAINS %@", "at shooting")).firstMatch
+        XCTAssertTrue(shooting.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        let label = shooting.label
+        let name = LiveBoard.name(in: label)
+        let number = try XCTUnwrap(
+            label.firstMatch(of: /at shooting (\d+)/).map { String($0.1) }, "No shooting in \(label)")
+        if !shooting.isHittable { app.collectionViews.firstMatch.swipeUp(velocity: 300) }
+        shooting.tap()
+
+        let sheet = try openedSheet(in: app)
+        XCTAssertTrue(sheet.label.contains(name.components(separatedBy: " ")[0]), sheet.label)
+        let follow = app.buttons["athlete-race-follow"]
+        XCTAssertTrue(follow.exists, "No button to follow the athlete live")
+        XCTAssertEqual(follow.label, "Follow live")
+        keepScreenshot(of: app, named: "Live race, an athlete's sheet with its button to follow them live")
+        follow.tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "The sheet stayed open")
+
+        // Their row says it follows them.
+        let followed = rows.matching(NSPredicate(format: "label CONTAINS %@", "Followed")).firstMatch
+        XCTAssertTrue(followed.waitForExistence(timeout: 5), "No row marked as followed")
+        XCTAssertEqual(LiveBoard.name(in: followed.label), name)
+        let shot = "Shooting \(number)"
+        let before = try XCTUnwrap(app.buttons["timing-point"].value as? String)
+        XCTAssertNotEqual(before, shot, "Timed at the shooting before the test could see the point move")
+        keepScreenshot(of: app, named: "Live race, locked on an athlete")
+
+        // Off the range, timed at the shooting: the standings hold it.
+        XCTAssertTrue(app.heldPoint(shot).waitForExistence(timeout: 120), "The point held stayed at \(before)")
+        XCTAssertTrue(app.staticTexts["Standings · \(shot)"].waitForExistence(timeout: 5))
+        XCTAssertTrue(followed.waitForExistence(timeout: 5))
+        XCTAssertEqual(LiveBoard.name(in: followed.label), name)
+        keepScreenshot(of: app, named: "Live race, the point held follows the athlete locked on")
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+
+        // Their sheet now lets them go.
+        if !followed.isHittable { app.collectionViews.firstMatch.swipeDown(velocity: 300) }
+        followed.tap()
+        _ = try openedSheet(in: app)
+        let unfollow = app.buttons["athlete-race-unfollow"]
+        XCTAssertTrue(unfollow.exists)
+        XCTAssertEqual(unfollow.label, "Stop following")
+        unfollow.tap()
+        XCTAssertTrue(followed.waitForNonExistence(timeout: 5), "A row still marked as followed")
+    }
+
+    /// Head to head, locking on an athlete leaves the race order as it is, their row marked in its
+    /// place, as tall as before: nothing moves. Their row off screen, their line stands in for it in a
+    /// bar, which says it follows them, and whose button lets them go: the bar goes with them.
+    @MainActor func testTheBarLetsGoOfTheAthleteLockedOn() throws {
+        // A hundred times slower (`--sample-speed`): the rows stay where they are.
+        let app = XCUIApplication.launchInEnglish(arguments: [
+            "--sample-live", "--sample-format", "mass-start", "--sample-speed", "0.01",
+        ])
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+        let rows = app.descendants(matching: .any).matching(identifier: "race-order")
+        XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: XCUIApplication.dataTimeout))
+        let list = app.collectionViews.containing(.any, identifier: "race-order").firstMatch
+        let shownBefore = try stillOrder(list)
+        // The leader, whose row leaves the screen by its top once the list is scrolled to its foot.
+        let window = app.windows.firstMatch.frame
+        let row = try XCTUnwrap(
+            rows.allElementsBoundByIndex.filter { window.contains($0.frame) }.min { $0.frame.minY < $1.frame.minY })
+        let name = LiveBoard.name(in: row.label)
+        row.tap()
+        _ = try openedSheet(in: app)
+        app.buttons["athlete-race-follow"].tap()
+
+        let followed = rows.matching(NSPredicate(format: "label CONTAINS %@", "Followed")).firstMatch
+        XCTAssertTrue(followed.waitForExistence(timeout: 5), "No row marked as followed")
+        XCTAssertEqual(LiveBoard.name(in: followed.label), name)
+        let shownAfter = try stillOrder(list)
+        XCTAssertEqual(shownAfter.main.map(\.name), shownBefore.main.map(\.name), "The race order changed")
+        XCTAssertEqual(
+            shownAfter.main.indices.map(shownAfter.frame(of:)), shownBefore.main.indices.map(shownBefore.frame(of:)),
+            "A row moved")
+        XCTAssertFalse(app.buttons["favorite-bar"].exists, "A bar while the row shows")
+        keepScreenshot(of: app, named: "Live race, a mass start locked on an athlete")
+
+        // Off screen by the top: the bar there says who it follows.
+        list.swipeUp(velocity: .fast)
+        list.swipeUp(velocity: .fast)
+        let bar = app.buttons["favorite-bar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "No bar once the row left the screen")
+        XCTAssertLessThan(bar.frame.midY, app.frame.midY, "The bar isn't at the top")
+        XCTAssertTrue(bar.label.hasPrefix("Followed"), bar.label)
+        XCTAssertTrue(bar.label.contains(name), bar.label)
+        XCTAssertFalse(bar.label.contains("Favorite"), bar.label)
+        let release = app.buttons["lock-release"]
+        XCTAssertTrue(release.exists, "No button to let the athlete go")
+        XCTAssertEqual(release.label, "Stop following")
+        keepScreenshot(of: app, named: "Live race, the bar of the athlete locked on")
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+
+        // Let go, and followed by no one: no bar, no row marked.
+        release.tap()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "The bar stayed once the athlete was let go")
+        list.swipeDown(velocity: .fast)
+        list.swipeDown(velocity: .fast)
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(followed.exists, "A row still marked as followed")
+    }
+
+    /// The race order of `list` once two snapshots in a row agree, as a sheet closing leaves it.
+    @MainActor private func stillOrder(_ list: XCUIElement) throws -> RaceOrderScreen {
+        var last: RaceOrderScreen?
+        let end = Date.now + 5
+        while Date.now < end {
+            let screen = RaceOrderScreen(try list.snapshot())
+            if screen == last, screen.isWhole { return screen }
+            last = screen
+        }
+        return try XCTUnwrap(last)
+    }
+
+    /// In a mass start, the row of the athlete locked on keeps its height and the others their places
+    /// as athletes come onto the range, shoot and leave it, as `testAShootingOnItsRowShiftsNothingInTheRaceOrder`
+    /// checks without a lock.
+    @MainActor func testTheRowLockedOnShiftsNothingInTheRaceOrder() throws {
+        let app = XCUIApplication.launchInEnglish(arguments: [
+            "--sample-live", "--sample-format", "mass-start", "--sample-speed", "10",
+        ])
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+        let rows = app.descendants(matching: .any).matching(identifier: "race-order")
+        XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: XCUIApplication.dataTimeout))
+        rows.element(boundBy: 2).tap()
+        _ = try openedSheet(in: app)
+        app.buttons["athlete-race-follow"].tap()
+        let followed = rows.matching(NSPredicate(format: "label CONTAINS %@", "Followed")).firstMatch
+        XCTAssertTrue(followed.waitForExistence(timeout: 5), "No row marked as followed")
+        let list = app.collectionViews.containing(.any, identifier: "race-order").firstMatch
+        try checkNoShift(in: list, rows: "race-order", anchor: "Race order", leaving: false)
+        XCTAssertTrue(followed.exists, "The row followed lost its mark")
+    }
+
+    /// Replayed, the lock follows the player: the standings hold the athlete's latest point, then the
+    /// next one as the replay takes them through it.
+    @MainActor func testAReplayLockedOnAnAthleteHoldsThePointTheyPass() throws {
+        let app = XCUIApplication.launchInEnglish()
+        try openFinishedRace("Men's Sprint", of: "Nordvik", ofSeasonsBack: 1, in: app)
+        let replay = app.buttons["replay"]
+        XCTAssertTrue(replay.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        replay.tap()
+        let play = app.buttons["replay-play"]
+        XCTAssertTrue(play.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        app.buttons["replay-speed"].tap()
+        app.buttons["10 times faster"].tapOnceStill()
+        let chapters = app.buttons.matching(identifier: "replay-chapter")
+        chapters["Shooting 1"].tap()
+        XCTAssertTrue(chapters["Shooting 1"].isSelected)
+
+        let rows = app.descendants(matching: .any).matching(identifier: "standing")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        rows.firstMatch.tap()
+        _ = try openedSheet(in: app)
+        app.buttons["athlete-race-follow"].tap()
+        let followed = rows.matching(NSPredicate(format: "label CONTAINS %@", "Followed")).firstMatch
+        XCTAssertTrue(followed.waitForExistence(timeout: 5), "No row marked as followed")
+        let name = LiveBoard.name(in: followed.label)
+        // The point they last passed, once the standings hold it.
+        let held = app.buttons["timing-point"]
+        var first = ""
+        let settled = Date.now + 5
+        while Date.now < settled {
+            let value = held.value as? String ?? ""
+            if !value.isEmpty, app.staticTexts["Standings · \(value)"].exists {
+                first = value
+                break
+            }
+        }
+        XCTAssertFalse(first.isEmpty, "No point held")
+        keepScreenshot(of: app, named: "Replay, locked on an athlete")
+
+        // Their next point, as the replay plays on.
+        let next = app.buttons.matching(identifier: "timing-point").matching(NSPredicate(format: "value != %@", first))
+            .firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 90), "The point held stayed at \(first)")
+        XCTAssertTrue(followed.waitForExistence(timeout: 5))
+        XCTAssertEqual(LiveBoard.name(in: followed.label), name)
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+    }
+
     // MARK: Replay
 
     /// A finished sprint the server kept replays from its screen, from the first start: the live

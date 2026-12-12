@@ -107,14 +107,16 @@ extension EnvironmentValues {
 extension View {
     /// The sheet of the athlete `presented`, over a race being run or replayed: it follows `race` as the
     /// screen does, never a feed of its own. Its button to the athlete's profile closes it, then pushes
-    /// the profile onto the screen's stack.
+    /// the profile onto the screen's stack. Its button to follow them live locks the screen on them,
+    /// `locked`, by bib, then closes it; the screen's views read the lock as `liveLock`.
     func liveAthleteSheet(
-        _ presented: Binding<PresentedAthlete?>, race: LiveRace, format: RaceFormat?, category: RaceCategory?,
-        favorites: FavoriteSet
+        _ presented: Binding<PresentedAthlete?>, locked: Binding<String?>, race: LiveRace, format: RaceFormat?,
+        category: RaceCategory?, favorites: FavoriteSet
     ) -> some View {
         modifier(
             LiveAthleteSheet(
-                presented: presented, race: race, format: format, category: category, favorites: favorites))
+                presented: presented, locked: locked, race: race, format: format, category: category,
+                favorites: favorites))
     }
 
     /// What VoiceOver offers on a line that opens an athlete's sheet, as its actions: "Open MARTIN Lou's
@@ -124,9 +126,10 @@ extension View {
     }
 }
 
-/// See `liveAthleteSheet(_:race:format:category:favorites:)`.
+/// See `liveAthleteSheet(_:locked:race:format:category:favorites:)`.
 private struct LiveAthleteSheet: ViewModifier {
     @Binding var presented: PresentedAthlete?
+    @Binding var locked: String?
     let race: LiveRace
     let format: RaceFormat?
     let category: RaceCategory?
@@ -136,8 +139,10 @@ private struct LiveAthleteSheet: ViewModifier {
     @State private var profile: Route?
 
     func body(content: Content) -> some View {
+        let lock = LiveLock($locked, women: category == .women)
         content
             .environment(\.openAthleteRace, OpenAthleteRace(presented: $presented))
+            .environment(\.liveLock, lock)
             .sheet(item: $presented) {
                 if let profile {
                     self.profile = nil
@@ -146,7 +151,15 @@ private struct LiveAthleteSheet: ViewModifier {
             } content: { athlete in
                 AthleteRaceSheet(
                     race: race, bib: athlete.bib, headToHead: LiveRaceSections.showsRaceOrder(race, format: format),
-                    women: category == .women, favorites: favorites,
+                    women: category == .women, favorites: favorites, locked: locked == athlete.bib,
+                    follow: { name in
+                        if locked == athlete.bib {
+                            lock.release(name: name)
+                        } else {
+                            lock.lock(athlete.bib, name: name)
+                        }
+                        presented = nil
+                    },
                     profile: push == nil
                         ? nil
                         : { id, name in
@@ -212,8 +225,8 @@ extension Text {
 /// medium height: their rank, who they are and where they are now, and under it the way to their
 /// profile; each point passed, with the time, the rank, the gap and the places won or lost since the
 /// point before; each shooting, its targets, its lane, its time on the range and its penalties. It follows the
-/// race the screen reads, live or replayed, and closes from its bar, whose trailing side stays free for
-/// an action of the athlete's.
+/// race the screen reads, live or replayed, and closes from its bar, whose trailing side locks the screen
+/// on the athlete, « Suivre dans le direct », or lets them go once locked, closing the sheet either way.
 struct AthleteRaceSheet: View {
     let race: LiveRace
     let bib: String
@@ -222,6 +235,11 @@ struct AthleteRaceSheet: View {
     /// Whether it is a women's race, which a status agrees with in French.
     let women: Bool
     let favorites: FavoriteSet
+    /// Whether the screen is locked on the athlete.
+    var locked = false
+    /// Locks the screen on the athlete, or lets them go once locked, by their name, and closes the
+    /// sheet: `nil` where nothing locks.
+    var follow: ((_ name: String) -> Void)? = nil
     /// Closes the sheet for the profile of the athlete, by their ID and name: `nil` where no stack takes it.
     let profile: ((_ id: String, _ name: String) -> Void)?
     @Environment(\.dismiss) private var dismiss
@@ -247,6 +265,22 @@ struct AthleteRaceSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(role: .close) { dismiss() }
                         .accessibilityIdentifier("athlete-race-close")
+                }
+                if let follow, let detail {
+                    ToolbarItem(placement: .primaryAction) {
+                        let name = detail.athlete.shortName ?? detail.athlete.name
+                        Button {
+                            follow(name)
+                        } label: {
+                            Label {
+                                locked ? Text.stopFollowing : Text.followLive
+                            } icon: {
+                                Image(systemName: locked ? "xmark.circle" : "scope")
+                            }
+                        }
+                        .labelStyle(.titleAndIcon)
+                        .accessibilityIdentifier(locked ? "athlete-race-unfollow" : "athlete-race-follow")
+                    }
                 }
             }
         }
