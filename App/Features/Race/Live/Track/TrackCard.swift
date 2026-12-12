@@ -253,7 +253,7 @@ private struct TrackCard: View {
                 }
             }
             if form == .unfolded {
-                TrackLegend(attribution: attribution)
+                TrackLegend(attribution: attribution, replayed: model.playback != nil)
                     .transition(.opacity.animation(change))
             }
         }

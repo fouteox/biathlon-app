@@ -4,9 +4,14 @@ import SwiftUI
 /// the race timed the athlete, a pale ringed one where their place is estimated, a star for the
 /// favourites; a tap on a dot tells who it is. Where the course's relief places the dots, that it does, and
 /// its sources as their licences ask (`CourseRelief.attribution`); nothing of it on a flat course.
+/// Replayed, the pale dot is a place no timing point gave: mostly drawn from the times at the passings
+/// on either side, past the last passing of one who stopped still estimated. Its words say what both
+/// share, "Not timed", and VoiceOver tells both.
 struct TrackLegend: View {
     /// What the relief's sources ask the app to show, while it places the dots: `nil` on a flat course.
     let attribution: [String]?
+    /// A race replayed, rather than one being run.
+    var replayed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -20,9 +25,15 @@ struct TrackLegend: View {
                 .lineLimit(1)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(
-                    Text(
-                        "Solid dot: place timed. Pale dot: place estimated between two timing points. Star: a favorite.",
-                        comment: "For VoiceOver, the legend of the live track unfolded: what its dots mean.")
+                    replayed
+                        ? Text(
+                            "Solid dot: place timed. Pale dot: place not timed, drawn between two timing points from their times, or estimated after an athlete's last one. Star: a favorite.",
+                            comment:
+                                "For VoiceOver, the legend of a replayed race's track unfolded: what its dots mean."
+                        )
+                        : Text(
+                            "Solid dot: place timed. Pale dot: place estimated between two timing points. Star: a favorite.",
+                            comment: "For VoiceOver, the legend of the live track unfolded: what its dots mean.")
                 )
                 Text("Tap a dot to see who it is.", comment: "The legend of the live track unfolded.")
             }
@@ -57,7 +68,15 @@ struct TrackLegend: View {
         item(Text("Timed", comment: "The legend of the live track: a solid dot, a place the race timed.")) {
             Circle().fill(Color(uiColor: .systemGray))
         }
-        item(Text("Estimated", comment: "The legend of the live track: a pale ringed dot, a place estimated.")) {
+        item(
+            replayed
+                ? Text(
+                    "Not timed",
+                    comment:
+                        "The legend of a replayed race's track: a pale ringed dot, a place no timing point gave, whether drawn between two or estimated after the last."
+                )
+                : Text("Estimated", comment: "The legend of the live track: a pale ringed dot, a place estimated.")
+        ) {
             Circle()
                 .fill(Color(uiColor: .systemGray).opacity(0.35))
                 .strokeBorder(Color(uiColor: .systemGray), lineWidth: 1.2)

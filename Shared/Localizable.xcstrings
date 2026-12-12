@@ -1262,6 +1262,23 @@
         }
       }
     },
+    "between timing points": {
+      "comment": "On a replayed race's track, the athlete's place drawn from their times at the timing points before and after it.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zwischen zwei Messpunkten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "entre deux passages"
+          }
+        }
+      }
+    },
     "Biathletes": {
       "localizations": {
         "de": {
@@ -2890,6 +2907,23 @@
         }
       }
     },
+    "Not timed": {
+      "comment": "The legend of a replayed race's track: a pale ringed dot, a place no timing point gave, whether drawn between two or estimated after the last.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht gemessen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non chronométré"
+          }
+        }
+      }
+    },
     "Notifications": {
       "localizations": {
         "de": {
@@ -3787,6 +3821,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Point plein : position chronométrée. Point pâle : position estimée entre deux pointages. Étoile : un favori."
+          }
+        }
+      }
+    },
+    "Solid dot: place timed. Pale dot: place not timed, drawn between two timing points from their times, or estimated after an athlete's last one. Star: a favorite.": {
+      "comment": "For VoiceOver, the legend of a replayed race's track unfolded: what its dots mean.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voller Punkt: gemessene Position. Blasser Punkt: nicht gemessene Position, aus den eigenen Zeiten zwischen zwei Messpunkten ermittelt oder nach dem letzten Messpunkt geschätzt. Stern: ein Favorit."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Point plein : position chronométrée. Point pâle : position non chronométrée, placée entre deux passages d'après ses temps, ou estimée après son dernier passage. Étoile : un favori."
           }
         }
       }

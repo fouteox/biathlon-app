@@ -7,7 +7,10 @@ import Foundation
 enum TrackWords {
     /// What the athlete is doing, in parts: "Leading", "Lap 2", "5.3 km", "estimated", "within 20 m".
     /// Where the place isn't estimated, timed a moment ago or held on the range, it says so, and no
-    /// margin. `women` agrees a status with a woman, as « Doublée » in French.
+    /// margin. `women` agrees a status with a woman, as « Doublée » in French. A replay's place drawn
+    /// from the times at the passings on either side (`TrackPlacement.interpolated`) is no guess at
+    /// where the athlete will be: "between timing points", never "estimated". Past the last passing of
+    /// one who stopped, a replay still guesses, and says so.
     static func parts(
         of placement: TrackPlacement, state: TrackPlacement.State, athlete: LiveRace.Athlete, leader: Bool, women: Bool
     ) -> [String] {
@@ -38,9 +41,15 @@ enum TrackWords {
                     )))
             if placement.estimated {
                 parts.append(
-                    String(
-                        localized: "estimated",
-                        comment: "On the live track, the athlete's place is estimated between two timing points."))
+                    placement.interpolated
+                        ? String(
+                            localized: "between timing points",
+                            comment:
+                                "On a replayed race's track, the athlete's place drawn from their times at the timing points before and after it."
+                        )
+                        : String(
+                            localized: "estimated",
+                            comment: "On the live track, the athlete's place is estimated between two timing points."))
                 if let margin = placement.margin {
                     parts.append(
                         String(

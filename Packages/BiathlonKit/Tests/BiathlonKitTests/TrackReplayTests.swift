@@ -90,6 +90,8 @@ struct TrackReplayTests {
                     #expect((placement.band?.lowerBound ?? .infinity) >= kms[last.point] ?? 0)
                 }
                 guard all.count > athlete.passings.count else { continue }
+                // Both passings known: drawn between them, never guessed.
+                #expect(placement.interpolated == placement.estimated)
                 let next = all[athlete.passings.count]
                 #expect(placement.km <= kms[next.point] ?? 0)
                 #expect((placement.band?.upperBound ?? 0) <= kms[next.point] ?? 0)
@@ -146,7 +148,7 @@ struct TrackReplayTests {
         var last = 0.0
         for seconds in stride(from: 5.0, to: 150, by: 5) {
             let placement = try #require(track.placement(of: "7", at: split + seconds))
-            #expect(placement.state == .course && placement.estimated)
+            #expect(placement.state == .course && placement.estimated && !placement.interpolated)
             #expect(placement.km > 3.5 && placement.km < 4.87 && placement.km >= last)
             #expect((placement.band?.upperBound ?? 5) <= 4.87)
             last = placement.km
@@ -189,6 +191,33 @@ struct TrackReplayTests {
         #expect(at("3", 1_796_994_990_000) == held(.out, 0))
         #expect(at("89", 1_796_997_570_000 + 1_163_800) == held(.out, 6.6))
         #expect(at("1", 1_796_994_930_000 + 1_462_600) == held(.finished, course.totalKm))
+    }
+
+    /// Bib 89 of the kept sprint gave up after their last passing, the way out of their second range
+    /// at 6.6 km; dated out five minutes later, as the server now dates them. Between two of their
+    /// passings the dot is drawn from the times at both; past the last, it is the live estimator's
+    /// guess, estimated but not drawn between two passings, until the race tells them out.
+    @Test func drawsBetweenTwoPassingsOnlyWhereBothAreKnown() throws {
+        let kept = try RaceReplayTests.storedSprint()
+        let start: Int64 = 1_796_997_570_000
+        let last = start + 1_163_800
+        let athletes = kept.athletes.map { athlete in
+            guard athlete.bib == "89" else { return athlete }
+            return athlete.replacing(
+                irm: athlete.irm, outAt: RaceReplayTests.ms(last + 300_000), passings: athlete.passings,
+                shootings: athlete.shootings)
+        }
+        let replay = try RaceReplayTests.replay(LiveRace(points: kept.points, athletes: athletes))
+        let track = try #require(TrackReplay(replay: replay, format: RaceReplayTests.sprint))
+        // Between I24N, at 4.833 km, and R2SN, at 6.536.
+        let between = try #require(track.placement(of: "89", at: RaceReplayTests.ms(start + 950_000)))
+        #expect(between.state == .course && between.estimated && between.interpolated)
+        #expect((4.833..<6.536).contains(between.km))
+        // Past the way out of the second range, the race tells no more of them.
+        let past = try #require(track.placement(of: "89", at: RaceReplayTests.ms(last + 60_000)))
+        #expect(past.state == .course && past.estimated && !past.interpolated)
+        #expect(past.km > 6.6)
+        #expect(track.placement(of: "89", at: RaceReplayTests.ms(last + 300_000))?.state == .out)
     }
 
     /// A race whose athletes set off together starts when the replay has it start, which the ranges

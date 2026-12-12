@@ -26,6 +26,10 @@ public struct TrackPlacement: Hashable, Sendable {
     /// Whether `km` is estimated between two timing points, rather than timed a moment ago or held
     /// where the race tells the athlete is.
     public let estimated: Bool
+    /// Whether `km`, estimated, lies between two passings the race timed, both known: a replay's place
+    /// drawn from the times at the passing behind and the one ahead, rather than a guess at when the
+    /// athlete reaches the next point. Never live, nor past the last passing of one who stopped.
+    public let interpolated: Bool
     /// Where the athlete is eight times out of ten, in kilometres of the leg, while estimated on the
     /// course.
     public let band: ClosedRange<Double>?
@@ -35,12 +39,16 @@ public struct TrackPlacement: Hashable, Sendable {
         band.map { max(10, Int((($0.upperBound - $0.lowerBound) * 50).rounded()) * 10) }
     }
 
-    init(state: State, km: Double, course: TrackCourse, estimated: Bool = false, band: ClosedRange<Double>? = nil) {
+    init(
+        state: State, km: Double, course: TrackCourse, estimated: Bool = false, interpolated: Bool = false,
+        band: ClosedRange<Double>? = nil
+    ) {
         self.state = state
         self.km = km
         lap = min(course.laps, max(1, Int(((km - 1e-9) / course.lapKm).rounded(.down)) + 1))
         kmInLap = km - Double(lap - 1) * course.lapKm
         self.estimated = estimated
+        self.interpolated = estimated && interpolated
         self.band = band
     }
 }
