@@ -12,6 +12,8 @@ import SwiftUI
 struct RangeSection: View {
     let athletes: [LiveRace.Athlete]
     let favorites: FavoriteSet
+    /// Whether the race is a relay, whose lines keep room for the spare rounds.
+    var relay = false
     /// Whether the range shows, the reader having opened it: `nil` while it shows unasked, with no header
     /// to open it from.
     var open: Binding<Bool>? = nil
@@ -24,7 +26,7 @@ struct RangeSection: View {
             } else {
                 ForEach(athletes) { athlete in
                     AthleteLink(id: athlete.athleteID, name: athlete.name) {
-                        RangeLine(athlete: athlete, highlighted: favorites.contains(athlete))
+                        RangeLine(athlete: athlete, highlighted: favorites.contains(athlete), relay: relay)
                     }
                 }
             }
@@ -211,6 +213,7 @@ private struct RangeToggle: View {
 private struct RangeLine: View {
     let athlete: LiveRace.Athlete
     let highlighted: Bool
+    let relay: Bool
 
     var body: some View {
         RowStack(spacing: 12) { _ in
@@ -223,7 +226,7 @@ private struct RangeLine: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let shooting = athlete.shootings.last, shooting.hitTargets != nil {
-                Targets(shooting: shooting)
+                Targets(shooting: shooting, relay: relay)
             }
         }
         .accessibilityElement(children: .combine)

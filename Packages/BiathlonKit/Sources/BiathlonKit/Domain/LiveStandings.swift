@@ -129,12 +129,20 @@ extension LiveRace.Shooting {
     }
 
     /// The shots in the order fired; `nil` when the source tells only the targets or the totals.
-    public var marks: Marks? {
+    ///
+    /// `relay` is whether the race is a relay, as its caller knows from its format or its bibs: room
+    /// for the spare rounds is kept from the first shot, since the IBU's live feed doesn't tell them
+    /// (`spares`). A shooting with spare rounds, or more than five shots, is a relay's anyway.
+    ///
+    /// The targets win over shots that lag behind them: with targets told, shots that hit fewer than
+    /// they do, an empty list included, are `nil`, and the targets show instead (`hitTargets`).
+    public func marks(relay: Bool = false) -> Marks? {
         guard let shots else { return nil }
+        if let targets, shots.isEmpty || shots.count(where: { $0 }) < targets.count(where: { $0 }) { return nil }
         let fired = shots.prefix(5).map { $0 ? Mark.hit : .miss }
         let five = fired + Array(repeating: done ? .miss : .toFire, count: 5 - fired.count)
         let spares = shots.dropFirst(5).prefix(Self.spareRounds).map { $0 ? Mark.hit : .miss }
-        return Marks(five: five, spares: Array(spares), relay: self.spares != nil || shots.count > 5)
+        return Marks(five: five, spares: Array(spares), relay: relay || self.spares != nil || shots.count > 5)
     }
 }
 

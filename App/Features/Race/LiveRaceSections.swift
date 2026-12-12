@@ -54,6 +54,9 @@ struct LiveRaceSections: View {
     }
 
     /// Whether the standings show with a header, whose button opens the range.
+    /// Whether the race is a relay, as its format tells, or its bibs ("3-2").
+    private var isRelay: Bool { (format?.legs ?? 1) > 1 || LiveRaceOrder.isRelay(race) }
+
     private var opensRange: Bool { showsRaceOrder || Self.holdsPoint(race, format: format) || point != nil }
 
     var body: some View {
@@ -64,7 +67,8 @@ struct LiveRaceSections: View {
         let shooting = race.onRange
         // Without a header to open it from, the range shows whenever someone shoots.
         if opensRange ? rangeOpen : !shooting.isEmpty {
-            RangeSection(athletes: shooting, favorites: favorites, open: opensRange ? $rangeOpen : nil)
+            RangeSection(
+                athletes: shooting, favorites: favorites, relay: isRelay, open: opensRange ? $rangeOpen : nil)
         }
         if showsRaceOrder {
             RaceOrderSection(

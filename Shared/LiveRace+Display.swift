@@ -29,11 +29,14 @@ extension Text {
 
 /// A shooting's shots in the order fired, as TV graphics show them: a filled circle for a hit, a red
 /// cross for a miss, an empty circle for a shot to fire. A relay's spare rounds follow the five,
-/// smaller, in room kept for all three so that the line keeps its width. Without the shots, the five
+/// smaller, in room kept for all three from the first shot so that the line keeps its width. Without the shots, the five
 /// targets from left to right, filled once hit. Either way as tall as one line of text, so that a row
 /// keeps its height.
 struct Targets: View {
     let shooting: LiveRace.Shooting
+    /// Whether the race is a relay, as the caller knows from its format or its bibs: the IBU's live
+    /// feed doesn't tell a shooting's spare rounds before they are fired (`LiveRace.Shooting.marks(relay:)`).
+    var relay = false
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -44,7 +47,7 @@ struct Targets: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let marks = shooting.marks {
+        if let marks = shooting.marks(relay: relay) {
             HStack(spacing: 4) {
                 ForEach(marks.five.indices, id: \.self) { index in
                     ShotMark(mark: marks.five[index])
@@ -69,7 +72,7 @@ struct Targets: View {
     }
 
     private var label: Text {
-        if let marks = shooting.marks { return Text(verbatim: Self.words(marks, locale: locale)) }
+        if let marks = shooting.marks(relay: relay) { return Text(verbatim: Self.words(marks, locale: locale)) }
         return Text("\(shooting.hitTargets?.count { $0 } ?? 0) of 5 targets hit")
     }
 

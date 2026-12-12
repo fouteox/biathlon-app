@@ -12,10 +12,10 @@ struct TargetsWordsTests {
         #"{"shots": [true, false, true, false, true, false, true, true], "penalties": 0, "spares": 3, "done": true}"#)
 
     @Test func marksTheShotsInTheOrderFired() throws {
-        let marks = try #require(Self.underWay.marks)
+        let marks = try #require(Self.underWay.marks())
         #expect(marks.five == [.hit, .miss, .hit, .hit, .toFire])
         #expect(!marks.relay)
-        let relay = try #require(Self.relay.marks)
+        let relay = try #require(Self.relay.marks())
         #expect(relay.five == [.hit, .miss, .hit, .miss, .hit])
         #expect(relay.spares == [.miss, .hit, .hit])
         #expect(relay.relay)
@@ -27,7 +27,7 @@ struct TargetsWordsTests {
         ("de", "3 Treffer, 1 Fehler, 1 ausstehend"),
     ])
     func saysAShootingUnderWay(language: String, words: String) throws {
-        let marks = try #require(Self.underWay.marks)
+        let marks = try #require(Self.underWay.marks())
         #expect(Targets.words(marks, locale: Locale(identifier: language)) == words)
     }
 
@@ -38,7 +38,7 @@ struct TargetsWordsTests {
     ])
     func saysACleanShooting(language: String, words: String) throws {
         let marks = try #require(
-            Self.shooting(#"{"shots": [true, true, true, true, true], "penalties": 0, "done": true}"#).marks)
+            Self.shooting(#"{"shots": [true, true, true, true, true], "penalties": 0, "done": true}"#).marks())
         #expect(Targets.words(marks, locale: Locale(identifier: language)) == words)
     }
 
@@ -48,7 +48,7 @@ struct TargetsWordsTests {
         ("de", "5 ausstehend"),
     ])
     func saysAShootingNotBegun(language: String, words: String) throws {
-        let marks = try #require(Self.shooting(#"{"shots": [], "penalties": 0, "done": false}"#).marks)
+        let marks = try #require(Self.shooting(#"{"shots": [], "penalties": 0, "done": false}"#).marks())
         #expect(Targets.words(marks, locale: Locale(identifier: language)) == words)
     }
 
@@ -58,8 +58,22 @@ struct TargetsWordsTests {
         ("de", "3 Treffer, 2 Fehler, 2 Nachlader getroffen, 1 Nachlader daneben"),
     ])
     func saysARelaysSpareRounds(language: String, words: String) throws {
-        let marks = try #require(Self.relay.marks)
+        let marks = try #require(Self.relay.marks())
         #expect(Targets.words(marks, locale: Locale(identifier: language)) == words)
+    }
+
+    /// The Live Activity knows a relay from its race's ID, before any spare round is fired.
+    @Test func theLiveActivityKnowsARelayFromItsRace() {
+        #expect(RaceActivityAttributes(raceID: "BT2526SWRLOG__MXRL", name: "", channelID: "").isRelay)
+        #expect(!RaceActivityAttributes(raceID: "BT2526SWRLCP03SMMS", name: "", channelID: "").isRelay)
+    }
+
+    /// Targets the feed tells with no shots yet show as targets, not as five misses.
+    @Test func saysTheTargetsWhenTheShotsLag() throws {
+        let shooting = Self.shooting(
+            #"{"shots": [], "targets": [true, true, false, true, true], "penalties": 1, "done": true}"#)
+        #expect(shooting.marks() == nil)
+        #expect(shooting.hitTargets == [true, true, false, true, true])
     }
 
     /// A shooting as the server sends it.

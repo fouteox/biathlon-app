@@ -23,7 +23,7 @@ struct RaceLiveActivity: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    RaceProgress(state: context.state)
+                    RaceProgress(state: context.state, relay: context.attributes.isRelay)
                 }
             } compactLeading: {
                 LiveSymbol(phase: context.state.phase)
@@ -63,7 +63,7 @@ private struct RaceActivityView: View {
                     StartTime(date: context.state.startTime).font(.activityBody).foregroundStyle(.secondary)
                 }
             } else {
-                RaceProgress(state: context.state)
+                RaceProgress(state: context.state, relay: context.attributes.isRelay)
             }
         }
         .padding()
@@ -76,13 +76,14 @@ private struct RaceActivityView: View {
 /// or the start time while nobody leads yet.
 private struct RaceProgress: View {
     let state: RaceLiveState
+    let relay: Bool
 
     var body: some View {
         if !state.leaders.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(state.leaders, id: \.self) { leader in LeaderLine(leader: leader) }
                 if let exit = state.rangeExit {
-                    RangeExitLine(exit: exit)
+                    RangeExitLine(exit: exit, relay: relay)
                 }
             }
         } else if state.phase.canBeFollowedLive {
@@ -127,6 +128,8 @@ private struct LeaderLine: View {
 /// or the penalties when the source doesn't tell them, and the gap to the first there.
 private struct RangeExitLine: View {
     let exit: RaceLiveState.RangeExit
+    /// Whether the race is a relay, whose targets keep room for the spare rounds.
+    let relay: Bool
 
     var body: some View {
         HStack {
@@ -134,7 +137,7 @@ private struct RangeExitLine: View {
             Text(Nation.titled(exit.name, nation: exit.nation)).lineLimit(1)
             Spacer()
             if exit.shooting.hitTargets != nil {
-                Targets(shooting: exit.shooting)
+                Targets(shooting: exit.shooting, relay: relay)
             } else {
                 Text("\(exit.shooting.penalties) penalties")
             }

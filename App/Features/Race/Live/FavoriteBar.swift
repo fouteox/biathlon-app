@@ -138,6 +138,8 @@ struct FavoritePin: Equatable {
     let whereabouts: LiveRace.Whereabouts
     /// The shooting under way while they shoot, if the source tells its shots or its targets.
     let shooting: LiveRace.Shooting?
+    /// Whether the race is a relay, whose targets keep room for the spare rounds.
+    let relay: Bool
     /// The point passed's number among the race's points of its kind: "Shooting 2".
     let number: Int?
     /// Head to head, the gap at the point passed, as their row in the race order tells it.
@@ -156,6 +158,7 @@ struct FavoritePin: Equatable {
         name = athlete.shortName ?? athlete.name
         let whereabouts = race.whereabouts(of: athlete)
         self.whereabouts = whereabouts
+        relay = LiveRaceOrder.isRelay(race)
         if case .shooting = whereabouts, let last = athlete.shootings.last, last.hitTargets != nil {
             shooting = last
         } else {
@@ -266,7 +269,7 @@ struct FavoriteLine: View {
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     if !targetsBeside, let shooting = pin.shooting {
-                        Targets(shooting: shooting)
+                        Targets(shooting: shooting, relay: pin.relay)
                             .fixedSize()
                     }
                     pin.detail
@@ -277,7 +280,7 @@ struct FavoriteLine: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if targetsBeside, let shooting = pin.shooting {
-                Targets(shooting: shooting)
+                Targets(shooting: shooting, relay: pin.relay)
                     .fixedSize()
             }
         }
