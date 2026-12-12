@@ -53,6 +53,11 @@ final class TrackModel {
     private var placed: Date?
     /// What each form last drew.
     private let drawings: [TrackForm: Drawing] = [.folded: Drawing(), .unfolded: Drawing()]
+    /// How many each pill of the folded track stands for, from the start, as its latest estimate drew
+    /// them: what the card's words say of its packs. Observed, unlike the rest: the drawing sets it
+    /// after the card read its words, which then follow at once, even with the track standing still,
+    /// as a replay paused after a jump has it.
+    let packs = TrackPackCounts()
 
     /// What a form of the card last drew: the estimate before, to glide from, the latest, and the
     /// frame drawn, where a tap finds the dot under it; when the latest was drawn, and for what.
@@ -277,10 +282,12 @@ final class TrackModel {
             let names = Dictionary(race.athletes.map { ($0.bib, $0.shortName ?? $0.name) }) { first, _ in first }
             switch form {
             case .folded:
-                drawing.current = TrackFrame(
+                let current = TrackFrame(
                     placements: onTrack, names: names, favorites: favorites, leader: leader, labelled: labelled,
                     selection: selection, locked: locked, geometry: TrackGeometry(width: width, totalKm: totalKm),
                     previous: drawing.current, memory: drawing.memory, measure: measure)
+                drawing.current = current
+                packs.update(current.packs)
             case .unfolded:
                 drawing.current = TrackFrame(
                     laps: onTrack, names: names, favorites: favorites, leader: leader, labelled: labelled,
@@ -322,5 +329,16 @@ extension TrackPlacement {
         case .course, .range, .penaltyLoop: true
         case .waiting, .finished, .out: false
         }
+    }
+}
+
+/// How many each pill of the folded track stands for, from the start (`TrackModel.packs`): set only
+/// when they change, so that the card's words, which read them, are read anew then and only then.
+@Observable final class TrackPackCounts {
+    private(set) var counts: [Int] = []
+
+    func update(_ packs: [TrackPack]) {
+        let counts = packs.sorted { $0.minX < $1.minX }.map(\.members.count)
+        if counts != self.counts { self.counts = counts }
     }
 }
