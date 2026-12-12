@@ -33,7 +33,7 @@
         "DeepLinkUITests\/testARaceLinkOpensTheRace()",
         "HomeUITests\/testEventComesFirstAndOpensItsRaces()",
         "LiveAccessoryUITests\/testLiveRaceShowsOnEveryTabAndOpens()",
-        "LiveRaceUITests\/testRaceShowsTheRangeAndTheStandingsAtThePointPicked()"
+        "LiveRaceUITests\/testRaceShowsWhoShootsOnTheirRowAndTheStandingsAtThePointPicked()"
       ],
       "target" : {
         "containerPath" : "container:Biathlon.xcodeproj",

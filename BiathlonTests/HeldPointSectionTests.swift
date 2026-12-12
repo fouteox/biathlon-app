@@ -49,8 +49,7 @@ import UIKit
             rootView: NavigationStack {
                 List {
                     HeldPointSection(
-                        race: race, favorites: favorites, category: nil, held: held, sight: FavoriteSight(),
-                        rangeOpen: .constant(false))
+                        race: race, favorites: favorites, category: nil, held: held, sight: FavoriteSight())
                 }
             })
         window.makeKeyAndVisible()

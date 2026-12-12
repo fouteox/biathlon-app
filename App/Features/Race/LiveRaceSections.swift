@@ -2,12 +2,13 @@ import BiathlonKit
 import Foundation
 import SwiftUI
 
-/// A race as it is run, shot by shot: who is on the range, on demand from the standings' header
-/// (`RangeSection`), then the standings. From an interval start, at the point the reader holds, in the
-/// bar under the list (`HeldPointSection`, `HeldPointBar`); head to head, the race order
-/// (`RaceOrderSection`). A relay, or a race whose format can't be told: at a timing point, the last one
-/// anyone passed until the reader picks another, in one card whose rows slide to their new places
-/// (`StandingsBoard`).
+/// A race as it is run, shot by shot. From an interval start, the standings at the point the reader
+/// holds, in the bar under the list (`HeldPointSection`, `HeldPointBar`); head to head, the race order
+/// (`RaceOrderSection`): everyone has a row there, which shows their shooting while they are on the
+/// range (`RowShootingDetail`). A relay, or a race whose format can't be told: at a timing point, the
+/// last one anyone passed until the reader picks another, in one card whose rows slide to their new
+/// places (`StandingsBoard`). Those rows are only the athletes timed at the point, so who is on the
+/// range shows apart, on demand from the standings' header (`RangeSection`).
 struct LiveRaceSections: View {
     let race: LiveRace
     let favorites: FavoriteSet
@@ -26,7 +27,8 @@ struct LiveRaceSections: View {
     var jumps = 0
     /// The point the reader picked, `nil` to follow the race.
     @State private var pickedPointID: LiveRace.Point.ID?
-    /// Whether the reader opened the range, from the standings' header.
+    /// Whether the reader opened the range, from the standings' header of a relay, or a race whose
+    /// format can't be told.
     @State private var rangeOpen = false
     /// What the range's button's two headers share: VoiceOver's focus, and the room for their titles.
     @State private var rangeHeaders = RangeHeaders()
@@ -56,32 +58,35 @@ struct LiveRaceSections: View {
         return !LiveRaceOrder.isRelay(race) && !race.points.isEmpty
     }
 
-    /// Whether the standings show with a header, whose button opens the range.
     /// Whether the race is a relay, as its format tells, or its bibs ("3-2").
     private var isRelay: Bool { (format?.legs ?? 1) > 1 || LiveRaceOrder.isRelay(race) }
-
-    private var opensRange: Bool { showsRaceOrder || Self.holdsPoint(race, format: format) || point != nil }
 
     var body: some View {
         sections.environment(rangeHeaders)
     }
 
     @ViewBuilder private var sections: some View {
-        let shooting = race.onRange
-        // Without a header to open it from, the range shows whenever someone shoots.
-        if opensRange ? rangeOpen : !shooting.isEmpty {
-            RangeSection(
-                athletes: shooting, favorites: favorites, relay: isRelay, open: opensRange ? $rangeOpen : nil)
-        }
         if showsRaceOrder {
             RaceOrderSection(
-                race: race, favorites: favorites, category: category, sight: sight, rangeOpen: $rangeOpen,
-                jumps: jumps)
+                race: race, favorites: favorites, category: category, sight: sight, jumps: jumps)
         } else if Self.holdsPoint(race, format: format) {
             HeldPointSection(
-                race: race, favorites: favorites, category: category, held: held, sight: sight, rangeOpen: $rangeOpen,
-                jumps: jumps)
-        } else if let point {
+                race: race, favorites: favorites, category: category, held: held, sight: sight, jumps: jumps)
+        } else {
+            standings
+        }
+    }
+
+    /// A relay's standings, or a race's whose format can't be told, at the point picked, and the range
+    /// above them, on demand from their header.
+    @ViewBuilder private var standings: some View {
+        let shooting = race.onRange
+        // Without a header to open it from, the range shows whenever someone shoots.
+        if point != nil ? rangeOpen : !shooting.isEmpty {
+            RangeSection(
+                athletes: shooting, favorites: favorites, relay: isRelay, open: point != nil ? $rangeOpen : nil)
+        }
+        if let point {
             let standings = race.standings(at: point)
             Section {
                 Picker(
