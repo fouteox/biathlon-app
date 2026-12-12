@@ -137,12 +137,15 @@ private struct LiveAthleteSheet: ViewModifier {
     @Environment(\.pushRoute) private var push
     /// The profile asked for from the sheet, pushed once it has closed.
     @State private var profile: Route?
+    /// The screen's track, which the sheet reads where the athlete is from.
+    @State private var track = LiveTrack()
 
     func body(content: Content) -> some View {
         let lock = LiveLock($locked, women: category == .women)
         content
             .environment(\.openAthleteRace, OpenAthleteRace(presented: $presented))
             .environment(\.liveLock, lock)
+            .environment(\.liveTrack, track)
             .sheet(item: $presented) {
                 if let profile {
                     self.profile = nil
@@ -151,7 +154,7 @@ private struct LiveAthleteSheet: ViewModifier {
             } content: { athlete in
                 AthleteRaceSheet(
                     race: race, bib: athlete.bib, headToHead: LiveRaceSections.showsRaceOrder(race, format: format),
-                    women: category == .women, favorites: favorites, locked: locked == athlete.bib,
+                    women: category == .women, favorites: favorites, track: track, locked: locked == athlete.bib,
                     follow: { name in
                         if locked == athlete.bib {
                             lock.release(name: name)
@@ -235,6 +238,8 @@ struct AthleteRaceSheet: View {
     /// Whether it is a women's race, which a status agrees with in French.
     let women: Bool
     let favorites: FavoriteSet
+    /// The screen's track, which tells where the athlete is on it: `nil` where none is drawn.
+    var track: LiveTrack? = nil
     /// Whether the screen is locked on the athlete.
     var locked = false
     /// Locks the screen on the athlete, or lets them go once locked, by their name, and closes the
@@ -291,7 +296,9 @@ struct AthleteRaceSheet: View {
         let relay = LiveRaceOrder.isRelay(race)
         return List {
             Section {
-                AthleteRaceHeader(detail: detail, highlighted: favorites.contains(detail.athlete), relay: relay)
+                AthleteRaceHeader(
+                    detail: detail, highlighted: favorites.contains(detail.athlete), relay: relay, track: track,
+                    updatedAt: race.updatedAt)
                 if let id = detail.athlete.athleteID, let profile {
                     Button {
                         profile(id, detail.athlete.name)
@@ -335,11 +342,15 @@ struct AthleteRaceSheet: View {
 }
 
 /// The sheet's head: the rank, then the athlete, their nation and bib, and where they are now, with their
-/// targets while they shoot. At the accessibility sizes, the rank above the rest.
+/// targets while they shoot, and their place on the track while they ski (`AthleteTrackLine`). At the
+/// accessibility sizes, the rank above the rest.
 private struct AthleteRaceHeader: View {
     let detail: AthleteRaceDetail
     let highlighted: Bool
     let relay: Bool
+    let track: LiveTrack?
+    /// The race's latest update, for the track's line to read it anew.
+    let updatedAt: Date?
 
     var body: some View {
         let pin = detail.pin
@@ -364,6 +375,9 @@ private struct AthleteRaceHeader: View {
                 }
                 pin.detail
                     .font(.subheadline.monospacedDigit().weight(.semibold))
+                if let track {
+                    AthleteTrackLine(track: track, bib: detail.athlete.bib, updatedAt: updatedAt)
+                }
                 if let shooting = pin.shooting {
                     Targets(shooting: shooting, relay: relay)
                         .fixedSize()

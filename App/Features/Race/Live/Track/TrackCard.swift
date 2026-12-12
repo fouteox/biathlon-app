@@ -36,6 +36,8 @@ struct TrackSection: View {
     /// The reader's jumps through the replay `race` is as of (`ReplaySession.jumps`).
     let jumps: Int
     @Environment(\.courses) private var courses
+    /// Where the screen holds the model for an athlete's sheet to read (`liveAthleteSheet`).
+    @Environment(\.liveTrack) private var liveTrack
     @State private var model: TrackModel
     /// The venue's relief once loaded, and the venue it was loaded for.
     @State private var relief: TrackRelief?
@@ -66,6 +68,7 @@ struct TrackSection: View {
         // Given the race before the card reads it: after, as `onChange` would, the card would show the
         // race before, and the last change of all never.
         let _ = model.update(race, favorites: favorites, jumps: jumps)
+        let _ = liveTrack?.hold(model)
         Section {
             TrackCard(
                 model: model, race: race, women: women, form: unfolded ? .unfolded : .folded,
