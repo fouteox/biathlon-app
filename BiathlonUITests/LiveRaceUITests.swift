@@ -376,7 +376,7 @@ final class LiveRaceUITests: XCTestCase {
         XCTAssertFalse(value.contains(" on lap \(laps + 1)"), value)
         XCTAssertTrue(track.label.hasPrefix("Track"), track.label)
         keepScreenshot(of: app, named: "Live race, the track unfolded (\(laps) laps)")
-        try auditClearOfTheBar(app)
+        try app.performAccessibilityAudit(for: Self.auditTypes)
 
         // Along the line of each lap the track counts someone on, 54 points from the top of the track and
         // as far apart as its laps leave room for (`TrackLapsGeometry`), until a dot tapped tells who it is.
@@ -424,26 +424,6 @@ final class LiveRaceUITests: XCTestCase {
         value.matches(of: /(\d+) on lap (\d+)/).compactMap { count in
             count.output.1 == "0" ? nil : Int(count.output.2)
         }
-    }
-
-    /// The audit, as strict as elsewhere, where the bar of the point held lets it read the screen. The
-    /// bar floats over the standings, and through its glass the audit can read the words of a row right
-    /// at its edge as text no element says, naming no element; a few points further it reads nothing
-    /// there. Should that be all it finds, the list moves a little and the audit runs again, the track
-    /// and its legend still in view. A workaround for issue #234: once it is fixed, the audit runs once.
-    @MainActor private func auditClearOfTheBar(_ app: XCUIApplication) throws {
-        var underTheBar = false
-        try app.performAccessibilityAudit(for: Self.auditTypes) { issue in
-            guard issue.auditType == .elementDetection, issue.element == nil else { return false }
-            underTheBar = true
-            return true
-        }
-        guard underTheBar else { return }
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-        start.press(
-            forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -30)), withVelocity: 40,
-            thenHoldForDuration: 0.5)
-        try app.performAccessibilityAudit(for: Self.auditTypes)
     }
 
     /// The frame of `element` once two reads in a row agree, to a hundredth of a point: the card done
@@ -1636,11 +1616,16 @@ final class LiveRaceUITests: XCTestCase {
         XCTAssertTrue(app.liveSubtitle(beginning: "Replay").exists, "A jump told as the race going on")
         XCTAssertFalse(atFinish.contains { $0.contains(" places") }, "\(atFinish)")
         keepScreenshot(of: app, named: "Replay, a mass start at its finish")
+        // The folded track, a pack of eight by the finish, tells VoiceOver the pill it draws, though the
+        // player, paused after the jump, never draws the card again.
+        let track = app.descendants(matching: .any).matching(identifier: "track").firstMatch
+        XCTAssertTrue(track.exists)
+        let told = try XCTUnwrap(track.value as? String)
+        XCTAssertTrue(told.contains("8 in a pack"), told)
+        try app.performAccessibilityAudit(for: Self.auditTypes)
 
         // At the last shooting, the last, followed: from the list's top, their row is below the screen,
-        // their line in the player's glass, right over the chapters. Not at the finish, where the
-        // folded track, a pack of eight by the line, trips the audit's check of text: the track card's,
-        // not the player's. Issue #240 tracks it: once it is fixed, the audit can run at the finish.
+        // their line in the player's glass, right over the chapters.
         chapters["Shooting 4"].tap()
         XCTAssertTrue(chapters["Shooting 4"].isSelected)
         let last = try follow(rowOf: rows, at: .bottom, in: app)
