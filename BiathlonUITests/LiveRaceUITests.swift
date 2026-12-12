@@ -970,10 +970,10 @@ final class LiveRaceUITests: XCTestCase {
         XCTAssertLessThan(chapters["Start"].frame.minY - held.frame.maxY, 30, "The point held floats apart")
         keepScreenshot(of: app, named: "Replay, a sprint from its start")
 
-        // Twenty times faster; paused, the button says so.
+        // Ten times faster; paused, the button says so.
         speed.tap()
-        app.buttons["20 times faster"].tapOnceStill()
-        XCTAssertEqual(speed.value as? String, "20 times faster")
+        app.buttons["10 times faster"].tapOnceStill()
+        XCTAssertEqual(speed.value as? String, "10 times faster")
         play.tap()
         XCTAssertEqual(play.label, "Play")
 

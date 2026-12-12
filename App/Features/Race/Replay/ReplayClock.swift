@@ -95,21 +95,21 @@ import Observation
     }
 }
 
-/// A replay's speeds, as a video player offers them: a sprint's fifty minutes in under a minute at ×60.
+/// A replay's speeds, as a video player offers them: a sprint's fifty minutes in five at ×10.
 enum ReplaySpeed: Double, CaseIterable, Identifiable {
     case normal = 1
+    case two = 2
     case five = 5
-    case twenty = 20
-    case sixty = 60
+    case ten = 10
 
     var id: Double { rawValue }
 
-    /// "×20".
+    /// "×10".
     static func title(_ rate: Double) -> String {
         "×" + rate.formatted(.number.precision(.fractionLength(0...1)))
     }
 
-    /// What VoiceOver says of a speed: "20 times faster", rather than "multiplied by 20".
+    /// What VoiceOver says of a speed: "10 times faster", rather than "multiplied by 10".
     static func spoken(_ rate: Double) -> LocalizedStringResource {
         guard rate != 1 else {
             return LocalizedStringResource(
