@@ -43,9 +43,14 @@ final class StandingsBoardHold {
     var sinking = false
     /// Until when the card's height springs.
     var springsUntil = Date.distantPast
+    /// How much of the card lies off screen, as the scroll last left it. Kept here rather than in the
+    /// board's state: the board would draw all its rows again at each step of a scroll, several times a
+    /// second, for a place that counts only once the card stops fitting its rows, in the update that
+    /// makes it so, which reads it then.
+    var exposure = StandingsBoardExposure()
 
-    /// The rows as an update leaves them, whether the card fitted them, and its place on screen.
-    func note(_ rows: [String], fitted: Bool, exposure: StandingsBoardExposure) {
+    /// The rows as an update leaves them, and whether the card fitted them, at its place on screen.
+    func note(_ rows: [String], fitted: Bool) {
         if fitted, springsUntil <= .now {
             footed = exposure.below == 0 && exposure.above >= StandingsBoardExposure.most
         }
@@ -77,8 +82,7 @@ struct StandingsBoardPlacement: Layout {
     }
 }
 
-/// How much of a board's card lies off screen above and below, in steps of 50 points and up to 600, so
-/// that scrolling sets it now and then rather than at each frame.
+/// How much of a board's card lies off screen above and below, in steps of 50 points and up to 600.
 struct StandingsBoardExposure: Equatable {
     /// Above the screen, while the card's foot shows or lies near it; 0 otherwise.
     var above: CGFloat = 0

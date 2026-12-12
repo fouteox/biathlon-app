@@ -62,8 +62,6 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
     @State private var height: CGFloat?
     /// The rows' height as last measured, for a change `StandingsBoardSprings` puts off.
     @State private var measured = StandingsBoardMeasure()
-    /// How much of the card lies off screen, for where its rows sit while it waits to shrink.
-    @State private var exposure = StandingsBoardExposure()
     /// Where the rows sit on the card while it is taller than they are: see `StandingsBoardHold`.
     @State private var hold = StandingsBoardHold()
     /// Whether the reader's finger is on the list: see `StandingsBoardList`.
@@ -109,7 +107,7 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
 
     /// The card, as tall as its rows but on the way to their height, the rows placed on it.
     private var card: some View {
-        let _ = hold.note(shown.keys, fitted: height == nil || height == measured.height, exposure: exposure)
+        let _ = hold.note(shown.keys, fitted: height == nil || height == measured.height)
         return Color.clear
             .modifier(StandingsBoardHeightFrame(height: height))
             .overlay {
@@ -132,8 +130,7 @@ struct StandingsBoard<Item: Identifiable & Equatable, Row: View>: View where Ite
                 proxy.frame(in: .global)
             } action: { card in
                 guard let screen = measured.screen else { return }
-                let new = StandingsBoardExposure(card: card, screen: screen)
-                if new != exposure { exposure = new }
+                hold.exposure = StandingsBoardExposure(card: card, screen: screen)
             }
             .modifier(StandingsBoardRowWatch())
             .background { StandingsBoardList.Finder(measure: measured, touch: touch) }
