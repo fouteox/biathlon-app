@@ -95,10 +95,14 @@ import SwiftUI
     }
 
     /// Forgets the updates heard and the one told, as a replay jumps through the race: what they said
-    /// was of another moment, and the time between them no silence of the feed.
+    /// was of another moment, and the time between them no silence of the feed. The words about to be
+    /// heard go too: VoiceOver would say them of a moment the reader has left.
     func forget() {
         told = nil
         heard = (nil, nil)
+        speaking?.cancel()
+        speaking = nil
+        pending = nil
     }
 
     /// Gives the subtitle back to the race's state once the update told is `holds` old at `date`, by

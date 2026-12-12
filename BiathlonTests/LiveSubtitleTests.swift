@@ -76,6 +76,21 @@ import UIKit
         #expect(later.pending == words.spoken)
     }
 
+    /// A replay's jump drops the words about to be heard: they were of the moment the reader left.
+    @Test func aJumpDropsTheWordsAboutToBeHeard() throws {
+        let race = try Self.race()
+        let told = Date(timeIntervalSinceReferenceDate: 1_000)
+        let words = try #require(
+            LiveSubtitle.Words(
+                .reordered(count: 4, point: "ST1", silence: nil, standout: nil), in: race, names: [:]))
+        let subtitle = LiveSubtitle()
+        subtitle.tell(words, at: told)
+        #expect(subtitle.pending == words.spoken)
+        subtitle.forget()
+        #expect(subtitle.pending == nil)
+        #expect(subtitle.told == nil)
+    }
+
     /// How long the feed said nothing, by its own clock, from one update of the race to the next.
     @Test func hearsHowLongTheFeedSaidNothing() {
         let subtitle = LiveSubtitle()
