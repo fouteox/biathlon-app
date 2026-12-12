@@ -35,7 +35,7 @@ extension XCUIApplication {
         let start = Int(picker.label.suffix(7).prefix(4)) ?? 0
         let previous = "\(start - 1)-\(String(start).suffix(2))"
         picker.tap()
-        buttons.matching(NSPredicate(format: "label == %@", previous)).firstMatch.tap()
+        buttons.matching(NSPredicate(format: "label == %@", previous)).firstMatch.tapOnceStill()
         return previous
     }
 
@@ -65,5 +65,24 @@ extension XCUIElement {
         func rounded(_ value: CGFloat) -> CGFloat { (value * 100).rounded() / 100 }
         return CGRect(
             x: rounded(frame.minX), y: rounded(frame.minY), width: rounded(frame.width), height: rounded(frame.height))
+    }
+
+    /// Taps an item of a menu just opened once it shows and two reads of its frame in a row agree. A tap
+    /// while the menu opens can land on another item, another season picked, or on none, the menu left
+    /// open over the screen.
+    @MainActor func tapOnceStill() {
+        XCTAssertTrue(waitForExistence(timeout: 5), "\(self) never showed")
+        var last: CGRect?
+        let end = Date.now + 10
+        while Date.now < end {
+            let frame = roundedFrame
+            if frame == last {
+                tap()
+                return
+            }
+            last = frame
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        XCTFail("\(self) never stood still")
     }
 }

@@ -54,11 +54,12 @@ final class LiveRaceUITests: XCTestCase {
     /// those on screen, a row's on its way while it slides. The race never moves the point held: a later
     /// point with times is offered in the bar.
     @MainActor func testStandingsRowsKeepTheirPlaceAsTheOrderChangesElsewhere() throws {
-        // Ten times faster (`--sample-speed`): within 25 seconds the range empties; the third split,
-        // halfway round the last lap, has its first times at about 35 s, then takes the others as they
-        // come, bib 9, the fastest, from eight rows down at about 50 s; the finish has times at about
-        // 65 s (`SampleLiveRace`).
-        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live", "--sample-speed", "10"])
+        // Five times faster (`--sample-speed`): athletes leave the range until about 50 s after the launch,
+        // well after the list is first read, some 25 s after it on the CI's runner; the third split,
+        // halfway round the last lap, has its first times at about 70 s, then takes the others as they
+        // come, bib 9, the fastest, from eight rows down at about 97 s; the finish has times at about
+        // 128 s (`SampleLiveRace`).
+        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live", "--sample-speed", "5"])
         let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
         XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
         accessory.tap()
@@ -252,23 +253,23 @@ final class LiveRaceUITests: XCTestCase {
     }
 
     /// Above the standings, the track: a dot for each athlete on one line, and a tap on a dot telling
-    /// who it is and, while estimated, how sure the place is, in words. One at a time, ten times faster.
+    /// who it is and, while estimated, how sure the place is, in words. One at a time.
     @MainActor func testSprintTrackTellsTheMarginOfTheDotTapped() throws {
-        try assertTrackTellsTheMarginOfADotTapped(arguments: ["--sample-live", "--sample-speed", "10"])
+        try assertTrackTellsTheMarginOfADotTapped(arguments: ["--sample-live"])
     }
 
     /// The same head to head: a mass start, its packs in numbered pills, a tap on one naming an athlete
     /// in it.
     @MainActor func testMassStartTrackTellsTheMarginOfTheDotTapped() throws {
-        try assertTrackTellsTheMarginOfADotTapped(arguments: [
-            "--sample-live", "--sample-format", "mass-start", "--sample-speed", "10",
-        ])
+        try assertTrackTellsTheMarginOfADotTapped(arguments: ["--sample-live", "--sample-format", "mass-start"])
     }
 
     /// Taps along the track's line until a dot estimated between two points tells its margin, "estimated
     /// · within 20 m": a dot just timed, on the range or tapped twice tells none. The line is found from
     /// the line beneath the track, 30 points below it: while the track is the card's only element, it
-    /// takes the whole card's frame.
+    /// takes the whole card's frame. The race runs at the speed it is run, every athlete on the course
+    /// as long as the taps take: ten times faster, the sprint is over a minute and a half after the
+    /// launch, before a slow runner's taps reach a dot (`SampleLiveRace`).
     @MainActor private func assertTrackTellsTheMarginOfADotTapped(arguments: [String]) throws {
         let app = XCUIApplication.launchInEnglish(arguments: arguments)
         let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
@@ -318,14 +319,14 @@ final class LiveRaceUITests: XCTestCase {
 
     /// The track unfolds on demand from its header to a line for each lap, each athlete on theirs, with
     /// what its marks mean beneath and, the sample's venues having a relief (`CourseRelief.sample`), its
-    /// sources; then folds back to one line. One at a time, ten times faster: a sprint's three laps.
+    /// sources; then folds back to one line. One at a time: a sprint's three laps.
     @MainActor func testTheTrackUnfoldsToEveryLapWithItsLegend() throws {
-        try checkTrackUnfolds(arguments: ["--sample-speed", "10"], laps: 3)
+        try checkTrackUnfolds(arguments: [], laps: 3)
     }
 
     /// Head to head as well: a mass start's five laps.
     @MainActor func testHeadToHeadTheTrackUnfoldsToEveryLap() throws {
-        try checkTrackUnfolds(arguments: ["--sample-format", "mass-start", "--sample-speed", "10"], laps: 5)
+        try checkTrackUnfolds(arguments: ["--sample-format", "mass-start"], laps: 5)
     }
 
     /// The button in the track's header says what it does and what the card shows. Unfolded, VoiceOver
@@ -333,7 +334,8 @@ final class LiveRaceUITests: XCTestCase {
     /// with it; a tap on a dot on a lap's line tells who it is. The header holds still where the reader
     /// tapped, the card growing beneath it, and the card is back as it was once folded. The track's
     /// element starts where the drawing does; folded, as the card's only element, it takes the card's
-    /// whole frame.
+    /// whole frame. The race runs at the speed it is run, as `assertTrackTellsTheMarginOfADotTapped`
+    /// has it.
     @MainActor private func checkTrackUnfolds(arguments: [String], laps: Int) throws {
         let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live"] + arguments)
         let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
@@ -372,8 +374,8 @@ final class LiveRaceUITests: XCTestCase {
         keepScreenshot(of: app, named: "Live race, the track unfolded (\(laps) laps)")
         try auditClearOfTheBar(app)
 
-        // Along each lap's line, 54 points from the top of the track and as far apart as its laps leave
-        // room for (`TrackLapsGeometry`), until a dot tapped tells who it is.
+        // Along the line of each lap the track counts someone on, 54 points from the top of the track and
+        // as far apart as its laps leave room for (`TrackLapsGeometry`), until a dot tapped tells who it is.
         let drawn = try still(track)
         let selection = app.descendants(matching: .any).matching(identifier: "track-selection").firstMatch
         let gap: Double = laps > 3 ? 40 : 52
@@ -381,7 +383,7 @@ final class LiveRaceUITests: XCTestCase {
         var told: String?
         let end = Date.now + 60
         search: while Date.now < end {
-            for lap in 1...laps {
+            for lap in Self.lapsRaced(in: track.value as? String ?? "") {
                 for step in 2..<20 {
                     let x = drawn.minX + drawn.width * Double(step) / 20
                     origin.withOffset(CGVector(dx: x, dy: drawn.minY + 54 + gap * Double(lap - 1))).tap()
@@ -411,6 +413,13 @@ final class LiveRaceUITests: XCTestCase {
             try still(track).offsetBy(dx: 0, dy: header.minY - above.minY), folded,
             "The track isn't back as it was once folded")
         XCTAssertFalse((track.value as? String)?.contains(" on lap ") ?? true)
+    }
+
+    /// The laps the unfolded track's `value` counts someone on: 2 of "0 on lap 1, 10 on lap 2, 0 on lap 3".
+    private static func lapsRaced(in value: String) -> [Int] {
+        value.matches(of: /(\d+) on lap (\d+)/).compactMap { count in
+            count.output.1 == "0" ? nil : Int(count.output.2)
+        }
     }
 
     /// The audit, as strict as elsewhere, where the bar of the point held lets it read the screen. The
@@ -963,7 +972,7 @@ final class LiveRaceUITests: XCTestCase {
 
         // Twenty times faster; paused, the button says so.
         speed.tap()
-        app.buttons["20 times faster"].tap()
+        app.buttons["20 times faster"].tapOnceStill()
         XCTAssertEqual(speed.value as? String, "20 times faster")
         play.tap()
         XCTAssertEqual(play.label, "Play")
@@ -1073,7 +1082,7 @@ final class LiveRaceUITests: XCTestCase {
         let start = try XCTUnwrap(Int(picker.label.suffix(7).prefix(4)), picker.label)
         let season = "\(start - back)-\(String(start - back + 1).suffix(2))"
         picker.tap()
-        app.buttons.matching(NSPredicate(format: "label == %@", season)).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label == %@", season)).firstMatch.tapOnceStill()
         let event = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", place)).firstMatch
         XCTAssertTrue(event.waitForExistence(timeout: XCUIApplication.dataTimeout))
         event.tap()
