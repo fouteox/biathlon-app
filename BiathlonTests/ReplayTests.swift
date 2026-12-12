@@ -225,47 +225,100 @@ struct ReplayTests {
         #expect(model.placement(of: bib, at: Self.real + 3) == fresh.placement(of: bib, at: back + 2))
     }
 
-    /// Replayed, a place between two timing points comes from the times at both: the track's words say
-    /// so, "between timing points", and never "estimated". Live, the same place is still estimated.
-    @Test func saysThePlaceBetweenTwoTimingPointsNeverEstimated() async throws {
-        let (competition, kept, results) = try await Self.sprint()
-        let replay = try #require(KeptRace(competition, state: .finished, kept: kept, results: results)?.replay)
+    /// Replayed, a place between two passings comes from the times at both: the track's words say so,
+    /// "between timing points", and never "estimated". Past the last passing of one who gave up, the
+    /// replay still guesses, and the words say "estimated", as live, where a place is always estimated.
+    @Test func saysThePlaceBetweenTwoPassingsNeverEstimated() throws {
+        let competition = try TrackModelTests.sprint()
         let format = try #require(RaceFormat(competition))
-        let back = replay.bounds.lowerBound + 600
-        let clock = ReplayClock(bounds: replay.bounds, at: back, playing: false, now: Self.real)
-        let model = try #require(
-            TrackModel(
-                format: format, scheduledStart: competition.startTime,
-                playback: TrackPlayback(replay: replay, clock: clock)))
-        let race = replay.race(at: back)
-        model.update(race, favorites: FavoriteSet(athleteIDs: [], nations: []), at: Self.real)
-        let placements = model.placements(at: Self.real)
-        let (bib, placement) = try #require(placements.first { $0.value.estimated && $0.value.state == .course })
-        let athlete = try #require(race.athletes.first { $0.bib == bib })
+        let kept = try Self.keptWithADNF()
+        let replay = try #require(RaceReplay(race: kept, format: format, scheduledStart: competition.startTime))
         let between = String(localized: "between timing points")
         let estimated = String(localized: "estimated")
+        /// The athlete of `bib` at `date`, in parts and as VoiceOver reads them first, picked.
+        func words(_ bib: String, at date: Date) throws -> (parts: [String], said: String) {
+            let clock = ReplayClock(bounds: replay.bounds, at: date, playing: false, now: Self.real)
+            let model = try #require(
+                TrackModel(
+                    format: format, scheduledStart: competition.startTime,
+                    playback: TrackPlayback(replay: replay, clock: clock)))
+            let race = replay.race(at: date)
+            model.update(race, favorites: FavoriteSet(athleteIDs: [], nations: []), at: Self.real)
+            let placements = model.placements(at: Self.real)
+            let placement = try #require(placements[bib])
+            #expect(placement.state == .course && placement.estimated, "\(placement)")
+            let athlete = try #require(race.athletes.first { $0.bib == bib })
+            let parts = TrackWords.parts(
+                of: placement, state: .course, athlete: athlete, leader: false, women: false)
+            let summary = TrackWords.summary(of: model, placements: placements, selection: bib, women: false)
+            return (parts, String(try #require(summary.split(separator: ". ").first)))
+        }
 
-        let replayed = TrackWords.parts(
-            of: placement, state: .course, athlete: athlete, leader: false, women: false, replayed: true)
-        #expect(replayed.contains(between), "\(replayed)")
-        #expect(!replayed.contains(estimated), "\(replayed)")
-        #expect(replayed.contains { $0.hasPrefix(String(localized: "within \(placement.margin ?? 0) m")) })
-        let summary = TrackWords.summary(of: model, placements: placements, selection: bib, women: false)
-        #expect(summary.contains(between), "\(summary)")
-        #expect(!summary.contains(estimated), "\(summary)")
+        // Bib 3, off a minute after the first start, between its first two splits.
+        let drawn = try words("3", at: Self.start + 300)
+        #expect(drawn.parts.contains(between), "\(drawn.parts)")
+        #expect(!drawn.parts.contains(estimated), "\(drawn.parts)")
+        #expect(drawn.said.contains(between) && !drawn.said.contains(estimated), "\(drawn.said)")
+        // Past its second split, out only once the race dates it so: guessed.
+        let guessed = try words("3", at: Self.start + 450)
+        #expect(guessed.parts.contains(estimated), "\(guessed.parts)")
+        #expect(!guessed.parts.contains(between), "\(guessed.parts)")
+        #expect(guessed.said.contains(estimated) && !guessed.said.contains(between), "\(guessed.said)")
 
-        let live = TrackWords.parts(of: placement, state: .course, athlete: athlete, leader: false, women: false)
-        #expect(live.contains(estimated), "\(live)")
-        #expect(!live.contains(between), "\(live)")
-        let liveModel = try TrackModelTests.model()
-        liveModel.update(
+        // Live, the same race as it was then: estimated.
+        let live = try TrackModelTests.model()
+        live.update(
             try TrackModelTests.race(shooting: false, at: TrackModelTests.now),
             favorites: FavoriteSet(athleteIDs: [], nations: []), at: TrackModelTests.now)
-        let livePlacements = liveModel.placements(at: TrackModelTests.now)
-        #expect(livePlacements["1"]?.estimated == true)
-        let liveSummary = TrackWords.summary(of: liveModel, placements: livePlacements, selection: "1", women: false)
-        #expect(liveSummary.contains(estimated), "\(liveSummary)")
-        #expect(!liveSummary.contains(between), "\(liveSummary)")
+        let placements = live.placements(at: TrackModelTests.now)
+        #expect(placements["1"]?.estimated == true && placements["1"]?.interpolated == false)
+        let summary = TrackWords.summary(of: live, placements: placements, selection: "1", women: false)
+        #expect(summary.contains(estimated) && !summary.contains(between), "\(summary)")
+    }
+
+    /// A sprint the server kept, three laps of 3.3 km from `start`: bibs 1 and 2 ski it whole, a
+    /// shooting after each of the first two laps; bib 3, off a minute after the first start, gives up
+    /// after the second split, 1.6 km on, and the server dates them out ten minutes after their start.
+    static func keptWithADNF() throws -> LiveRace {
+        let start = Int64(Self.start.timeIntervalSince1970 * 1_000)
+        func whole(_ bib: String, after seconds: Int64, pace: Double) -> String {
+            let off = start + seconds * 1_000
+            let times = [150, 300, 480, 560, 740, 920, 1_100, 1_180, 1_360, 1_540, 1_720].map {
+                Int64(Double($0) * pace * 1_000)
+            }
+            let points = ["I1", "I2", "R1", "ST1", "I3", "I4", "R2", "ST2", "I5", "I6", "FIN"]
+            let passings = zip(points, times).map { pair in
+                #"{"point": "\#(pair.0)", "time": \#(pair.1), "rank": 1, "behind": 0}"#
+            }
+            let shootings = [(2, 3), (6, 7)].map { arrive, leave in
+                #"{"lane": 1, "penalties": 0, "done": true, "arrival": \#(off + times[arrive]), "departure": \#(off + times[leave])}"#
+            }
+            return #"{"bib": "\#(bib)", "name": "R\#(bib)", "nation": "NOR", "start": \#(off), "#
+                + #""passings": [\#(passings.joined(separator: ", "))], "shootings": [\#(shootings.joined(separator: ", "))]}"#
+        }
+        let out = start + 660_000
+        let json = """
+            {
+              "points": [
+                {"id": "I1", "kind": "split", "km": 0.8}, {"id": "I2", "kind": "split", "km": 1.6},
+                {"id": "R1", "kind": "split", "km": 3.2}, {"id": "ST1", "kind": "shooting", "km": 3.3},
+                {"id": "I3", "kind": "split", "km": 4.1}, {"id": "I4", "kind": "split", "km": 4.9},
+                {"id": "R2", "kind": "split", "km": 6.5}, {"id": "ST2", "kind": "shooting", "km": 6.6},
+                {"id": "I5", "kind": "split", "km": 7.4}, {"id": "I6", "kind": "split", "km": 8.2},
+                {"id": "FIN", "kind": "finish", "km": 10}
+              ],
+              "athletes": [
+                \(whole("1", after: 0, pace: 1)),
+                \(whole("2", after: 30, pace: 1.05)),
+                {"bib": "3", "name": "R3", "nation": "NOR", "start": \(start + 60_000), "irm": "DNF",
+                 "outAt": \(out),
+                 "passings": [{"point": "I1", "time": 155000, "rank": 1, "behind": 0},
+                              {"point": "I2", "time": 310000, "rank": 1, "behind": 0}],
+                 "shootings": []}
+              ]
+            }
+            """
+        return try JSONDecoder().decode(LiveRace.self, from: Data(json.utf8))
     }
 
     // MARK: Sample

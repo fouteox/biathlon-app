@@ -625,7 +625,9 @@ extension TrackEstimator {
         let read = reading(of: bib, by: .distantFuture)
         let (fromKm, toKm, shooting) = (run.fromKm(passed), run.route[passed].km, run.route[passed].shooting)
         let stretch: Stretch
-        if run.skied.indices.contains(passed), run.skied[passed] > 0 {
+        // The time to the passing ahead known, or past the last passing of one who stopped, guessed.
+        let interpolated = run.skied.indices.contains(passed) && run.skied[passed] > 0
+        if interpolated {
             stretch = Stretch(
                 from: from, fromKm: fromKm, toKm: toKm, skiing: run.skied[passed], scale: 0, widened: 0,
                 shooting: shooting, reading: read)
@@ -640,7 +642,8 @@ extension TrackEstimator {
         let dot = shown[1]
         guard date.timeIntervalSince(from) >= Self.timedFor else { return held(.course, km: dot) }
         return TrackPlacement(
-            state: .course, km: dot, course: course, estimated: true, band: min(shown[0], dot)...max(shown[2], dot))
+            state: .course, km: dot, course: course, estimated: true, interpolated: interpolated,
+            band: min(shown[0], dot)...max(shown[2], dot))
     }
 }
 

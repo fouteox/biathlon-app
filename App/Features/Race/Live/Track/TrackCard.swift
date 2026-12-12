@@ -406,7 +406,7 @@ private struct TrackCard: View {
             placement.map {
                 TrackWords.parts(
                     of: $0, state: model.state(of: athlete.bib, $0), athlete: athlete,
-                    leader: athlete.bib == model.leader, women: women, replayed: model.playback != nil)
+                    leader: athlete.bib == model.leader, women: women)
             }
         }
         return HStack(spacing: 10) {
