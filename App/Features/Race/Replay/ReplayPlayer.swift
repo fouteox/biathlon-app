@@ -273,8 +273,19 @@ struct ReplayPlayer<Opening: View>: View {
         .accessibilityShowsLargeContentViewer()
     }
 
-    /// The speed playing, a menu of them all.
-    private var speed: some View {
+    private var speed: some View { ReplaySpeedMenu(clock: clock) }
+}
+
+/// The speed playing, a menu of them all.
+///
+/// A view of its own, which reads the clock's rate alone: the player around it draws again at each
+/// second of the race the replay shows, several times a second at the faster speeds, and a menu built
+/// anew that often, open or not, could drop the speed a finger picked. Given the same clock, it stays
+/// as it is until the rate changes.
+private struct ReplaySpeedMenu: View {
+    let clock: ReplayClock
+
+    var body: some View {
         Menu {
             Picker(
                 selection: Binding {
