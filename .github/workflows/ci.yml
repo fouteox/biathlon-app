@@ -188,9 +188,21 @@ jobs:
       # first step could not.
       - name: Wait for the simulator
         run: xcrun simctl bootstatus "$device" -b
+      # dasd, the simulator's scheduler of background work, holds back the tasks of a first boot,
+      # then starts them in a burst, 9 minutes after the boot on iOS 27.1 and 25 on iOS 27.0. The
+      # heaviest, PosterBoard's prewarm, renders the wallpaper gallery for two minutes and a half,
+      # its shaders compiled by some thirty processes. On the runner's three cores, XCTest, which
+      # evaluates each query on the app's main thread, then went thirty to fifty times slower: a
+      # snapshot of the race order took half a minute, and the test that watches an athlete fold
+      # then move aside missed the move, or ran past its five minutes (#242). Neither the app nor
+      # its tests use background tasks: stopped, dasd starts none until the simulator boots again.
+      - name: Stop the simulator's background tasks
+        run: |
+          xcrun simctl spawn "$device" launchctl bootout "user/$(id -u)/com.apple.dasd" \
+            || echo "::warning::dasd still runs on the simulator: its background tasks can stall the UI tests"
       # Each test has five minutes, the longest UI test about a minute and a half. A test that
       # fails runs once more, and fails the job only if it fails again: the result bundle keeps
-      # both attempts.
+      # both attempts. A test that runs past its five minutes fails without a second attempt.
       - name: Test
         run: |
           xcodebuild test-without-building \
@@ -248,14 +260,30 @@ jobs:
   # is over, and ends about as late as the UI tests did when they ran in it. No ruleset requires
   # it, and nothing waits for it. It runs whenever the build was uploaded, even when the required
   # job's tests failed, to show every UI test that fails.
+  #
+  # In two jobs side by side, each on a simulator of its own: the live race's tests, 21 of the 55
+  # but 25 of the suite's 42 minutes on the runner, and all the others. In one job, the tests took
+  # 46 minutes, a stalled test and its second attempt included, and the job 56 of its 60 (#242).
+  # A test class added to the suite runs with the others.
   app-ui-tests:
-    name: App UI tests
+    name: App UI tests (${{ matrix.part }})
     needs: app-ios
     if: ${{ !cancelled() && needs.app-ios.outputs.build != '' }}
     runs-on: xcode-27
-    # About half an hour, the 39 tests 15 to 24 minutes of it: a simulator that hangs frees one of
-    # the account's five macOS runners after an hour.
+    # About 35 minutes for the live race and 27 for the others, 8 of them before the first test: a
+    # simulator that hangs frees one of the account's five macOS runners after an hour.
     timeout-minutes: 60
+    strategy:
+      # Each part goes to its end, to show every test of its own that fails.
+      fail-fast: false
+      matrix:
+        include:
+          - part: live race
+            slug: live-race
+            tests: -only-testing:BiathlonUITests/LiveRaceUITests
+          - part: other screens
+            slug: other-screens
+            tests: -skip-testing:BiathlonUITests/LiveRaceUITests
     steps:
       - name: Boot the simulator
         run: |
@@ -281,15 +309,22 @@ jobs:
           tar -xzf build-for-testing.tgz -C build/Build
       - name: Wait for the simulator
         run: xcrun simctl bootstatus "$device" -b
+      # As in the required job, where the reason is told.
+      - name: Stop the simulator's background tasks
+        run: |
+          xcrun simctl spawn "$device" launchctl bootout "user/$(id -u)/com.apple.dasd" \
+            || echo "::warning::dasd still runs on the simulator: its background tasks can stall the UI tests"
       # The required job's .xctestrun is its own plan's. From the scheme and this plan, xcodebuild
-      # finds the same bundles in build/Build/Products, and builds nothing. Time limit and retry
-      # as in that job.
+      # finds the same bundles in build/Build/Products, and builds nothing. Each part picks its
+      # tests: the live race's class alone, or every class but it. Time limit and retry as in that
+      # job.
       - name: Test
         run: |
           xcodebuild test-without-building \
             -project Biathlon.xcodeproj \
             -scheme Biathlon \
             -testPlan CI-UI \
+            ${{ matrix.tests }} \
             -destination "id=$device" \
             -derivedDataPath build \
             -resultBundlePath results/UI.xcresult \
@@ -300,7 +335,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && hashFiles('results/UI.xcresult/Info.plist') != '' }}
         with:
-          name: ui-test-results
+          name: ui-test-results-${{ matrix.slug }}
           path: results
           overwrite: true
           retention-days: 14
@@ -312,7 +347,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && hashFiles('attachments/manifest.json') != '' }}
         with:
-          name: ui-test-attachments
+          name: ui-test-attachments-${{ matrix.slug }}
           path: attachments
           overwrite: true
           retention-days: 14
