@@ -251,13 +251,24 @@ public struct Headline: Identifiable, Hashable, Sendable {
     }
 
     /// Google News ends each title with its outlet's name (`… - L'Équipe`), which the app shows
-    /// apart.
+    /// apart. An outlet with local editions may sign with one of them instead (`… - Caen.maville.com`
+    /// for `maville.com`, read on 2026-12-07): the same article then comes from two editions, and
+    /// only the outlet's name leaves both titles alike.
     init?(item: RSSItems.Item) {
         guard let url = URL(string: item.link), !item.title.isEmpty else { return nil }
-        let suffix = " - \(item.source)"
-        let title =
-            !item.source.isEmpty && item.title.hasSuffix(suffix) ? item.title.dropLast(suffix.count) : item.title[...]
-        self.init(title: String(title), url: url, date: item.date, source: item.source, site: item.site)
+        let title = Self.title(item.title, signedBy: item.source)
+        self.init(title: title, url: url, date: item.date, source: item.source, site: item.site)
+    }
+
+    /// `title` without its last ` - …` when that names `source`, or one of its local editions: a
+    /// single word that ends with `.` and the outlet's name.
+    static func title(_ title: String, signedBy source: String) -> String {
+        guard !source.isEmpty else { return title }
+        if title.hasSuffix(" - \(source)") { return String(title.dropLast(" - \(source)".count)) }
+        guard let dash = title.range(of: " - ", options: .backwards) else { return title }
+        let signature = title[dash.upperBound...]
+        let isEdition = !signature.contains(" ") && signature.lowercased().hasSuffix(".\(source.lowercased())")
+        return isEdition ? String(title[..<dash.lowerBound]) : title
     }
 }
 

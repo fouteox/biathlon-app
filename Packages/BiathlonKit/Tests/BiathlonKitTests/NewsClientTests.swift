@@ -70,6 +70,53 @@ struct NewsClientTests {
         #expect(!headlines.contains { $0.source == "Agence Fictive" })
     }
 
+    /// An outlet with local editions signs some titles with one of them (`Caen.maville.com` for
+    /// `maville.com`, read on 2026-12-07): the same article, from two editions, shows once.
+    @Test func showsAnArticleOnceWhenALocalEditionSignsIt() async throws {
+        let feed = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0"><channel>
+              <item>
+                <title>Biathlon. Ingrid Solberg déclare forfait - Caen.maville.com</title>
+                <link>https://news.google.com/rss/articles/CBMiFictionalCaen?oc=5</link>
+                <pubDate>Mon, 07 Dec 2026 10:00:00 GMT</pubDate>
+                <source url="https://www.maville.com">maville.com</source>
+              </item>
+              <item>
+                <title>Biathlon. Ingrid Solberg déclare forfait - maville.com</title>
+                <link>https://news.google.com/rss/articles/CBMiFictionalMaville?oc=5</link>
+                <pubDate>Mon, 07 Dec 2026 09:00:00 GMT</pubDate>
+                <source url="https://www.maville.com">maville.com</source>
+              </item>
+            </channel></rss>
+            """
+        let client = NewsClient { request in
+            (
+                Data(feed.utf8),
+                HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        let headlines = try await client.headlines(about: .biathlon, in: Self.france)
+        #expect(headlines.map(\.title) == ["Biathlon. Ingrid Solberg déclare forfait"])
+        #expect(headlines.map(\.url) == [URL(string: "https://news.google.com/rss/articles/CBMiFictionalCaen?oc=5")])
+    }
+
+    /// Only the outlet's name, or one of its editions, leaves the title: a title's own last words
+    /// after a dash stay.
+    @Test(arguments: [
+        ("Relais - les Bleues devant Ingrid Solberg - maville.com", "Relais - les Bleues devant Ingrid Solberg"),
+        (
+            "Relais - les Bleues devant Ingrid Solberg - Quimper.maville.com",
+            "Relais - les Bleues devant Ingrid Solberg"
+        ),
+        ("Relais - les Bleues devant Ingrid Solberg", "Relais - les Bleues devant Ingrid Solberg"),
+        ("Coupe du monde - le relais de maville.com", "Coupe du monde - le relais de maville.com"),
+        ("Coupe du monde - Hochfilzen.com", "Coupe du monde - Hochfilzen.com"),
+    ])
+    func leavesOnlyTheOutletsSignatureOut(title: String, shown: String) {
+        #expect(Headline.title(title, signedBy: "maville.com") == shown)
+    }
+
     @Test func searchesTheEditionWithTheTopicsQuery() async throws {
         let requested = Requested()
         let name = AthleteName(given: "Ingrid", family: "SOLBERG")
