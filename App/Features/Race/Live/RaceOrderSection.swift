@@ -64,7 +64,7 @@ struct RaceOrderSection: View {
                 StandingsBoard(items: board.main, context: "race-order-\(shownJumps)", folded: board.folded, told: tell)
                 {
                     entry in
-                    BoardAthleteLink(id: entry.athleteID, name: entry.name) {
+                    BoardAthleteLink(bib: entry.id, id: entry.athleteID, name: entry.name) {
                         if entry.row.isFolded {
                             RaceOrderFoldedLine(entry: entry, women: women)
                         } else {
@@ -96,7 +96,7 @@ struct RaceOrderSection: View {
                 StandingsBoard(
                     items: board.aside, context: "race-order-aside-\(shownJumps)", folded: Set(board.aside.map(\.id))
                 ) { entry in
-                    BoardAthleteLink(id: entry.athleteID, name: entry.name) {
+                    BoardAthleteLink(bib: entry.id, id: entry.athleteID, name: entry.name) {
                         RaceOrderFoldedLine(entry: entry, women: women)
                     }
                     .accessibilityIdentifier("out-of-race")

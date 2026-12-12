@@ -93,6 +93,8 @@ struct ReplayView: View {
     @State private var subtitle = LiveSubtitle()
     /// Where the favourite's row stands, for the line that keeps them in view.
     @State private var sight = FavoriteSight()
+    /// The athlete whose sheet is open over the replay, which follows the player's date.
+    @State private var athlete: PresentedAthlete?
     @Query private var favorites: [Favorite]
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -175,6 +177,9 @@ struct ReplayView: View {
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: favorite == nil)
             }
         }
+        .liveAthleteSheet(
+            $athlete, race: race, format: format, category: competition.category, favorites: favorites
+        )
         .task { await follow(session) }
         .onDisappear { session.clock.pause() }
         .onChange(of: scenePhase) {

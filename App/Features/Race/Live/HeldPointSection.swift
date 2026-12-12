@@ -82,7 +82,7 @@ struct HeldPointSection: View {
                     items: board.main, context: [board.point?.id ?? "", String(shownJumps)], timed: board.timed,
                     folded: board.folded, tint: Self.tint, plan: plan, told: tell
                 ) { entry in
-                    BoardAthleteLink(id: entry.athlete.athleteID, name: entry.athlete.name) {
+                    BoardAthleteLink(bib: entry.athlete.bib, id: entry.athlete.athleteID, name: entry.athlete.name) {
                         // The form of the entry the board shows: under the reader's finger, it keeps its
                         // rows, and their forms with them, until it lifts.
                         if entry.isFolded {
@@ -119,7 +119,7 @@ struct HeldPointSection: View {
                 StandingsBoard(
                     items: board.aside, context: "held-point-aside-\(shownJumps)", folded: Set(board.aside.map(\.id))
                 ) { entry in
-                    BoardAthleteLink(id: entry.athlete.athleteID, name: entry.athlete.name) {
+                    BoardAthleteLink(bib: entry.athlete.bib, id: entry.athlete.athleteID, name: entry.athlete.name) {
                         folded(entry)
                     }
                     .accessibilityIdentifier("out-of-race")
