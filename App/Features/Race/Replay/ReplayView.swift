@@ -64,9 +64,9 @@ struct KeptRace: Hashable {
         return true
     }
 
-    /// How long until the race may next move on: a second of the race, at the clock's rate, often
-    /// enough that a seek shows at once.
-    var tick: Duration { .seconds(min(0.1, max(0.05, 1 / clock.rate))) }
+    /// How long until the race may next move on: a tenth of a second, a second of the race at ×10, the
+    /// fastest, and often enough that a seek shows at once.
+    var tick: Duration { .milliseconds(100) }
 
     /// `date` to the second of the race, as the feed tells it; the end, the end itself, for its last
     /// finish to show.

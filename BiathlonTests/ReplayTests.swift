@@ -77,18 +77,18 @@ struct ReplayTests {
     }
 
     @Test func namesItsSpeeds() {
-        #expect(ReplaySpeed.allCases.map(\.rawValue) == [1, 5, 20, 60])
-        #expect(ReplaySpeed.title(20) == "×20")
+        #expect(ReplaySpeed.allCases.map(\.rawValue) == [1, 2, 5, 10])
+        #expect(ReplaySpeed.title(10) == "×10")
         #expect(ReplaySpeed.title(1) == "×1")
     }
 
     @Test(arguments: [
         ("en", 1.0, "Normal speed"),
-        ("en", 20.0, "20 times faster"),
+        ("en", 10.0, "10 times faster"),
         ("fr", 1.0, "Vitesse normale"),
-        ("fr", 20.0, "20 fois plus vite"),
+        ("fr", 10.0, "10 fois plus vite"),
         ("de", 1.0, "Normale Geschwindigkeit"),
-        ("de", 20.0, "20-mal schneller"),
+        ("de", 10.0, "10-mal schneller"),
     ])
     func saysItsSpeed(language: String, rate: Double, words: String) {
         var resource = ReplaySpeed.spoken(rate)
@@ -158,8 +158,8 @@ struct ReplayTests {
         #expect(session.race == replay.race(at: replay.bounds.upperBound))
 
         #expect(session.tick == .seconds(0.1))
-        session.clock.setRate(60)
-        #expect(session.tick == .seconds(0.05))
+        session.clock.setRate(10)
+        #expect(session.tick == .seconds(0.1))
     }
 
     // MARK: The race offered

@@ -373,7 +373,7 @@ private struct ReplaySpeedChip: View {
 
     var body: some View {
         ZStack {
-            Text(verbatim: ReplaySpeed.title(ReplaySpeed.sixty.rawValue)).hidden()
+            Text(verbatim: ReplaySpeed.title(ReplaySpeed.ten.rawValue)).hidden()
             Text(verbatim: ReplaySpeed.title(rate))
         }
         .font(.subheadline.weight(.semibold).monospacedDigit())
