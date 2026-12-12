@@ -18,7 +18,7 @@ struct RaceAnalysisView: View {
                 // The ranking shown, named in the list itself and not only in the toolbar's pickers.
                 Section {
                     ForEach(ranking.rows) { row in
-                        ResultLink(row: row, highlighted: favoriteSet.contains(row))
+                        ResultLink(row: row, of: ranking, highlighted: favoriteSet.contains(row))
                     }
                 } header: {
                     Text("\(Text(analysis.measure.title)) · \(Text(segmentTitle))")

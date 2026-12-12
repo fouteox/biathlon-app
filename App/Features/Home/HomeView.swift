@@ -177,7 +177,7 @@ struct TopResults: View {
 
     var body: some View {
         ForEach(rows) { row in
-            ResultLine(row: row, highlighted: results.isFavorite(row, in: favorites))
+            ResultLine(row: row, of: results, highlighted: results.isFavorite(row, in: favorites))
         }
     }
 }
@@ -208,10 +208,10 @@ struct ResultLine: View {
         self.highlighted = highlighted
     }
 
-    /// A row of the IBU's results, which write the first's gap "0.0".
-    init(row: ResultRow, highlighted: Bool = false) {
+    /// A row of the IBU's results, which write the first's gap "0.0", named as `results` name it.
+    init(row: ResultRow, of results: RaceResults, highlighted: Bool = false) {
         self.init(
-            rank: row.irm ?? row.rank, nation: row.nation, name: row.shortName ?? row.name, shootings: row.shootings,
+            rank: row.irm ?? row.rank, nation: row.nation, name: results.name(of: row), shootings: row.shootings,
             time: row.totalTime, behind: row.behind == "0.0" ? nil : row.behind, highlighted: highlighted)
     }
 
@@ -258,17 +258,19 @@ struct RankText: View {
 
 #if DEBUG
     #Preview("Result lines, largest text size") {
-        let rows = try? JSONDecoder().decode(
-            [ResultRow].self,
+        let results = try? JSONDecoder().decode(
+            RaceResults.self,
             from: Data(
                 #"""
-                [{"IBUId":"BTFRA1","Name":"PERROT Eric","ShortName":"PERROT E.","Nat":"FRA","Rank":"1",
+                {"Results":[{"IBUId":"BTFRA1","Name":"PERROT Eric","ShortName":"PERROT E.","Nat":"FRA","Rank":"1",
                   "Shootings":"0+0+1+0","TotalTime":"24:51.3","Behind":"0.0"},
                  {"IBUId":"BTNOR2","Name":"BOTN Johan-Olav Smoerdal","Nat":"NOR","Rank":"2",
-                  "Shootings":"1+0+0+0","TotalTime":"25:03.7","Behind":"+12.4"}]
+                  "Shootings":"1+0+0+0","TotalTime":"25:03.7","Behind":"+12.4"}]}
                 """#.utf8))
         List {
-            ForEach(rows ?? []) { ResultLine(row: $0, highlighted: $0.rank == "2") }
+            if let results {
+                ForEach(results.rows) { ResultLine(row: $0, of: results, highlighted: $0.rank == "2") }
+            }
         }
         .environment(\.dynamicTypeSize, .accessibility5)
     }
