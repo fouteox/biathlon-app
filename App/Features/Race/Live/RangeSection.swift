@@ -1,8 +1,10 @@
 import BiathlonKit
 import SwiftUI
 
-/// Who is on the range, on demand: the standings' header says how many shoot, and a tap on it opens
-/// the range above them (`RangeHeader`). Closed, the range takes no room in the list, so that athletes
+/// Who is on the range, on demand, above a relay's standings or a race's whose format can't be told,
+/// which list only those timed at the point: the standings' header says how many shoot, and a tap on
+/// it opens the range above them (`RangeHeader`). The standings at a point held and the race order list
+/// everyone, and show each athlete's shooting on their own row instead (`RowShootingDetail`). Closed, the range takes no room in the list, so that athletes
 /// coming onto it or leaving it never move the standings. Open, whoever shoots, by lane, each with the
 /// shooting, the lane and the targets as they fall; nobody, it says so.
 ///

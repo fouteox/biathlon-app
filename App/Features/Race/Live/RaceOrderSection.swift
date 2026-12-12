@@ -24,8 +24,6 @@ struct RaceOrderSection: View {
     /// Whose race it is, which a status agrees with in French: « Doublée » in a women's race.
     let category: RaceCategory?
     let sight: FavoriteSight
-    /// Whether the range shows above, which the header's button changes (`RangeHeader`).
-    @Binding var rangeOpen: Bool
     /// In a replay, the reader's jumps through the race the race is as of (`ReplaySession.jumps`): at
     /// another, the board shows the race anew, at once, as on its first update, those out of the race
     /// already set aside.
@@ -81,11 +79,9 @@ struct RaceOrderSection: View {
                 .id(FavoritePin.Board.main.id)
             }
         } header: {
-            RangeHeader(shooting: race.onRange.count, open: $rangeOpen) {
-                Text(
-                    "Race order",
-                    comment: "Header of a pursuit or a mass start being run, everyone in the order they race in.")
-            }
+            Text(
+                "Race order",
+                comment: "Header of a pursuit or a mass start being run, everyone in the order they race in.")
         } footer: {
             if let updatedAt = race.updatedAt {
                 Text("Updated at \(updatedAt, format: .dateTime.hour().minute().second())")
@@ -257,6 +253,8 @@ struct RaceOrderEntry: Identifiable, Equatable {
     let number: Int?
     /// The shootings before the point, as the results write them: "0+1+0".
     let shootings: String?
+    /// The athlete's latest shooting, which the row shows while they are on the range.
+    let shooting: RowShooting?
     let highlighted: Bool
 
     var id: String { row.id }
@@ -270,15 +268,17 @@ struct RaceOrderEntry: Identifiable, Equatable {
                 row: row, athleteID: athlete.athleteID, name: athlete.name, shortName: athlete.shortName,
                 nation: athlete.nation, number: row.point.map(race.number(of:)),
                 shootings: row.point.flatMap { race.shootingSummary(of: athlete, at: $0) },
-                highlighted: favorites.contains(athlete))
+                shooting: RowShooting(athlete: athlete), highlighted: favorites.contains(athlete))
         }
     }
 }
 
 /// An athlete's row in the race order, in three lines each with its trailing part: the name and the
-/// time at the last point passed; that point and the gap there; the shootings so far. Out of the race,
-/// dimmed and unranked, the status where the time was. The rows keep their three lines whatever they
-/// tell, so that a row never changes height as the athlete races on.
+/// time at the last point passed; that point and the gap there; the shootings so far, which give way to
+/// the shooting under way while the athlete is on the range, the shots as they fall
+/// (`RowShootingDetail`). Out of the race, dimmed and unranked, the status where the time was. The rows
+/// keep their three lines whatever they tell, so that a row never changes height as the athlete races
+/// on.
 struct RaceOrderLine: View {
     let entry: RaceOrderEntry
     /// Whether the athlete is a woman, whom a status agrees with in French.
@@ -320,12 +320,14 @@ struct RaceOrderLine: View {
                             Text(gap)
                         }
                     }
-                    if let shootings = entry.shootings {
-                        Text(shootings)
-                    } else {
-                        // Holds the line's room, which the first shooting takes.
-                        Text(verbatim: " ")
-                            .accessibilityHidden(true)
+                    RowShootingDetail(shooting: entry.shooting) {
+                        if let shootings = entry.shootings {
+                            Text(shootings)
+                        } else {
+                            // Holds the line's room, which the first shooting takes.
+                            Text(verbatim: " ")
+                                .accessibilityHidden(true)
+                        }
                     }
                 }
                 .font(.caption.monospacedDigit())

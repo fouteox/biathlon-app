@@ -51,8 +51,6 @@ struct HeldPointSection: View {
     let category: RaceCategory?
     let held: HeldPoint
     let sight: FavoriteSight
-    /// Whether the range shows above, which the header's button changes (`RangeHeader`).
-    @Binding var rangeOpen: Bool
     /// In a replay, the reader's jumps through the race the race is as of (`ReplaySession.jumps`): at
     /// another, the standings show the race anew, at once, as on their first update.
     var jumps = 0
@@ -98,16 +96,14 @@ struct HeldPointSection: View {
                 .id(FavoritePin.Board.main.id)
             }
         } header: {
-            RangeHeader(shooting: race.onRange.count, open: $rangeOpen) {
-                // The point held is in the bar under the list: the header names it too, where the rows are.
-                if let point = board.point {
-                    Text(
-                        "Standings · \(Text(timingPoint: point.kind, number: race.number(of: point), km: point.km))",
-                        comment:
-                            "Header of an interval start's standings being run, at the point the reader holds. The argument is the point: Shooting 2, 7.5 km, Finish."
-                    )
-                    .accessibilityIdentifier("held-point")
-                }
+            // The point held is in the bar under the list: the header names it too, where the rows are.
+            if let point = board.point {
+                Text(
+                    "Standings · \(Text(timingPoint: point.kind, number: race.number(of: point), km: point.km))",
+                    comment:
+                        "Header of an interval start's standings being run, at the point the reader holds. The argument is the point: Shooting 2, 7.5 km, Finish."
+                )
+                .accessibilityIdentifier("held-point")
             }
         } footer: {
             if let updatedAt = race.updatedAt {
@@ -320,6 +316,8 @@ struct HeldPointEntry: Identifiable, Equatable {
     let shootings: String?
     /// When the athlete starts, while they have yet to.
     let starts: Date?
+    /// The athlete's latest shooting, which the row shows while they are on the range.
+    let shooting: RowShooting?
     let highlighted: Bool
 
     var id: String { row.id }
@@ -339,6 +337,7 @@ struct HeldPointEntry: Identifiable, Equatable {
             } else {
                 nil
             }
+        shooting = RowShooting(athlete: athlete)
         highlighted = favorites.contains(athlete)
     }
 }
@@ -346,7 +345,8 @@ struct HeldPointEntry: Identifiable, Equatable {
 /// An athlete's row at the point held, in two lines each with its trailing part: the name and the time
 /// there; the shootings before it and the gap. Not yet timed there, dimmed and unranked: the point last
 /// passed with the shootings so far, or when the athlete starts. Out of the race but in place, the
-/// status under the name. The rows keep their two lines whatever they tell, so that a row never changes
+/// status under the name. On the range, the shooting in the line under the name, the shots as they fall
+/// (`RowShootingDetail`). The rows keep their two lines whatever they tell, so that a row never changes
 /// height as the athlete races on.
 struct HeldPointLine: View {
     let entry: HeldPointEntry
@@ -372,7 +372,7 @@ struct HeldPointLine: View {
             VStack(alignment: .leading, spacing: 2) {
                 RowName(name: athlete.shortName ?? athlete.name, highlighted: entry.highlighted)
                     .foregroundStyle(strong ? .primary : .secondary)
-                detail
+                RowShootingDetail(shooting: entry.shooting) { detail }
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

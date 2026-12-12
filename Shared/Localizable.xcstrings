@@ -1418,6 +1418,40 @@
         }
       }
     },
+    "at shooting %lld": {
+      "comment": "VoiceOver, in an athlete's row of a race being run, while they shoot, the lane unknown: which shooting of their race. Lower case: it follows the row's other words.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "beim Schießen %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "au tir %lld"
+          }
+        }
+      }
+    },
+    "at shooting %lld, lane %lld": {
+      "comment": "VoiceOver, in an athlete's row of a race being run, while they shoot: which shooting of their race, and on which lane. Lower case: it follows the row's other words.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "beim Schießen %1$lld, Schießbahn %2$lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "au tir %1$lld, couloir %2$lld"
+          }
+        }
+      }
+    },
     "Athletes": {
       "comment": "On a nation's screen, the tab of its athletes in the standings, beside the tab of its press.",
       "localizations": {

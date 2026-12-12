@@ -37,11 +37,13 @@ struct Targets: View {
     /// Whether the race is a relay, as the caller knows from its format or its bibs: the IBU's live
     /// feed doesn't tell a shooting's spare rounds before they are fired (`LiveRace.Shooting.marks(relay:)`).
     var relay = false
+    /// The marks' size, a line of text's: a row's detail line has them in its caption.
+    var font: Font = .subheadline
     @Environment(\.locale) private var locale
 
     var body: some View {
         content
-            .font(.subheadline)
+            .font(font)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
     }

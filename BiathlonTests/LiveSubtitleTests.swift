@@ -217,7 +217,7 @@ import UIKit
         let favorites = FavoriteSet(athleteIDs: ["IBU1"], nations: [])
         let subtitle = try await Self.host(before, after) { race in
             RaceOrderSection(
-                race: race, favorites: favorites, category: nil, sight: FavoriteSight(), rangeOpen: .constant(false))
+                race: race, favorites: favorites, category: nil, sight: FavoriteSight())
         }
         #expect(subtitle.told?.words.text == "ATHLETE 1 ▼4 · Shooting 1")
     }
@@ -232,8 +232,7 @@ import UIKit
         held.picked = "I1"
         let subtitle = try await Self.host(before, after) { race in
             HeldPointSection(
-                race: race, favorites: favorites, category: nil, held: held, sight: FavoriteSight(),
-                rangeOpen: .constant(false))
+                race: race, favorites: favorites, category: nil, held: held, sight: FavoriteSight())
         }
         #expect(subtitle.told?.words.text == "ATHLETE 11 · 2 km +4")
     }
