@@ -429,29 +429,39 @@ extension View {
     /// favourite's line over it in the same glass while their row is below; head to head, the
     /// favourite's own bar while their row is below. Over the list, the favourite's bar while their row
     /// is above. A tap on the favourite's line brings their row to the middle of the list.
-    func liveRaceBars(held: HeldPoint, sight: FavoriteSight, race: LiveRace, format: RaceFormat?, shown: Bool)
-        -> some View
-    {
-        liveRaceBars(held: held, sight: sight, race: race, format: format, shown: shown) { below, holds in
+    ///
+    /// The `highlights` of the reader's favourites and of the athlete locked on take the line under the
+    /// list while one shows, over the favourite's (`HighlightBar`, `LiveLine`).
+    func liveRaceBars(
+        held: HeldPoint, sight: FavoriteSight, race: LiveRace, format: RaceFormat?, shown: Bool,
+        highlights: LiveHighlights? = nil
+    ) -> some View {
+        liveRaceBars(held: held, sight: sight, race: race, format: format, shown: shown, highlights: highlights) {
+            line, holds in
             ZStack {
                 if holds {
-                    HeldPointBar(race: race, held: held, favorite: below, bring: sight.bring)
-                } else if let below {
-                    FavoriteBar(pin: below, side: .below, bring: sight.bring)
+                    HeldPointBar(race: race, held: held, line: line, bring: sight.bring)
+                } else if line != .none {
+                    LiveLineBar(line: line, bring: sight.bring)
                         .transition(.opacity)
                 }
             }
-            .animation(FavoriteBar.fade, value: below == nil)
+            .animation(FavoriteBar.fade, value: line == .none)
         }
     }
 
-    /// The same bars, but under the list, `foot`: one glass that takes the favourite's line while their
-    /// row is below, and with an interval start (`holds`) the point held, as a replay's player does.
+    /// The same bars, but under the list, `foot`: one glass that takes the line of the bar, a
+    /// highlight, or the favourite's while their row is below, and with an interval start (`holds`) the
+    /// point held, as a replay's player does.
     func liveRaceBars<Foot: View>(
         held: HeldPoint, sight: FavoriteSight, race: LiveRace, format: RaceFormat?, shown: Bool,
-        @ViewBuilder foot: @escaping (_ below: FavoritePin?, _ holds: Bool) -> Foot
+        highlights: LiveHighlights? = nil,
+        @ViewBuilder foot: @escaping (_ line: LiveBarLine, _ holds: Bool) -> Foot
     ) -> some View {
-        modifier(LiveRaceBars(held: held, sight: sight, race: race, format: format, shown: shown, foot: foot))
+        modifier(
+            LiveRaceBars(
+                held: held, sight: sight, race: race, format: format, shown: shown, highlights: highlights,
+                foot: foot))
     }
 
     /// A row of a board of the race being run, which tells `sight` where it stands while `tracked`, as
@@ -469,7 +479,8 @@ private struct LiveRaceBars<Foot: View>: ViewModifier {
     let race: LiveRace
     let format: RaceFormat?
     let shown: Bool
-    let foot: (_ below: FavoritePin?, _ holds: Bool) -> Foot
+    let highlights: LiveHighlights?
+    let foot: (_ line: LiveBarLine, _ holds: Bool) -> Foot
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -484,7 +495,12 @@ private struct LiveRaceBars<Foot: View>: ViewModifier {
                     sight.shows(list)
                 }
                 .safeAreaBar(edge: .bottom) {
-                    foot(below, holds)
+                    LiveBarFoot(below: below, holds: holds, shown: shown, foot: foot)
+                }
+                .background {
+                    if shown, let highlights {
+                        HighlightFeed(highlights: highlights, race: race)
+                    }
                 }
                 .overlay(alignment: .top) {
                     ZStack {
@@ -500,6 +516,7 @@ private struct LiveRaceBars<Foot: View>: ViewModifier {
                     await bring(with: proxy)
                 }
         }
+        .environment(\.highlightBar, highlights?.bar)
     }
 
     /// The favourite's row into view, at the reader's tap: its middle at the middle of what the list

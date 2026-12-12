@@ -97,6 +97,8 @@ struct ReplayView: View {
     @State private var athlete: PresentedAthlete?
     /// The athlete the replay is locked on, by bib, from their sheet: as live, following the player.
     @State private var locked: String?
+    /// The highlights of the favourites and of the athlete locked on, in the bar.
+    @State private var highlights = HighlightBar()
     @Query private var favorites: [Favorite]
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -162,11 +164,16 @@ struct ReplayView: View {
                 race: race, favorites: favorites, format: format, category: competition.category, held: held,
                 sight: sight, jumps: session.jumps)
         }
-        .liveRaceBars(held: held, sight: sight, race: race, format: format, shown: true) { favorite, holds in
-            ReplayPlayer(replay: session.replay, clock: session.clock, opens: favorite != nil || holds) {
+        .liveRaceBars(
+            held: held, sight: sight, race: race, format: format, shown: true,
+            highlights: LiveHighlights(
+                bar: highlights, favorites: favorites, results: nil, relay: format.map { $0.legs > 1 },
+                jumps: session.jumps)
+        ) { line, holds in
+            ReplayPlayer(replay: session.replay, clock: session.clock, opens: line != .none || holds) {
                 VStack(spacing: 0) {
-                    if let favorite {
-                        FavoriteLine(pin: favorite, side: .below, bring: sight.bring)
+                    if line != .none {
+                        LiveLine(line: line, bring: sight.bring)
                             .transition(.opacity)
                         if holds { Divider() }
                     }
@@ -176,7 +183,7 @@ struct ReplayView: View {
                     }
                 }
                 // The glass grows or shrinks with the favourite's line, at once under Reduce Motion.
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: favorite == nil)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: line == .none)
             }
         }
         .liveAthleteSheet(

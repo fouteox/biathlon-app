@@ -1,6 +1,40 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@ at shooting %lld": {
+      "comment": "In the bar of a race being run, a favourite's highlight: a shooting with targets left standing. The arguments are how many, \"2 penalties\", and the shooting's number in their race, or their leg.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ beim Schießen %2$lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ au tir %2$lld"
+          }
+        }
+      }
+    },
+    "%@ at the finish": {
+      "comment": "In the bar of a race being run, a favourite's highlight: their place as they cross the line. The argument is the place as an ordinal: 4th, 4e, 4.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ im Ziel"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ à l'arrivée"
+          }
+        }
+      }
+    },
     "%@ did not finish": {
       "comment": "VoiceOver, as an athlete gives up during a race being run. The argument is the athlete.",
       "localizations": {
@@ -1761,6 +1795,23 @@
         }
       }
     },
+    "Clean at shooting %lld": {
+      "comment": "In the bar of a race being run, a favourite's highlight: a shooting with no target left standing. The argument is the shooting's number in their race, or their leg.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fehlerfrei beim Schießen %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sans faute au tir %lld"
+          }
+        }
+      }
+    },
     "Course": {
       "comment": "Analysis ranking of the skiing times.",
       "localizations": {
@@ -2398,6 +2449,147 @@
           "stringUnit": {
             "state": "translated",
             "value": "Masquer le pas de tir"
+          }
+        }
+      }
+    },
+    "highlight.spares": {
+      "comment": "In the bar of a relay being run, after a favourite's shooting: how many spare rounds they used. Short: « 2 pioches » in French.",
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Nachlader"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Nachlader"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld spare round"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld spare rounds"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pioche"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pioches"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "highlight.spoken": {
+      "comment": "VoiceOver, as a favourite's highlight begins to show in the bar of a race being run. The arguments are the athlete and the highlight: BØ J., Clean at shooting 2.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ : %2$@"
+          }
+        }
+      }
+    },
+    "highlight.waiting": {
+      "comment": "VoiceOver, the badge beside a favourite's highlight in the bar of a race being run: how many highlights wait their turn.",
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld weiterer wartet"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld weitere warten"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more waiting"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more waiting"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld autre en attente"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld autres en attente"
+                }
+              }
+            }
           }
         }
       }
