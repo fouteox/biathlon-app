@@ -18,6 +18,11 @@ nonisolated struct RaceActivityAttributes: ActivityAttributes {
     let channelID: String
 }
 
+extension RaceActivityAttributes {
+    /// Whether the race is a relay, as its ID's kind tells.
+    var isRelay: Bool { RaceKind(raceID: raceID)?.isRelay ?? false }
+}
+
 #if DEBUG
     extension RaceActivityAttributes {
         /// The race `RaceLiveState.demo` plays, in Xcode previews and the app's developer settings.

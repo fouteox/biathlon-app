@@ -16,7 +16,7 @@ final class LiveRaceUITests: XCTestCase {
         range.tap()
 
         // Whoever is shooting, read as one element with the shooting, the lane and the targets.
-        let shooting = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "of 5 targets hit")).firstMatch
+        let shooting = app.buttons.matching(.holdsShots).firstMatch
         XCTAssertTrue(shooting.waitForExistence(timeout: XCUIApplication.dataTimeout))
         XCTAssertTrue(shooting.label.contains("Lane"), shooting.label)
         XCTAssertTrue(app.staticTexts["Range"].exists)
@@ -669,7 +669,7 @@ final class LiveRaceUITests: XCTestCase {
         let track = app.descendants(matching: .any).matching(identifier: "track").firstMatch
         XCTAssertTrue(track.exists)
         let card = track.frame
-        let shooting = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "of 5 targets hit"))
+        let shooting = app.buttons.matching(.holdsShots)
         XCTAssertFalse(app.staticTexts["Range"].exists)
 
         let list = app.collectionViews.containing(.button, identifier: "range-toggle").firstMatch
@@ -1250,6 +1250,21 @@ extension XCUIApplication {
     }
 }
 
+extension String {
+    /// Whether a label tells a shooting's shots as VoiceOver says them, "3 hits, 1 miss, 1 to shoot",
+    /// or its targets when the source tells only them, "2 of 5 targets hit".
+    var holdsShots: Bool { range(of: NSPredicate.shotsPattern, options: .regularExpression) != nil }
+}
+
+extension NSPredicate {
+    fileprivate static let shotsPattern = #"\b[0-9]+ (hits?|miss(es)?|to shoot|of 5 targets hit)\b"#
+
+    /// An element whose label tells a shooting's shots (`String.holdsShots`).
+    static var holdsShots: NSPredicate {
+        NSPredicate(format: "label MATCHES %@", "(?s).*" + shotsPattern + ".*")
+    }
+}
+
 /// The live race's list as one snapshot shows it: the standings' header and the point it names, their
 /// rows and how many athletes the range shows.
 private struct LiveBoard: Equatable {
@@ -1351,7 +1366,7 @@ private struct RaceOrderScreen: Equatable {
             if element.identifier == "race-order" {
                 main.append(Row(label: element.label, frame: element.frame))
             } else {
-                if element.label.contains("of 5 targets hit") { range += 1 }
+                if element.label.holdsShots { range += 1 }
                 element.children.forEach(walk)
             }
         }
@@ -1397,7 +1412,7 @@ private struct RangeScreen: Equatable {
                 shooting = Int((element.value as? String ?? "").prefix(while: \.isNumber)) ?? 0
             } else if element.identifier == rows {
                 frames.append(element.frame)
-            } else if element.label.contains("of 5 targets hit") {
+            } else if element.label.holdsShots {
                 shown += 1
             }
             element.children.forEach(walk)

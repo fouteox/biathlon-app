@@ -37,4 +37,12 @@ public enum RaceKind: String, CaseIterable, Sendable {
 
     /// The race's name in the app's String Catalog, also sent as an alert's `title-loc-key`.
     public var localizationKey: String { "race.\(rawValue)" }
+
+    /// Whether teams race it, leg after leg.
+    public var isRelay: Bool {
+        switch self {
+        case .menRelay, .womenRelay, .mixedRelay, .singleMixedRelay: true
+        default: false
+        }
+    }
 }

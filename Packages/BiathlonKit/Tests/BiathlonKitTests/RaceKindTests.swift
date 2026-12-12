@@ -27,6 +27,10 @@ struct RaceKindTests {
         #expect(kind.localizationKey == "race.\(kind.rawValue)")
     }
 
+    @Test func knowsItsRelays() {
+        #expect(RaceKind.allCases.filter(\.isRelay) == [.menRelay, .womenRelay, .mixedRelay, .singleMixedRelay])
+    }
+
     @Test func leavesAnUnknownKindOut() throws {
         let race: Competition = try decode(race("BT2526SWRLCP03SMXX", start: "2026-02-10T12:30:00Z"))
         #expect(race.kind == nil)
