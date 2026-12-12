@@ -359,7 +359,7 @@ final class LiveRaceUITests: XCTestCase {
         XCTAssertTrue(legend.waitForExistence(timeout: 5))
         XCTAssertEqual(toggle.label, "Fold the track")
         XCTAssertEqual(toggle.value as? String, "Every lap")
-        XCTAssertTrue(legend.label.hasPrefix("Solid dot: place timed."), legend.label)
+        XCTAssertTrue(legend.label.hasPrefix("Solid dot: place timed. Pale dot: place estimated"), legend.label)
         XCTAssertTrue(relief.waitForExistence(timeout: XCUIApplication.dataTimeout))
         XCTAssertTrue(relief.label.contains("Fictional relief, for the sample data"), relief.label)
         let unfolded = try still(track)
@@ -998,6 +998,98 @@ final class LiveRaceUITests: XCTestCase {
         keepScreenshot(of: app, named: "Replay, a sprint back at its first shooting")
 
         try app.performAccessibilityAudit(for: Self.auditTypes)
+    }
+
+    /// Replayed, the track knows the race: a dot between two timing points is placed from the times at
+    /// both, never estimated. Paused at the first shooting, a dot tapped tells where it is "between
+    /// timing points · within 10 m", and the legend unfolded says so; nothing on the track says
+    /// estimated, as live it does (`assertTrackTellsTheMarginOfADotTapped`).
+    @MainActor func testAReplayedTrackSaysTheDotsAreBetweenTimingPointsNeverEstimated() throws {
+        try checkReplayedTrackWords(arguments: [], named: "Replay, the track's words")
+    }
+
+    /// The same at the largest text size, its words whole.
+    @MainActor func testAReplayedTrackSaysTheDotsAreBetweenTimingPointsAtTheLargestTextSize() throws {
+        try checkReplayedTrackWords(
+            arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"],
+            named: "Replay, the track's words at the largest text size")
+    }
+
+    /// The sprint replayed, paused at its first shooting: a dot tapped, then the track unfolded, its
+    /// words read. The line tapped along is 30 points over the line beneath the track, as live.
+    @MainActor private func checkReplayedTrackWords(arguments: [String], named name: String) throws {
+        let app = XCUIApplication.launchInEnglish(arguments: arguments)
+        try openFinishedRace("Men's Sprint", of: "Nordvik", ofSeasonsBack: 1, in: app)
+        let replay = app.buttons["replay"]
+        XCTAssertTrue(replay.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        replay.tap()
+        let play = app.buttons["replay-play"]
+        XCTAssertTrue(play.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        play.tap()
+        XCTAssertEqual(play.label, "Play")
+        let chapters = app.buttons.matching(identifier: "replay-chapter")
+        chapters["Shooting 1"].tap()
+        XCTAssertTrue(chapters["Shooting 1"].isSelected)
+
+        let track = app.descendants(matching: .any).matching(identifier: "track").firstMatch
+        XCTAssertTrue(track.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        let selection = app.descendants(matching: .any).matching(identifier: "track-selection").firstMatch
+        XCTAssertTrue(selection.exists)
+        let held = app.buttons["timing-point"]
+        XCTAssertTrue(held.waitForExistence(timeout: 5))
+        // At the largest sizes the card above pushes the track under the player's glass.
+        try bring(selection, above: held, in: app)
+        // The line beneath reserves its room, so the track's line is 30 points over it at the default
+        // size and a little further at the largest: a few heights are tried.
+        let below = selection.frame.minY
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        var told: String?
+        let end = Date.now + 60
+        search: while Date.now < end {
+            for rise in [30.0, 40, 50, 20, 60] {
+                for step in 1..<40 {
+                    let x = track.frame.minX + track.frame.width * Double(step) / 40
+                    origin.withOffset(CGVector(dx: x, dy: below - rise)).tap()
+                    let read = selection.label
+                    XCTAssertFalse(read.localizedCaseInsensitiveContains("estimated"), read)
+                    if read.contains("between timing points · within ") {
+                        told = read
+                        break search
+                    }
+                }
+            }
+        }
+        let label = try XCTUnwrap(told, "No dot tapped told it was between two timing points")
+        XCTAssertNotNil(label.range(of: #"within \d+ m"#, options: .regularExpression), label)
+        let value = try XCTUnwrap(track.value as? String)
+        XCTAssertTrue(value.contains("between timing points"), value)
+        XCTAssertFalse(value.localizedCaseInsensitiveContains("estimated"), value)
+
+        // Unfolded, the athlete still tapped, the legend says what the pale dot is.
+        app.buttons["track-toggle"].tap()
+        let legend = app.descendants(matching: .any).matching(identifier: "track-legend").firstMatch
+        XCTAssertTrue(legend.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            legend.label.hasPrefix(
+                "Solid dot: place timed. Pale dot: place between two timing points, from their times."),
+            legend.label)
+        XCTAssertFalse(legend.label.localizedCaseInsensitiveContains("estimated"), legend.label)
+        XCTAssertFalse((track.value as? String)?.localizedCaseInsensitiveContains("estimated") ?? true)
+        try bring(legend, above: held, in: app)
+        keepScreenshot(of: app, named: name)
+    }
+
+    /// Moves the list up until `element` is clear of the glass over it, `glass` its top.
+    @MainActor private func bring(_ element: XCUIElement, above glass: XCUIElement, in app: XCUIApplication) throws {
+        let end = Date.now + 20
+        while element.frame.maxY > glass.frame.minY - 8, Date.now < end {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let rise = min(250, element.frame.maxY - glass.frame.minY + 40)
+            start.press(
+                forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -rise)), withVelocity: 300,
+                thenHoldForDuration: 0.5)
+        }
+        XCTAssertLessThanOrEqual(element.frame.maxY, glass.frame.minY - 8, "\(element) under the glass")
     }
 
     /// Head to head, a mass start replays in race order, no point to hold; the favourite's line comes

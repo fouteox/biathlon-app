@@ -7,9 +7,12 @@ import Foundation
 enum TrackWords {
     /// What the athlete is doing, in parts: "Leading", "Lap 2", "5.3 km", "estimated", "within 20 m".
     /// Where the place isn't estimated, timed a moment ago or held on the range, it says so, and no
-    /// margin. `women` agrees a status with a woman, as « Doublée » in French.
+    /// margin. `women` agrees a status with a woman, as « Doublée » in French. `replayed`, the race is
+    /// known to its end: the place between two timing points is no guess at where the athlete will be,
+    /// but drawn from the times at both, "between timing points", never "estimated".
     static func parts(
-        of placement: TrackPlacement, state: TrackPlacement.State, athlete: LiveRace.Athlete, leader: Bool, women: Bool
+        of placement: TrackPlacement, state: TrackPlacement.State, athlete: LiveRace.Athlete, leader: Bool, women: Bool,
+        replayed: Bool = false
     ) -> [String] {
         var parts =
             leader
@@ -38,9 +41,15 @@ enum TrackWords {
                     )))
             if placement.estimated {
                 parts.append(
-                    String(
-                        localized: "estimated",
-                        comment: "On the live track, the athlete's place is estimated between two timing points."))
+                    replayed
+                        ? String(
+                            localized: "between timing points",
+                            comment:
+                                "On a replayed race's track, the athlete's place drawn from their times at the timing points before and after it."
+                        )
+                        : String(
+                            localized: "estimated",
+                            comment: "On the live track, the athlete's place is estimated between two timing points."))
                 if let margin = placement.margin {
                     parts.append(
                         String(
@@ -124,7 +133,7 @@ enum TrackWords {
             guard let athlete = athletes[bib], let placement = placements[bib] else { return nil }
             let parts = parts(
                 of: placement, state: model.state(of: bib, placement), athlete: athlete, leader: bib == model.leader,
-                women: women)
+                women: women, replayed: model.playback != nil)
             return ([athlete.shortName ?? athlete.name] + parts).joined(separator: ", ")
         }
         var sentences: [(bib: String, said: String)] = []

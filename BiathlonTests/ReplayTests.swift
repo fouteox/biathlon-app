@@ -225,6 +225,49 @@ struct ReplayTests {
         #expect(model.placement(of: bib, at: Self.real + 3) == fresh.placement(of: bib, at: back + 2))
     }
 
+    /// Replayed, a place between two timing points comes from the times at both: the track's words say
+    /// so, "between timing points", and never "estimated". Live, the same place is still estimated.
+    @Test func saysThePlaceBetweenTwoTimingPointsNeverEstimated() async throws {
+        let (competition, kept, results) = try await Self.sprint()
+        let replay = try #require(KeptRace(competition, state: .finished, kept: kept, results: results)?.replay)
+        let format = try #require(RaceFormat(competition))
+        let back = replay.bounds.lowerBound + 600
+        let clock = ReplayClock(bounds: replay.bounds, at: back, playing: false, now: Self.real)
+        let model = try #require(
+            TrackModel(
+                format: format, scheduledStart: competition.startTime,
+                playback: TrackPlayback(replay: replay, clock: clock)))
+        let race = replay.race(at: back)
+        model.update(race, favorites: FavoriteSet(athleteIDs: [], nations: []), at: Self.real)
+        let placements = model.placements(at: Self.real)
+        let (bib, placement) = try #require(placements.first { $0.value.estimated && $0.value.state == .course })
+        let athlete = try #require(race.athletes.first { $0.bib == bib })
+        let between = String(localized: "between timing points")
+        let estimated = String(localized: "estimated")
+
+        let replayed = TrackWords.parts(
+            of: placement, state: .course, athlete: athlete, leader: false, women: false, replayed: true)
+        #expect(replayed.contains(between), "\(replayed)")
+        #expect(!replayed.contains(estimated), "\(replayed)")
+        #expect(replayed.contains { $0.hasPrefix(String(localized: "within \(placement.margin ?? 0) m")) })
+        let summary = TrackWords.summary(of: model, placements: placements, selection: bib, women: false)
+        #expect(summary.contains(between), "\(summary)")
+        #expect(!summary.contains(estimated), "\(summary)")
+
+        let live = TrackWords.parts(of: placement, state: .course, athlete: athlete, leader: false, women: false)
+        #expect(live.contains(estimated), "\(live)")
+        #expect(!live.contains(between), "\(live)")
+        let liveModel = try TrackModelTests.model()
+        liveModel.update(
+            try TrackModelTests.race(shooting: false, at: TrackModelTests.now),
+            favorites: FavoriteSet(athleteIDs: [], nations: []), at: TrackModelTests.now)
+        let livePlacements = liveModel.placements(at: TrackModelTests.now)
+        #expect(livePlacements["1"]?.estimated == true)
+        let liveSummary = TrackWords.summary(of: liveModel, placements: livePlacements, selection: "1", women: false)
+        #expect(liveSummary.contains(estimated), "\(liveSummary)")
+        #expect(!liveSummary.contains(between), "\(liveSummary)")
+    }
+
     // MARK: Sample
 
     /// The sample's finished races replay without a server; a build without either has no replays.

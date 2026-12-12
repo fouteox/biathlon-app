@@ -253,7 +253,7 @@ private struct TrackCard: View {
                 }
             }
             if form == .unfolded {
-                TrackLegend(attribution: attribution)
+                TrackLegend(attribution: attribution, replayed: model.playback != nil)
                     .transition(.opacity.animation(change))
             }
         }
@@ -406,7 +406,7 @@ private struct TrackCard: View {
             placement.map {
                 TrackWords.parts(
                     of: $0, state: model.state(of: athlete.bib, $0), athlete: athlete,
-                    leader: athlete.bib == model.leader, women: women)
+                    leader: athlete.bib == model.leader, women: women, replayed: model.playback != nil)
             }
         }
         return HStack(spacing: 10) {
