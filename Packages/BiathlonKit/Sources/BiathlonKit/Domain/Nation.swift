@@ -37,6 +37,12 @@ public enum Nation {
     /// Romania's in the Nations Cup until 2003-04, and still its athletes' of the time.
     static let formerCodes = ["ROM": "ROU"]
 
+    /// Whether `code`, in capitals, is a nation's IOC code the app knows: of today, gone since, or
+    /// former.
+    static func isKnown(_ code: String) -> Bool {
+        iso[code] != nil || names[code] != nil || formerCodes[code] != nil
+    }
+
     /// Flag emoji of an IOC code, or `nil` when the code is unknown. The nations of `names` that no
     /// country of today stands for have none: no emoji is theirs, and those of their retired ISO
     /// codes, `SU` or `DD`, show as two letters.

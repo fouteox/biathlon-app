@@ -147,6 +147,39 @@ struct DecodingTests {
         #expect(row.nation == "SWE")
     }
 
+    /// `CupResults?CupId=BT1011SWRLCP__SWNC`, trimmed: the nations' rows leave `Nat` empty and
+    /// carry their code in `IBUId` alone.
+    @Test func nationsStandingsRowsWithoutNatAreNations() throws {
+        let cup: CupStandings = try fixture("nations-cup-without-nat")
+        #expect(cup.rows.map(\.isNation) == [true, true, true])
+        #expect(cup.rows.map(\.athleteID) == [nil, nil, nil])
+        #expect(cup.rows.map(\.nation) == ["GER", "RUS", "NED"])
+        #expect(cup.rows.map(\.id) == ["GER-Germany", "RUS-Russia", "NED-Netherlands"])
+        #expect(cup.athletes(of: "GER").isEmpty)
+    }
+
+    /// North Macedonia's row in `CupResults?CupId=BT0708SWRLCP__SMNC`, trimmed.
+    @Test func northMacedoniasNationsCupRowIsANation() throws {
+        let cup: CupStandings = try decode(
+            #"{"Rows":[{"Rank":"36","IBUId":"MKD_FYROM","Name":"Former Yug Rep Macedonia","FamilyName":"Former Yug Rep Macedonia","GivenName":"","Nat":"MKD","Score":"144"}]}"#
+        )
+        let row = try #require(cup.rows.first)
+        #expect(row.isNation)
+        #expect(row.nation == "MKD")
+    }
+
+    /// An athlete's row is never a nation's, with or without a `Nat`.
+    @Test(arguments: ["FRA", "", nil] as [String?])
+    func athleteRowsStayAthletes(nat: String?) throws {
+        let field = nat.map { #","Nat":"\#($0)""# } ?? ""
+        let cup: CupStandings = try decode(
+            #"{"Rows":[{"Rank":"1","IBUId":"BTFRA12906200101","Name":"PERROT Eric"\#(field)}]}"#
+        )
+        let row = try #require(cup.rows.first)
+        #expect(!row.isNation)
+        #expect(row.athleteID == "BTFRA12906200101")
+    }
+
     @Test func seasonIDs() {
         #expect(SeasonID.containing(date("2026-10-19T12:00:00Z")).rawValue == "2627")
         #expect(SeasonID.containing(date("2027-03-01T12:00:00Z")).rawValue == "2627")

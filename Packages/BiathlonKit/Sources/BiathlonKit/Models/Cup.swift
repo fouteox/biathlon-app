@@ -128,10 +128,15 @@ public struct CupRow: Decodable, Identifiable, Hashable, Sendable {
         athleteName = AthleteName(
             given: try c.decodeIfPresent(String.self, forKey: .givenName),
             family: try c.decodeIfPresent(String.self, forKey: .familyName))
-        let nation = try c.decodeIfPresent(String.self, forKey: .nation)
-        self.nation = nation
-        // A nation's row carries its code as `IBUId`.
-        athleteID = try c.decodeIfPresent(String.self, forKey: .athleteID).flatMap { $0 == nation ? nil : $0 }
+        let id = try c.decodeIfPresent(String.self, forKey: .athleteID)
+        let nat = try c.decodeIfPresent(String.self, forKey: .nation)
+        if let id, Self.isNationID(id, nat: nat) {
+            athleteID = nil
+            nation = nat?.isEmpty == false ? nat : id
+        } else {
+            athleteID = id
+            nation = nat
+        }
         score = try c.decodeLooseString(forKey: .score)
         rankChange = try c.decodeLooseInt(forKey: .rankChange)
         let bibs = (try? c.decodeIfPresent([Bib].self, forKey: .bibs)) ?? nil
@@ -140,4 +145,15 @@ public struct CupRow: Decodable, Identifiable, Hashable, Sendable {
 
     /// Nations standings: the `IBUId` is the nation's code, the name is the country in English.
     public var isNation: Bool { athleteID == nil }
+
+    /// Whether `id`, a row's `IBUId`, names a nation rather than an athlete, `nat` being its `Nat`.
+    /// A nation's row usually carries its code in both. Some Nations Cups leave `Nat` empty, the
+    /// code in `IBUId` alone: the women's of 2010-11 and 2011-12 (`BT1011SWRLCP__SWNC`), the men's
+    /// of 2014-15, and both of 2015-16 and 2018-19. North Macedonia's row in the men's Nations Cups
+    /// of 2007-08 and 2008-09 is `MKD_FYROM` under the `Nat` `MKD`. An athlete's `IBUId` starts
+    /// with `BT` and is never a nation's code.
+    static func isNationID(_ id: String, nat: String?) -> Bool {
+        guard let nat, !nat.isEmpty else { return Nation.isKnown(id) }
+        return id == nat || id.hasPrefix(nat + "_")
+    }
 }
