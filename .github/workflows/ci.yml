@@ -16,6 +16,13 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # The iPhone the two iOS jobs test on, the one the UI tests are written and run on locally. Not
+  # the last iPhone simctl lists, which since Xcode 27.1 is the iPhone Duo: its screen, 466 by 678
+  # points, shows two of a mass start's rows where the tests expect three, and its back, close
+  # and tab buttons stand in a rail beside the screen, outside the bars the tests look in (#242).
+  SIMULATOR: iPhone 18 Pro
+
 jobs:
   # Which jobs the change can affect (scripts/ci-jobs.sh): a pull request that only updates the
   # server's dependencies leaves out the two iOS jobs, and their macOS runners.
@@ -125,16 +132,24 @@ jobs:
       # The build the UI tests' job runs on, set once uploaded, whatever the tests below find.
       build: ${{ steps.upload-build.outputs.artifact-id }}
     steps:
-      # The image's newest iPhone simulator. `simctl boot` returns once the boot has started,
-      # and the boot, about two minutes, goes on during the build.
+      # The SIMULATOR iPhone, on the newest iOS no later than the SDK of the image's Xcode: a later
+      # iOS comes with a later Xcode of the image, as iOS 27.2 with Xcode 27.2 beside 27.1, the
+      # default. simctl lists its runtimes in no set order. `simctl boot` returns once the boot has
+      # started, and the boot, about two minutes, goes on during the build.
       # A fresh simulator's first boot keeps the runner busy for about four minutes, whatever runs
       # meanwhile: booted first, it slows the checkout, 4.3 minutes, and the job took 16 to 17
       # minutes; booted after the checkout, it slowed `xcodebuild -version`, 5.4 minutes, and the
       # build, 9.6 rather than 6.7, and the job took 21 (#226).
       - name: Boot the simulator
         run: |
-          device=$(xcrun simctl list devices available --json \
-            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          device=$(xcrun simctl list devices available --json | jq -r --arg name "$SIMULATOR" --arg sdk "$sdk" '
+            [.devices | to_entries[]
+              | (.key | capture("SimRuntime\\.iOS-(?<major>[0-9]+)-(?<minor>[0-9]+)") | [.major, .minor | tonumber]) as $os
+              | select($os <= ($sdk | split(".") | .[:2] | map(tonumber)))
+              | .value[] | select(.name == $name) | {$os, udid}]
+            | sort_by(.os) | last | .udid // empty')
+          test -n "$device" || { echo "::error::No $SIMULATOR simulator on iOS $sdk or earlier"; exit 1; }
           echo "device=$device" >> "$GITHUB_ENV"
           xcrun simctl boot "$device" || true
       - uses: actions/checkout@v7
@@ -244,8 +259,14 @@ jobs:
     steps:
       - name: Boot the simulator
         run: |
-          device=$(xcrun simctl list devices available --json \
-            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          device=$(xcrun simctl list devices available --json | jq -r --arg name "$SIMULATOR" --arg sdk "$sdk" '
+            [.devices | to_entries[]
+              | (.key | capture("SimRuntime\\.iOS-(?<major>[0-9]+)-(?<minor>[0-9]+)") | [.major, .minor | tonumber]) as $os
+              | select($os <= ($sdk | split(".") | .[:2] | map(tonumber)))
+              | .value[] | select(.name == $name) | {$os, udid}]
+            | sort_by(.os) | last | .udid // empty')
+          test -n "$device" || { echo "::error::No $SIMULATOR simulator on iOS $sdk or earlier"; exit 1; }
           echo "device=$device" >> "$GITHUB_ENV"
           xcrun simctl boot "$device" || true
       # The project, which xcodebuild reads for the scheme and its plans, and the products, where
