@@ -171,6 +171,8 @@ struct ReplayTests {
         let race = try #require(KeptRace(competition, state: .finished, kept: kept, results: results))
         #expect(race.race == kept.withResults(results))
         #expect(race.event == results.event)
+        // The results kept beside, which tell a relay team's legs to the bar's highlights.
+        #expect(race.results.rows == results.rows)
         #expect(race.replay != nil)
         #expect(KeptRace(competition, state: .live, kept: kept, results: results) == nil)
         #expect(KeptRace(competition, state: .finished, kept: nil, results: results) == nil)

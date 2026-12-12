@@ -1397,6 +1397,122 @@ final class LiveRaceUITests: XCTestCase {
         app.buttons["athlete-race-close"].tap()
     }
 
+    /// An athlete's sheet says where they are on the track, under their head, as the track places them
+    /// on the venue's relief: "Lap 1 · 2.3 km · estimated, within 20 m". The leader at the first split
+    /// is on the course past it: the line shows once they ski on from a timing point.
+    @MainActor func testAnAthletesSheetSaysWhereTheyAreOnTheTrack() throws {
+        try checkTheSheetSaysWhereOnTheTrack(arguments: [], named: "Live race, an athlete's sheet and the track")
+    }
+
+    /// The same at the largest text size, the line whole under the rank.
+    @MainActor func testAnAthletesSheetSaysWhereTheyAreOnTheTrackAtTheLargestTextSize() throws {
+        try checkTheSheetSaysWhereOnTheTrack(
+            arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"],
+            named: "Live race, an athlete's sheet and the track at the largest text size")
+    }
+
+    @MainActor private func checkTheSheetSaysWhereOnTheTrack(arguments: [String], named name: String) throws {
+        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live"] + arguments)
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any).matching(identifier: "track").firstMatch
+                .waitForExistence(timeout: XCUIApplication.dataTimeout))
+        let point = app.buttons["timing-point"]
+        XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        point.tap()
+        let split = try app.splitInMenu(0)
+        let first = split.label
+        split.tap()
+        XCTAssertTrue(app.heldPoint(first).waitForExistence(timeout: 5))
+        try firstRow(above: point, in: app).tap()
+
+        let sheet = try openedSheet(in: app)
+        let label = try waitForLabel(of: sheet, matching: #"Lap \d · \d+\.\d km · estimated, within \d+ m"#)
+        XCTAssertFalse(label.contains("between timing points"), label)
+        keepScreenshot(of: app, named: name)
+        // At its full height, where the largest sizes show the line.
+        sheet.swipeUp()
+        keepScreenshot(of: app, named: "\(name), at its full height")
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+        app.buttons["athlete-race-close"].tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+    }
+
+    /// Replayed, the sheet's line says the place is drawn between two timing points, never estimated.
+    @MainActor func testAReplayedAthletesSheetSaysTheyAreBetweenTimingPoints() throws {
+        try checkTheReplayedSheetSaysWhereOnTheTrack(arguments: [], named: "Replay, an athlete's sheet and the track")
+    }
+
+    /// The same at the largest text size.
+    @MainActor func testAReplayedAthletesSheetSaysTheyAreBetweenTimingPointsAtTheLargestTextSize() throws {
+        try checkTheReplayedSheetSaysWhereOnTheTrack(
+            arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"],
+            named: "Replay, an athlete's sheet and the track at the largest text size")
+    }
+
+    /// The sprint replayed ten times faster from its first shooting: the first row's sheet tells their
+    /// place between two timing points once they ski on from the range.
+    @MainActor private func checkTheReplayedSheetSaysWhereOnTheTrack(arguments: [String], named name: String) throws {
+        let app = XCUIApplication.launchInEnglish(arguments: arguments)
+        try openFinishedRace("Men's Sprint", of: "Nordvik", ofSeasonsBack: 1, in: app)
+        let replay = app.buttons["replay"]
+        XCTAssertTrue(replay.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        replay.tap()
+        let play = app.buttons["replay-play"]
+        XCTAssertTrue(play.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        app.buttons["replay-speed"].tap()
+        app.buttons["10 times faster"].tapOnceStill()
+        let chapters = app.buttons.matching(identifier: "replay-chapter")
+        chapters["Shooting 1"].tap()
+        XCTAssertTrue(chapters["Shooting 1"].isSelected)
+
+        let held = app.buttons["timing-point"]
+        XCTAssertTrue(held.waitForExistence(timeout: 5))
+        try firstRow(above: held, in: app).tap()
+        let sheet = try openedSheet(in: app)
+        let label = try waitForLabel(
+            of: sheet, matching: #"Lap \d · \d+\.\d km · between timing points, within \d+ m"#)
+        XCTAssertFalse(label.contains("estimated"), label)
+        keepScreenshot(of: app, named: name)
+        // At its full height, where the largest sizes show the line.
+        sheet.swipeUp()
+        keepScreenshot(of: app, named: "\(name), at its full height")
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+        app.buttons["athlete-race-close"].tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+    }
+
+    /// The first row of the standings, clear of the bar whose top is `glass`'s: at the largest sizes
+    /// the cards above push it off screen, and the list moves up a little at a time until it shows.
+    @MainActor private func firstRow(above glass: XCUIElement, in app: XCUIApplication) throws -> XCUIElement {
+        let row = app.descendants(matching: .any).matching(identifier: "standing").firstMatch
+        let end = Date.now + XCUIApplication.dataTimeout
+        while !row.exists, Date.now < end {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(
+                forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -200)), withVelocity: 300,
+                thenHoldForDuration: 0.5)
+        }
+        XCTAssertTrue(row.exists, "No row of the standings")
+        try bring(row, above: glass, in: app)
+        return row
+    }
+
+    /// `element`'s label once it matches `pattern`, read twice a second for a minute and a half at most:
+    /// the track's line in a sheet reads the track once a second.
+    @MainActor private func waitForLabel(of element: XCUIElement, matching pattern: String) throws -> String {
+        let deadline = Date.now + 90
+        var label = element.label
+        while label.range(of: pattern, options: .regularExpression) == nil, Date.now < deadline {
+            Thread.sleep(forTimeInterval: 0.5)
+            label = element.label
+        }
+        XCTAssertNotNil(label.range(of: pattern, options: .regularExpression), label)
+        return label
+    }
+
     /// Replayed, the track knows the race: a dot between two timing points is placed from the times at
     /// both, never estimated. Paused at the first shooting, a dot tapped tells where it is "between
     /// timing points · within 10 m", where live it says "estimated" (`assertTrackTellsTheMarginOfADotTapped`);

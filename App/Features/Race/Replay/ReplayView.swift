@@ -3,11 +3,14 @@ import SwiftData
 import SwiftUI
 
 /// A finished race the server kept, to replay (`ReplayView`): its calendar entry, the race as kept
-/// with the final word of its results laid over it, and the event it was held at.
+/// with the final word of its results laid over it, the event it was held at, and the results
+/// themselves, which tell a relay team's legs for the bar's highlights (`LiveHighlights`).
 struct KeptRace: Hashable {
     let competition: Competition
     let race: LiveRace
     let event: BiathlonEvent?
+    /// The race's results, as the screen that offered the replay loaded them.
+    let results: RaceResults
 
     /// What a finished race's screen replays: `kept`, the race as the server kept it, its `results`'
     /// final word laid over it. `nil` until both are in, for a race not finished, and for one the server
@@ -17,6 +20,21 @@ struct KeptRace: Hashable {
         self.competition = competition
         race = kept.withResults(results)
         event = results.event
+        self.results = results
+    }
+
+    /// The same race, kept and with the same results: their rows, which the race replayed doesn't
+    /// already tell whole.
+    static func == (lhs: KeptRace, rhs: KeptRace) -> Bool {
+        lhs.competition == rhs.competition && lhs.race == rhs.race && lhs.event == rhs.event
+            && lhs.results.rows == rhs.results.rows
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(competition)
+        hasher.combine(race)
+        hasher.combine(event)
+        hasher.combine(results.rows)
     }
 
     /// `race`, as the server kept `competition`, if a replay can play it: `nil` for a race with nothing
@@ -167,7 +185,7 @@ struct ReplayView: View {
         .liveRaceBars(
             held: held, sight: sight, race: race, format: format, shown: true,
             highlights: LiveHighlights(
-                bar: highlights, favorites: favorites, results: nil, relay: format.map { $0.legs > 1 },
+                bar: highlights, favorites: favorites, results: kept.results, relay: format.map { $0.legs > 1 },
                 jumps: session.jumps)
         ) { line, holds in
             ReplayPlayer(replay: session.replay, clock: session.clock, opens: line != .none || holds) {
