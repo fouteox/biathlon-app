@@ -497,6 +497,11 @@ private struct LiveRaceBars<Foot: View>: ViewModifier {
                 .safeAreaBar(edge: .bottom) {
                     LiveBarFoot(below: below, holds: holds, shown: shown, foot: foot)
                 }
+                // While the bars show, the rows stop at the glass under the list rather than show through
+                // it: there the glass's edge warps the words of a row it cuts across, which then read as
+                // words no element says, as the accessibility audit finds. Elsewhere, the system's edge,
+                // as over the tab bar.
+                .scrollEdgeEffectStyle(shown ? .hard : .automatic, for: .bottom)
                 .background {
                     if shown, let highlights {
                         HighlightFeed(highlights: highlights, race: race)
