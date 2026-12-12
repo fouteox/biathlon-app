@@ -260,7 +260,9 @@ import UIKit
             RaceOrderSection(
                 race: race, favorites: favorites, category: nil, sight: FavoriteSight())
         }
-        #expect(subtitle.told?.words.text == "ATHLETE 1 ▼4 · Shooting 1")
+        // The screen speaks the simulator's language, whatever it is: the words in each are tested above.
+        let shooting = try #require(after.points.first { $0.id == "ST1" })
+        #expect(subtitle.told?.words.text == "ATHLETE 1 ▼4 · \(after.name(of: shooting))")
     }
 
     /// At the point held, four new times after a silence of the feed fade the standings: the subtitle
@@ -275,7 +277,10 @@ import UIKit
             HeldPointSection(
                 race: race, favorites: favorites, category: nil, held: held, sight: FavoriteSight())
         }
-        #expect(subtitle.told?.words.text == "ATHLETE 11 · 2 km +4")
+        // In the simulator's language, as above.
+        let split = try #require(after.points.first { $0.id == "I1" })
+        let times = String(localized: .briefNewTimes(4, at: after.name(of: split), after: nil))
+        #expect(subtitle.told?.words.text == "ATHLETE 11 · \(times)")
     }
 
     // MARK: - Races
