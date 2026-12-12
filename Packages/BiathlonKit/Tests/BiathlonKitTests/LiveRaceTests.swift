@@ -198,6 +198,45 @@ struct LiveRaceTests {
         #expect(LiveRace.Shooting(penalties: 1, done: true).hitTargets == nil)
     }
 
+    /// Five marks in the order fired, those not fired yet to fire, until the athlete leaves the range.
+    @Test func marksFollowTheShotsInOrder() throws {
+        let shooting = try #require(LiveRace.Shooting(shots: [true, false, true], penalties: 1, done: false).marks)
+        #expect(shooting.five == [.hit, .miss, .hit, .toFire, .toFire])
+        #expect(shooting.spares.isEmpty)
+        #expect(!shooting.relay)
+        #expect(shooting.hits == 2 && shooting.misses == 1 && shooting.toFire == 2)
+
+        let none = try #require(LiveRace.Shooting(shots: [], penalties: 0, done: false).marks)
+        #expect(none.five == [LiveRace.Shooting.Mark](repeating: .toFire, count: 5))
+        // Gone with shots untold: the targets they leave standing are misses.
+        let left = try #require(LiveRace.Shooting(shots: [true, true, true, true], penalties: 1, done: true).marks)
+        #expect(left.five == [.hit, .hit, .hit, .hit, .miss])
+
+        #expect(LiveRace.Shooting(targets: [true, true, false, false, false], penalties: 3, done: false).marks == nil)
+        #expect(LiveRace.Shooting(penalties: 1, done: true).marks == nil)
+    }
+
+    /// A relay's spare rounds follow the five, at most three.
+    @Test func marksTellARelaysSpareRounds() throws {
+        let relay = try #require(
+            LiveRace.Shooting(
+                shots: [true, false, true, false, true, false, true], penalties: 1, spares: 2, done: false
+            )
+            .marks)
+        #expect(relay.five == [.hit, .miss, .hit, .miss, .hit])
+        #expect(relay.spares == [.miss, .hit])
+        #expect(relay.relay)
+        #expect(relay.spareHits == 1 && relay.spareMisses == 1)
+
+        let clean = try #require(LiveRace.Shooting(shots: [true, true], penalties: 0, spares: 0, done: false).marks)
+        #expect(clean.relay)
+        #expect(clean.spares.isEmpty)
+        let many = try #require(
+            LiveRace.Shooting(shots: Array(repeating: false, count: 9), penalties: 5, done: true).marks)
+        #expect(many.spares.count == 3)
+        #expect(many.relay)
+    }
+
     /// The results tell as much as a race known only at the finish, or before anyone reaches a point.
     @Test func aRaceTellsMoreThanItsResultsOncePastAPointBeforeTheFinish() throws {
         let fixture = try Self.fixture()

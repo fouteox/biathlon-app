@@ -99,6 +99,43 @@ extension LiveRace.Shooting {
         }
         return targets
     }
+
+    /// The spare rounds a relay's athlete may load at a shooting.
+    public static let spareRounds = 3
+
+    /// A shot as a mark shows it.
+    public enum Mark: Hashable, Sendable {
+        case hit
+        case miss
+        /// Not fired yet.
+        case toFire
+    }
+
+    /// The shots in the order fired, as TV graphics show them: five marks, then a relay's spare rounds.
+    public struct Marks: Hashable, Sendable {
+        /// The first five shots: hits and misses as fired, then those to fire. Once the athlete has
+        /// left the range, a shot the source never told is a miss: a target left standing.
+        public let five: [Mark]
+        /// The spare rounds fired, in order, only hits and misses.
+        public let spares: [Mark]
+        /// Whether spare rounds may follow the five: a relay, or shots past the fifth.
+        public let relay: Bool
+
+        public var hits: Int { five.count { $0 == .hit } }
+        public var misses: Int { five.count { $0 == .miss } }
+        public var toFire: Int { five.count { $0 == .toFire } }
+        public var spareHits: Int { spares.count { $0 == .hit } }
+        public var spareMisses: Int { spares.count { $0 == .miss } }
+    }
+
+    /// The shots in the order fired; `nil` when the source tells only the targets or the totals.
+    public var marks: Marks? {
+        guard let shots else { return nil }
+        let fired = shots.prefix(5).map { $0 ? Mark.hit : .miss }
+        let five = fired + Array(repeating: done ? .miss : .toFire, count: 5 - fired.count)
+        let spares = shots.dropFirst(5).prefix(Self.spareRounds).map { $0 ? Mark.hit : .miss }
+        return Marks(five: five, spares: Array(spares), relay: self.spares != nil || shots.count > 5)
+    }
 }
 
 extension FavoriteSet {

@@ -127,14 +127,14 @@ import UIKit
         let shooting = FavoritePin(
             try #require(race.athletes.first { $0.bib == "1" }), rank: 2, of: race, on: .main, women: false)
         #expect(shooting.whereabouts == .shooting(1, lane: 4, targets: [true, false, false, false, false]))
-        #expect(shooting.targets == [true, false, false, false, false])
+        #expect(shooting.shooting?.hitTargets == [true, false, false, false, false])
         #expect(shooting.number == nil)
         let passed = FavoritePin(
             try #require(race.athletes.first { $0.bib == "2" }), rank: 1, gap: .seconds(4), of: race, on: .main,
             women: false)
         #expect(passed.number == 1)
         #expect(passed.gap == .seconds(4))
-        #expect(passed.targets == nil)
+        #expect(passed.shooting == nil)
     }
 
     private static func pin(_ bib: String, rank: Int = 2, on board: FavoritePin.Board = .main) throws -> FavoritePin {

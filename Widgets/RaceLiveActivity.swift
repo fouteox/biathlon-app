@@ -123,7 +123,7 @@ private struct LeaderLine: View {
     }
 }
 
-/// The last shooting someone left in the first places: which one, who, the targets as they fell,
+/// The last shooting someone left in the first places: which one, who, the shots as they were fired,
 /// or the penalties when the source doesn't tell them, and the gap to the first there.
 private struct RangeExitLine: View {
     let exit: RaceLiveState.RangeExit
@@ -133,8 +133,8 @@ private struct RangeExitLine: View {
             Text("Shooting \(exit.number)").foregroundStyle(.secondary)
             Text(Nation.titled(exit.name, nation: exit.nation)).lineLimit(1)
             Spacer()
-            if let targets = exit.shooting.hitTargets {
-                Targets(hits: targets)
+            if exit.shooting.hitTargets != nil {
+                Targets(shooting: exit.shooting)
             } else {
                 Text("\(exit.shooting.penalties) penalties")
             }

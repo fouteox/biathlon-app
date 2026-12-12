@@ -207,7 +207,7 @@ private struct RangeToggle: View {
 }
 
 /// An athlete on the range: which shooting, on which lane, with the spare rounds of a relay, then
-/// the five targets as they fall.
+/// the shots as they are fired.
 private struct RangeLine: View {
     let athlete: LiveRace.Athlete
     let highlighted: Bool
@@ -222,8 +222,8 @@ private struct RangeLine: View {
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let targets = athlete.shootings.last?.hitTargets {
-                Targets(hits: targets)
+            if let shooting = athlete.shootings.last, shooting.hitTargets != nil {
+                Targets(shooting: shooting)
             }
         }
         .accessibilityElement(children: .combine)

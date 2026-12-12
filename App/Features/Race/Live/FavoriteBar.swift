@@ -136,6 +136,8 @@ struct FavoritePin: Equatable {
     let nation: String?
     let name: String
     let whereabouts: LiveRace.Whereabouts
+    /// The shooting under way while they shoot, if the source tells its shots or its targets.
+    let shooting: LiveRace.Shooting?
     /// The point passed's number among the race's points of its kind: "Shooting 2".
     let number: Int?
     /// Head to head, the gap at the point passed, as their row in the race order tells it.
@@ -154,6 +156,11 @@ struct FavoritePin: Equatable {
         name = athlete.shortName ?? athlete.name
         let whereabouts = race.whereabouts(of: athlete)
         self.whereabouts = whereabouts
+        if case .shooting = whereabouts, let last = athlete.shootings.last, last.hitTargets != nil {
+            shooting = last
+        } else {
+            shooting = nil
+        }
         if case .passed(let point) = whereabouts {
             number = race.number(of: point)
             self.gap = gap
@@ -182,11 +189,6 @@ struct FavoritePin: Equatable {
         guard let row = standings.favorite(in: favorites) else { return nil }
         return FavoritePin(
             row.standing.athlete, rank: row.rank, of: race, on: row.state == .aside ? .aside : .main, women: women)
-    }
-
-    /// The targets as they fall, while they shoot.
-    var targets: [Bool]? {
-        if case .shooting(_, _, let targets) = whereabouts { targets } else { nil }
     }
 
     /// Where they are: "Shooting 2 · Lane 4", "Shooting 2 · +12.4", "Finish", "Did not finish", "Starts
@@ -263,8 +265,8 @@ struct FavoriteLine: View {
                 RowName(name: pin.name, highlighted: true)
                     .lineLimit(1)
                 HStack(spacing: 6) {
-                    if !targetsBeside, let targets = pin.targets {
-                        Targets(hits: targets)
+                    if !targetsBeside, let shooting = pin.shooting {
+                        Targets(shooting: shooting)
                             .fixedSize()
                     }
                     pin.detail
@@ -274,8 +276,8 @@ struct FavoriteLine: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if targetsBeside, let targets = pin.targets {
-                Targets(hits: targets)
+            if targetsBeside, let shooting = pin.shooting {
+                Targets(shooting: shooting)
                     .fixedSize()
             }
         }
