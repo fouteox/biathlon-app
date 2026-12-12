@@ -1002,8 +1002,8 @@ final class LiveRaceUITests: XCTestCase {
 
     /// Replayed, the track knows the race: a dot between two timing points is placed from the times at
     /// both, never estimated. Paused at the first shooting, a dot tapped tells where it is "between
-    /// timing points · within 10 m", and the legend unfolded says so; nothing on the track says
-    /// estimated, as live it does (`assertTrackTellsTheMarginOfADotTapped`).
+    /// timing points · within 10 m", where live it says "estimated" (`assertTrackTellsTheMarginOfADotTapped`);
+    /// the legend unfolded calls the pale dot not timed.
     @MainActor func testAReplayedTrackSaysTheDotsAreBetweenTimingPointsNeverEstimated() throws {
         try checkReplayedTrackWords(arguments: [], named: "Replay, the track's words")
     }
@@ -1065,15 +1065,16 @@ final class LiveRaceUITests: XCTestCase {
         XCTAssertTrue(value.contains("between timing points"), value)
         XCTAssertFalse(value.localizedCaseInsensitiveContains("estimated"), value)
 
-        // Unfolded, the athlete still tapped, the legend says what the pale dot is.
+        // Unfolded, the athlete still tapped, the legend says what every pale dot of a replay shares,
+        // and VoiceOver both cases: drawn between two passings, or estimated past the last of one who
+        // gave up.
         app.buttons["track-toggle"].tap()
         let legend = app.descendants(matching: .any).matching(identifier: "track-legend").firstMatch
         XCTAssertTrue(legend.waitForExistence(timeout: 5))
-        XCTAssertTrue(
-            legend.label.hasPrefix(
-                "Solid dot: place timed. Pale dot: place between two timing points, from their times."),
-            legend.label)
-        XCTAssertFalse(legend.label.localizedCaseInsensitiveContains("estimated"), legend.label)
+        let pale =
+            "Solid dot: place timed. Pale dot: place not timed, drawn between two timing points from their "
+            + "times, or estimated after an athlete's last one."
+        XCTAssertTrue(legend.label.hasPrefix(pale), legend.label)
         XCTAssertFalse((track.value as? String)?.localizedCaseInsensitiveContains("estimated") ?? true)
         try bring(legend, above: held, in: app)
         keepScreenshot(of: app, named: name)

@@ -4,8 +4,9 @@ import SwiftUI
 /// the race timed the athlete, a pale ringed one where their place is estimated, a star for the
 /// favourites; a tap on a dot tells who it is. Where the course's relief places the dots, that it does, and
 /// its sources as their licences ask (`CourseRelief.attribution`); nothing of it on a flat course.
-/// Replayed, the pale dot is no estimate: the race known to its end, its place comes from the times at
-/// the timing points on either side.
+/// Replayed, the pale dot is a place no timing point gave: mostly drawn from the times at the passings
+/// on either side, past the last passing of one who stopped still estimated. Its words say what both
+/// share, "Not timed", and VoiceOver tells both.
 struct TrackLegend: View {
     /// What the relief's sources ask the app to show, while it places the dots: `nil` on a flat course.
     let attribution: [String]?
@@ -26,7 +27,7 @@ struct TrackLegend: View {
                 .accessibilityLabel(
                     replayed
                         ? Text(
-                            "Solid dot: place timed. Pale dot: place between two timing points, from their times. Star: a favorite.",
+                            "Solid dot: place timed. Pale dot: place not timed, drawn between two timing points from their times, or estimated after an athlete's last one. Star: a favorite.",
                             comment:
                                 "For VoiceOver, the legend of a replayed race's track unfolded: what its dots mean."
                         )
@@ -70,9 +71,9 @@ struct TrackLegend: View {
         item(
             replayed
                 ? Text(
-                    "Between timing points",
+                    "Not timed",
                     comment:
-                        "The legend of a replayed race's track: a pale ringed dot, a place drawn from the times at two timing points."
+                        "The legend of a replayed race's track: a pale ringed dot, a place no timing point gave, whether drawn between two or estimated after the last."
                 )
                 : Text("Estimated", comment: "The legend of the live track: a pale ringed dot, a place estimated.")
         ) {
