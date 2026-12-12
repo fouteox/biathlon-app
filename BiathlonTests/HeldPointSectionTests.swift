@@ -100,8 +100,64 @@ import UIKit
         #expect(tints.nextExpiry == nil)
     }
 
-    /// Two athletes of an interval start past the first split, those of `out` out of the race since.
-    private static func race(out: Set<String>) throws -> LiveRace {
+    /// Locked on an athlete, the standings hold the point they last passed, then each further one as they
+    /// pass it; a point picked by hand stands until their next. Let go, the point held stays where it is.
+    @Test func thePointHeldFollowsTheAthleteLockedOn() throws {
+        let favorites = FavoriteSet(athleteIDs: [], nations: [])
+        let held = HeldPoint()
+        let racing = try Self.race(out: [])
+        _ = held.update(racing, at: .now, favorites: favorites)
+        #expect(held.standings.point?.id == "I1")
+
+        _ = held.update(racing, at: .now, favorites: favorites, locked: "1")
+        #expect(held.picked == "I1")
+        held.picked = "finish"
+        _ = held.update(racing, at: .now, favorites: favorites, locked: "1")
+        #expect(held.standings.point?.id == "finish", "The point picked by hand gave way before the next")
+
+        let shot = try Self.race(out: [], passed: ["1": ["I1", "ST1"]])
+        _ = held.update(shot, at: .now, favorites: favorites, locked: "1")
+        #expect(held.picked == "ST1")
+        #expect(held.standings.point?.id == "ST1")
+        #expect(held.standings.rows.first?.bib == "1")
+
+        let finished = try Self.race(out: [], passed: ["1": ["I1", "ST1", "finish"]])
+        _ = held.update(finished, at: .now, favorites: favorites)
+        #expect(held.standings.point?.id == "ST1", "Let go, the point held moved")
+    }
+
+    /// The bar's line is the athlete locked on's, wherever they rank, before the best placed favourite's;
+    /// without a lock, the favourite's.
+    @Test func theLockedAthleteComesBeforeTheFavoriteInTheBar() throws {
+        let race = try Self.race(out: [])
+        let favorites = FavoriteSet(athleteIDs: ["IBU2"], nations: [])
+        var standings = HeldPointStandings()
+        standings.update(race, holding: "I1", at: .now, favorites: favorites)
+
+        let favorite = try #require(FavoritePin.best(in: standings, of: race, favorites: favorites, women: false))
+        #expect(favorite.bib == "2")
+        #expect(favorite.favorite)
+        #expect(!favorite.locked)
+
+        let locked = try #require(
+            FavoritePin.best(in: standings, of: race, favorites: favorites, locked: "1", women: false))
+        #expect(locked.bib == "1")
+        #expect(locked.rank == 2)
+        #expect(locked.locked)
+        #expect(!locked.favorite)
+
+        let gone = FavoritePin.best(in: standings, of: race, favorites: favorites, locked: "9", women: false)
+        #expect(gone?.bib == "2", "An athlete the race doesn't have took the bar")
+    }
+
+    /// Two athletes of an interval start past the first split, those of `out` out of the race since; 1
+    /// further on, through the points `passed` gives.
+    private static func race(out: Set<String>, passed: [String: [String]] = [:]) throws -> LiveRace {
+        func passings(_ bib: String, rank: Int, behind: Int) -> String {
+            (passed[bib] ?? ["I1"]).enumerated().map { index, point in
+                #"{"point": "\#(point)", "time": \#(302000 + index * 100000), "rank": \#(rank), "behind": \#(behind)}"#
+            }.joined(separator: ", ")
+        }
         func irm(_ bib: String) -> String { out.contains(bib) ? #", "irm": "DNF""# : "" }
         let json = """
             {
@@ -111,9 +167,9 @@ import UIKit
                 {"id": "finish", "kind": "finish", "km": 10}
               ],
               "athletes": [
-                {"bib": "1", "name": "ONE A.", "nation": "NOR", "start": 1765440000000\(irm("1")),
-                 "passings": [{"point": "I1", "time": 302000, "rank": 2, "behind": 4000}], "shootings": []},
-                {"bib": "2", "name": "TWO B.", "nation": "FRA", "start": 1765440030000\(irm("2")),
+                {"bib": "1", "ibuId": "IBU1", "name": "ONE A.", "nation": "NOR", "start": 1765440000000\(irm("1")),
+                 "passings": [\(passings("1", rank: 2, behind: 4000))], "shootings": []},
+                {"bib": "2", "ibuId": "IBU2", "name": "TWO B.", "nation": "FRA", "start": 1765440030000\(irm("2")),
                  "passings": [{"point": "I1", "time": 298000, "rank": 1, "behind": 0}], "shootings": []}
               ]
             }

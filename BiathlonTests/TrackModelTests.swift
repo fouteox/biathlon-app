@@ -295,6 +295,39 @@ struct TrackModelTests {
         #expect(!summary.contains(String(localized: "\(1) at shooting \(3)")), "\(summary)")
     }
 
+    /// The athlete the screen is locked on is named on the track, as one tapped is, wherever they ski;
+    /// let go, only the leader is.
+    @Test func namesTheAthleteLockedOn() throws {
+        let model = try Self.model()
+        func start(_ seconds: Double) -> Int64 { Int64((Self.now.timeIntervalSince1970 + seconds) * 1_000) }
+        let json = """
+            {
+              "points": [
+                {"id": "I1", "kind": "split", "km": 1.65}, {"id": "ST1", "kind": "shooting"},
+                {"id": "I2", "kind": "split", "km": 4.95}, {"id": "ST2", "kind": "shooting"},
+                {"id": "I3", "kind": "split", "km": 8.25}, {"id": "finish", "kind": "finish"}
+              ],
+              "athletes": [
+                {"bib": "1", "name": "ONE A.", "nation": "NOR", "start": \(start(-400)),
+                 "passings": [{"point": "I1", "time": 300000, "rank": 1, "behind": 0}], "shootings": []},
+                {"bib": "2", "name": "TWO B.", "nation": "FRA", "start": \(start(-200)),
+                 "passings": [], "shootings": []}
+              ]
+            }
+            """
+        var live = try JSONDecoder().decode(LiveRace.self, from: Data(json.utf8))
+        live.updatedAt = Self.now
+        model.update(live, favorites: FavoriteSet(athleteIDs: [], nations: []), at: Self.now)
+        let measure: (TrackLabelText) -> CGSize = { _ in CGSize(width: 50, height: 16) }
+        let free = model.frame(at: Self.now, width: 330, selection: nil, glides: false, measure: measure)
+        #expect(free.dots.map(\.id).sorted() == ["1", "2"])
+        #expect(free.labels.map(\.id) == ["1"])
+        let locked = model.frame(at: Self.now, width: 330, selection: nil, locked: "2", glides: false, measure: measure)
+        #expect(Set(locked.labels.map(\.id)) == ["1", "2"])
+        let released = model.frame(at: Self.now, width: 330, selection: nil, glides: false, measure: measure)
+        #expect(released.labels.map(\.id) == ["1"])
+    }
+
     /// Without seeing the dots, VoiceOver picks the athletes in the order the field skis, from the
     /// front: a swipe up from no one the first, then each behind, no further than the last; a swipe down
     /// from no one the last. Those yet to start aren't on the track to pick. The athlete picked is told

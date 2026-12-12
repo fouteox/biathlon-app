@@ -95,6 +95,8 @@ struct ReplayView: View {
     @State private var sight = FavoriteSight()
     /// The athlete whose sheet is open over the replay, which follows the player's date.
     @State private var athlete: PresentedAthlete?
+    /// The athlete the replay is locked on, by bib, from their sheet: as live, following the player.
+    @State private var locked: String?
     @Query private var favorites: [Favorite]
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -178,7 +180,8 @@ struct ReplayView: View {
             }
         }
         .liveAthleteSheet(
-            $athlete, race: race, format: format, category: competition.category, favorites: favorites
+            $athlete, locked: $locked, race: race, format: format, category: competition.category,
+            favorites: favorites
         )
         .task { await follow(session) }
         .onDisappear { session.clock.pause() }

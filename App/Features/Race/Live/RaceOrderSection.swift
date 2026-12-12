@@ -16,8 +16,9 @@ import SwiftUI
 /// navigation bar's subtitle says what it did (`LiveSubtitle`). A relay, whose teams' rows are still
 /// to come, has none of this.
 ///
-/// The best placed of the reader's favourites is kept in view: their row tells `sight` where it stands,
-/// for the bar that stands in for it while it is off screen.
+/// The athlete the screen is locked on (`LiveLock`), else the best placed of the reader's favourites, is
+/// kept in view: their row tells `sight` where it stands, for the bar that stands in for it while it is
+/// off screen. The race order stays as it is for the athlete locked on: their row is only marked.
 struct RaceOrderSection: View {
     let race: LiveRace
     let favorites: FavoriteSet
@@ -30,6 +31,7 @@ struct RaceOrderSection: View {
     var jumps = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(LiveSubtitle.self) private var subtitle: LiveSubtitle?
+    @Environment(\.liveLock) private var lock
     /// The reader's jumps the board shows the race as of: its context, which changes with the rows
     /// taken after a jump, never before them.
     @State private var shownJumps = 0
@@ -56,7 +58,7 @@ struct RaceOrderSection: View {
 
     var body: some View {
         let board = shown ?? RaceOrderBoard(race: race, favorites: favorites)
-        let favorite = board.rows.favorite(in: race, favorites: favorites)?.id
+        let favorite = Self.kept(in: board.rows, race: race, favorites: favorites, locked: lock?.bib)
         Section {
             if !board.main.isEmpty {
                 StandingsBoard(items: board.main, context: "race-order-\(shownJumps)", folded: board.folded, told: tell)
@@ -72,7 +74,8 @@ struct RaceOrderSection: View {
                     .accessibilityIdentifier("race-order")
                     .favoriteRow(tracked: entry.id == favorite, sight: sight)
                 }
-                .onChange(of: Trigger(race: race, favorites: favorites, jumps: jumps), initial: true) {
+                .onChange(of: Trigger(race: race, favorites: favorites, locked: lock?.bib, jumps: jumps), initial: true)
+                {
                     update(at: .now)
                 }
                 .task(id: nextAside) { await setAside() }
@@ -153,7 +156,7 @@ struct RaceOrderSection: View {
             }
         }
         shown = RaceOrderBoard(board, race: race, favorites: favorites)
-        sight.keep(FavoritePin.best(in: board, of: race, favorites: favorites, women: women))
+        sight.keep(FavoritePin.best(in: board, of: race, favorites: favorites, locked: lock?.bib, women: women))
         nextAside =
             order.rows.filter { $0.isFolded && !ledger.graceIsOver(for: $0.id, at: now) }
             .compactMap { ledger.seen[$0.id] }.min()
@@ -206,9 +209,19 @@ struct RaceOrderSection: View {
         AccessibilityNotification.Announcement(announcement).post()
     }
 
+    /// The row kept in view on `board`, by its id: the athlete `locked` on's, else the best placed
+    /// favourite's.
+    private static func kept(
+        in board: LiveRaceOrder.Board, race: LiveRace, favorites: FavoriteSet, locked: String?
+    ) -> String? {
+        if let locked, (board.main + board.aside).contains(where: { $0.id == locked }) { return locked }
+        return board.favorite(in: race, favorites: favorites)?.id
+    }
+
     private struct Trigger: Equatable {
         let race: LiveRace
         let favorites: FavoriteSet
+        let locked: String?
         let jumps: Int
     }
 }

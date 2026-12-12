@@ -133,7 +133,8 @@ extension TrackFrame {
     /// name's size.
     init(
         laps placements: [String: TrackPlacement], names: [String: String], favorites: Set<String>, leader: String?,
-        labelled: [String], selection: String?, geometry: TrackLapsGeometry, previous: TrackFrame?,
+        labelled: [String], selection: String?, locked: String? = nil, geometry: TrackLapsGeometry,
+        previous: TrackFrame?,
         memory: TrackLabelMemory, measure: (TrackLabelText) -> CGSize
     ) {
         func dot(_ bib: String, _ placement: TrackPlacement, at point: CGPoint, radius: CGFloat) -> TrackDot {
@@ -172,7 +173,7 @@ extension TrackFrame {
             }
             // A lap's packs from its own before: one on the lap ahead is never the same.
             let packed = Self.packs(
-                of: placed, on: line, selection: selection,
+                of: placed, on: line, selection: selection, locked: locked,
                 previous: previous?.packs.filter { $0.line.lap == lap }.map(\.members) ?? [])
             packs += packed
             dots += Self.dots(placed, on: packed)

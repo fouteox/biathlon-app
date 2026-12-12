@@ -2218,6 +2218,80 @@
         }
       }
     },
+    "Follow live": {
+      "comment": "In the sheet of an athlete of a race being run, the button that locks the screen on them: their row marked, their line in the bar, the standings at their latest point.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live verfolgen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suivre dans le direct"
+          }
+        }
+      }
+    },
+    "Followed": {
+      "comment": "VoiceOver, after the row of the athlete a race being run's screen is locked on, the one it follows, or before their line in the bar.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verfolgt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suivi"
+          }
+        }
+      }
+    },
+    "followed.woman": {
+      "comment": "VoiceOver, after the row of the woman a race being run's screen is locked on, the athlete it follows, or before her line in the bar.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verfolgt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Followed"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suivie"
+          }
+        }
+      }
+    },
+    "Following %@ live": {
+      "comment": "VoiceOver, as the reader locks a race being run's screen on an athlete from their sheet. The argument is the athlete.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ wird live verfolgt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direct centré sur %@"
+          }
+        }
+      }
+    },
     "gains %lld places": {
       "comment": "VoiceOver, after a row of the live standings that just moved up: the places it gained.",
       "localizations": {
@@ -4496,6 +4570,40 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Stop following": {
+      "comment": "In a race being run, the button or the VoiceOver action that lets go of the athlete the screen is locked on.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht mehr verfolgen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne plus suivre"
+          }
+        }
+      }
+    },
+    "Stopped following %@": {
+      "comment": "VoiceOver, as the reader lets go of the athlete a race being run's screen was locked on. The argument is the athlete.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ wird nicht mehr verfolgt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fin du suivi de %@"
           }
         }
       }

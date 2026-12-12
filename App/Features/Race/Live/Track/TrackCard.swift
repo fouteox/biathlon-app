@@ -4,8 +4,8 @@ import os
 
 /// Where everyone is on the course, above the standings: a dot for each athlete placed by
 /// `TrackEstimator` between the timing points, the ranges marked with how many shoot there. Where more
-/// ski together than a line's rows show apart, a numbered pill on that line; the leader and the
-/// favourite furthest along named above. A tap on a dot or a pill tells who it is and how sure their
+/// ski together than a line's rows show apart, a numbered pill on that line; the leader, the
+/// favourite furthest along and the athlete the screen is locked on (`LiveLock`) named above. A tap on a dot or a pill tells who it is and how sure their
 /// place is, « estimé · à 20 m près », in the line beneath, with a button that opens their sheet over the
 /// race (`openAthleteRace`).
 ///
@@ -211,6 +211,7 @@ private struct TrackCard: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openAthleteRace) private var open
+    @Environment(\.liveLock) private var lock
     @State private var selection: String?
     @State private var visible = false
 
@@ -340,7 +341,7 @@ private struct TrackCard: View {
                     let frame = model.frame(
                         form, at: paused ? .now : timeline.date, width: size.width,
                         lead: form == .unfolded ? TrackCardLabel.lead(laps: model.laps, in: context) : 0,
-                        selection: selection, glides: !reduceMotion && !paused
+                        selection: selection, locked: lock?.bib, glides: !reduceMotion && !paused
                     ) { text in
                         TrackCardLabel.size(of: text, women: women, in: context)
                     }

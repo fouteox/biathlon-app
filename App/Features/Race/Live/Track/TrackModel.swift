@@ -60,7 +60,7 @@ final class TrackModel {
         var previous: TrackFrame?
         var current: TrackFrame?
         var drawn: TrackFrame?
-        var estimate: (date: Date, width: CGFloat, lead: CGFloat, selection: String?)?
+        var estimate: (date: Date, width: CGFloat, lead: CGFloat, selection: String?, locked: String?)?
         let memory = TrackLabelMemory()
 
         /// Nothing drawn yet: the next frame draws the latest estimate at once, gliding from nothing.
@@ -255,12 +255,12 @@ final class TrackModel {
     /// stands for.
     func frame(
         _ form: TrackForm = .folded, at now: Date, width: CGFloat, lead: CGFloat = 0, selection: String?,
-        glides: Bool, measure: (TrackLabelText) -> CGSize
+        locked: String? = nil, glides: Bool, measure: (TrackLabelText) -> CGSize
     ) -> TrackFrame {
         guard let drawing = drawings[form] else { return TrackFrame() }
         let due = drawing.estimate.map { estimate in
             !(0..<Self.interval).contains(now.timeIntervalSince(estimate.date)) || estimate.width != width
-                || estimate.lead != lead || estimate.selection != selection
+                || estimate.lead != lead || estimate.selection != selection || estimate.locked != locked
         }
         if due ?? true {
             // From where the dots are drawn, unless the track changed under them.
@@ -270,7 +270,8 @@ final class TrackModel {
             let onTrack = placements.filter { !through.contains($0.key) }
             let leader = leader.flatMap { onTrack[$0]?.isRacing == true ? $0 : nil }
             let favorite = bestFavorite(in: placements)
-            let labelled = [leader, favorite, selection].compactMap(\.self).reduce(into: [String]()) { names, bib in
+            let labelled = [leader, favorite, locked, selection].compactMap(\.self).reduce(into: [String]()) {
+                names, bib in
                 if !names.contains(bib) { names.append(bib) }
             }
             let names = Dictionary(race.athletes.map { ($0.bib, $0.shortName ?? $0.name) }) { first, _ in first }
@@ -278,15 +279,15 @@ final class TrackModel {
             case .folded:
                 drawing.current = TrackFrame(
                     placements: onTrack, names: names, favorites: favorites, leader: leader, labelled: labelled,
-                    selection: selection, geometry: TrackGeometry(width: width, totalKm: totalKm),
+                    selection: selection, locked: locked, geometry: TrackGeometry(width: width, totalKm: totalKm),
                     previous: drawing.current, memory: drawing.memory, measure: measure)
             case .unfolded:
                 drawing.current = TrackFrame(
                     laps: onTrack, names: names, favorites: favorites, leader: leader, labelled: labelled,
-                    selection: selection, geometry: lapsGeometry(width: width, lead: lead),
+                    selection: selection, locked: locked, geometry: lapsGeometry(width: width, lead: lead),
                     previous: drawing.current, memory: drawing.memory, measure: measure)
             }
-            drawing.estimate = (now, width, lead, selection)
+            drawing.estimate = (now, width, lead, selection, locked)
         }
         let frame = shown(drawing, at: now, glides: glides, trimmed: false) ?? TrackFrame()
         drawing.drawn = frame

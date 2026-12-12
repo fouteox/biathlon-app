@@ -4,8 +4,8 @@ import UIKit
 
 /// Where the favourite's row stands on the list of a race being run, as the row and the list tell it,
 /// for the bar that stands in for it while it is off screen (`FavoriteInView`), and the tap that brings
-/// it back. The race order or the standings at the point held say who the favourite is: the best placed
-/// of the athletes the reader follows.
+/// it back. The race order or the standings at the point held say who the favourite is: the athlete the
+/// screen is locked on (`LiveLock`), else the best placed of the athletes the reader follows.
 @MainActor @Observable final class FavoriteSight {
     /// The window's coordinates, the only ones the list's rows and the list share: a row is drawn in a
     /// cell of the list's own, where the list's coordinate spaces, its scroll view's among them, don't
@@ -119,7 +119,8 @@ import UIKit
     }
 }
 
-/// The favourite as the bar shows them: their row's rank, who they are, and where they are now.
+/// The favourite as the bar shows them: their row's rank, who they are, and where they are now. Or the
+/// athlete the screen is locked on, who comes before the favourites (`locked`).
 struct FavoritePin: Equatable {
     /// The list's row their row is on: the standings or the race order, or those set aside below.
     enum Board: String, Hashable {
@@ -149,10 +150,14 @@ struct FavoritePin: Equatable {
     let gap: Duration?
     /// Whether the athlete is a woman, whom a status agrees with in French.
     let women: Bool
+    /// Whether the reader follows the athlete, whose name the line stars.
+    let favorite: Bool
+    /// Whether the screen is locked on the athlete, whom the line says it follows, and lets go of.
+    let locked: Bool
 
     init(
         _ athlete: LiveRace.Athlete, rank: Int?, gap: Duration? = nil, of race: LiveRace, on board: Board,
-        women: Bool
+        women: Bool, favorite: Bool = true, locked: Bool = false
     ) {
         bib = athlete.bib
         self.board = board
@@ -177,26 +182,37 @@ struct FavoritePin: Equatable {
             self.gap = nil
         }
         self.women = women
+        self.favorite = favorite
+        self.locked = locked
     }
 
-    /// Head to head, the best placed of `favorites` on `board`, the race order and those set aside.
-    static func best(in board: LiveRaceOrder.Board, of race: LiveRace, favorites: FavoriteSet, women: Bool) -> Self? {
-        guard let row = board.favorite(in: race, favorites: favorites),
+    /// Head to head, the athlete `locked` on, by bib, on `board`, the race order and those set aside;
+    /// else the best placed of `favorites` there.
+    static func best(
+        in board: LiveRaceOrder.Board, of race: LiveRace, favorites: FavoriteSet, locked: String? = nil, women: Bool
+    ) -> Self? {
+        let lockedRow = locked.flatMap { bib in (board.main + board.aside).first { $0.id == bib } }
+        guard let row = lockedRow ?? board.favorite(in: race, favorites: favorites),
             let athlete = race.athletes.first(where: { $0.bib == row.id })
         else { return nil }
         let gap = row.passing.flatMap { $0.behind > .zero ? $0.behind : nil }
         let on: Board = board.aside.contains { $0.id == row.id } ? .aside : .main
-        return FavoritePin(athlete, rank: row.rank, gap: gap, of: race, on: on, women: women)
+        return FavoritePin(
+            athlete, rank: row.rank, gap: gap, of: race, on: on, women: women, favorite: favorites.contains(athlete),
+            locked: lockedRow != nil)
     }
 
-    /// With an interval start, the best placed of `favorites` in `standings` at the point held: their
-    /// rank there.
-    static func best(in standings: HeldPointStandings, of race: LiveRace, favorites: FavoriteSet, women: Bool)
-        -> Self?
-    {
-        guard let row = standings.favorite(in: favorites) else { return nil }
+    /// With an interval start, the athlete `locked` on, by bib, in `standings` at the point held, else
+    /// the best placed of `favorites` there: their rank there.
+    static func best(
+        in standings: HeldPointStandings, of race: LiveRace, favorites: FavoriteSet, locked: String? = nil,
+        women: Bool
+    ) -> Self? {
+        let lockedRow = locked.flatMap { bib in standings.rows.first { $0.bib == bib } }
+        guard let row = lockedRow ?? standings.favorite(in: favorites) else { return nil }
         return FavoritePin(
-            row.standing.athlete, rank: row.rank, of: race, on: row.state == .aside ? .aside : .main, women: women)
+            row.standing.athlete, rank: row.rank, of: race, on: row.state == .aside ? .aside : .main, women: women,
+            favorite: favorites.contains(row.standing.athlete), locked: lockedRow != nil)
     }
 
     /// Where they are: "Shooting 2 · Lane 4", "Shooting 2 · +12.4", "Finish", "Did not finish", "Starts
@@ -231,11 +247,15 @@ struct FavoritePin: Equatable {
 /// (`openAthleteRace`), one on the arrow brings the row: VoiceOver reads the line as one element, whose
 /// actions bring the row too or open the athlete's profile. Where no sheet opens, the whole line brings
 /// the row, a hint saying so.
+///
+/// The athlete the screen is locked on has a mark beside their name, and a button that lets them go
+/// before the arrow, also offered as an action of the line, which VoiceOver begins with « suivi ».
 struct FavoriteLine: View {
     let pin: FavoritePin
     let side: FavoriteInView.Side
     let bring: () -> Void
     @Environment(\.openAthleteRace) private var open
+    @Environment(\.liveLock) private var lock
     @ScaledMetric(relativeTo: .headline) private var rankWidth = 36.0
 
     var body: some View {
@@ -251,7 +271,23 @@ struct FavoriteLine: View {
                 .buttonStyle(.plain)
                 .athleteRaceActions(name: pin.fullName, athleteID: pin.athleteID) { open(pin.bib) }
                 .accessibilityAction(named: Self.bringWords, bring)
+                .modifier(LockedLine(pin: pin, lock: lock))
                 .accessibilityIdentifier("favorite-bar")
+                if pin.locked, let lock {
+                    Button {
+                        lock.release(name: pin.name)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .symbolRenderingMode(.hierarchical)
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text.stopFollowing)
+                    .accessibilityIdentifier("lock-release")
+                }
                 Button(action: bring) {
                     arrow
                         .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
@@ -278,6 +314,7 @@ struct FavoriteLine: View {
                         "VoiceOver, the bar that stands in for the favorite's row of a race being run while the row is off screen: what a tap does."
                 )
             )
+            .modifier(LockedLine(pin: pin, lock: lock))
             .accessibilityIdentifier("favorite-bar")
         }
     }
@@ -314,8 +351,16 @@ struct FavoriteLine: View {
                 .frame(width: rankWidth, alignment: .leading)
             NationMark(code: pin.nation)
             VStack(alignment: .leading, spacing: 1) {
-                RowName(name: pin.name, highlighted: true)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    if pin.locked {
+                        Image(systemName: "scope")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tint)
+                            .accessibilityHidden(true)
+                    }
+                    RowName(name: pin.name, highlighted: pin.favorite)
+                }
+                .lineLimit(1)
                 HStack(spacing: 6) {
                     if !targetsBeside, let shooting = pin.shooting {
                         Targets(shooting: shooting, relay: pin.relay)
@@ -332,6 +377,26 @@ struct FavoriteLine: View {
                 Targets(shooting: shooting, relay: pin.relay)
                     .fixedSize()
             }
+        }
+    }
+}
+
+/// The line of the athlete the screen is locked on, for VoiceOver: « suivi » first, and an action that
+/// lets them go. Nothing for a favourite's.
+private struct LockedLine: ViewModifier {
+    let pin: FavoritePin
+    let lock: LiveLock?
+
+    func body(content: Content) -> some View {
+        if pin.locked, let lock {
+            content
+                .accessibilityLabel { label in
+                    Text(LocalizedStringResource.followed(women: pin.women))
+                    label
+                }
+                .accessibilityAction(named: Text.stopFollowing) { lock.release(name: pin.name) }
+        } else {
+            content
         }
     }
 }
