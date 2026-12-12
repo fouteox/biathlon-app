@@ -1,6 +1,7 @@
 // Minimal client for the undocumented biathlonresults.com API.
 
 import { archiveKey, bestEffort, isArchivedFinal, keep, type ArchiveBucket } from "./archive";
+import { correctNations, hasNationCorrections } from "./nations";
 import { NoSubrequestLeft, type SubrequestBudget } from "./subrequests";
 
 export const IBU_BASE_URL = "https://biathlonresults.com/modules/sportapi/api/";
@@ -116,7 +117,8 @@ export async function readIBU<T>(
 
 /**
  * Archives `bytes`, the IBU API's successful answer to `path?search`, final or not at `now`,
- * over `archived`, the answer the archive held, and returns its JSON.
+ * over `archived`, the answer the archive held, and returns its JSON: a race's results with their
+ * wrong nations corrected (src/nations.ts).
  */
 async function archiveAnswer(
   bucket: ArchiveBucket,
@@ -127,7 +129,12 @@ async function archiveAnswer(
   archived: R2Object | null,
   now: number,
 ): Promise<unknown> {
-  const body: unknown = JSON.parse(new TextDecoder().decode(bytes));
+  let body: unknown = JSON.parse(new TextDecoder().decode(bytes));
+  const raceId = search.get("RaceId");
+  if (path === "Results" && hasNationCorrections(raceId)) {
+    body = correctNations(raceId, body);
+    bytes = new TextEncoder().encode(JSON.stringify(body)).buffer as ArrayBuffer;
+  }
   await keep(bucket, archiveKey(path, search), bytes, isFinalAnswer(path, search, body, now), contentType, archived);
   return body;
 }

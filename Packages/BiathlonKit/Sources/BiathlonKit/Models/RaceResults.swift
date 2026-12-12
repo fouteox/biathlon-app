@@ -23,7 +23,7 @@ public struct RaceResults: Decodable, Sendable {
         isResult = try c.decodeIfPresent(Bool.self, forKey: .isResult) ?? false
         competition = try c.decodeIfPresent(Competition.self, forKey: .competition)
         event = try c.decodeIfPresent(BiathlonEvent.self, forKey: .event)
-        rows = try c.decodeIfPresent([ResultRow].self, forKey: .rows) ?? []
+        rows = (try c.decodeIfPresent([ResultRow].self, forKey: .rows) ?? []).filter { !$0.isEmptyPlaceholder }
     }
 
     /// For a relay, team rows only; otherwise every row.
@@ -51,6 +51,7 @@ public struct RaceResults: Decodable, Sendable {
 public struct ResultRow: Decodable, Identifiable, Hashable, Sendable {
     public var id: String { "\(teamID ?? "")-\(athleteID ?? name)-\(leg ?? 0)" }
 
+    /// The athlete's `IBUId`; `nil` for one the IBU's archives file under their placeholder.
     public let athleteID: String?
     /// The bib, as the live race writes it: a relay team's for its row, "3", and a leg's for theirs,
     /// "3-2".
@@ -69,6 +70,13 @@ public struct ResultRow: Decodable, Identifiable, Hashable, Sendable {
     public let behind: String?
     /// `DNF`, `DNS`, `DSQ`, `LAP`…
     public let irm: String?
+    /// A row of the placeholder without a name or a nation, which tells nothing.
+    let isEmptyPlaceholder: Bool
+
+    /// The `IBUId` the IBU's archives give « <HISTORICAL RECORD> », a placeholder rather than an
+    /// athlete: before the 1990s, the athletes it gave no ID, under their own name and nation, and
+    /// rows without either. Its profile lists every result filed under it, of many athletes.
+    static let placeholderID = "BT00000000000000"
 
     enum CodingKeys: String, CodingKey {
         case athleteID = "IBUId"
@@ -90,7 +98,8 @@ public struct ResultRow: Decodable, Identifiable, Hashable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        athleteID = try c.decodeIfPresent(String.self, forKey: .athleteID)
+        let id = try c.decodeIfPresent(String.self, forKey: .athleteID)
+        athleteID = id == Self.placeholderID ? nil : id
         bib = try c.decodeLooseString(forKey: .bib)
         isTeam = try c.decodeIfPresent(Bool.self, forKey: .isTeam) ?? false
         teamID = try c.decodeLooseString(forKey: .teamID)
@@ -105,6 +114,9 @@ public struct ResultRow: Decodable, Identifiable, Hashable, Sendable {
         totalTime = try c.decodeIfPresent(String.self, forKey: .totalTime)
         behind = try c.decodeIfPresent(String.self, forKey: .behind)
         irm = try c.decodeIfPresent(String.self, forKey: .irm)
+        isEmptyPlaceholder =
+            id == Self.placeholderID && name.trimmingCharacters(in: .whitespaces).isEmpty
+            && (nation ?? "").isEmpty
     }
 }
 

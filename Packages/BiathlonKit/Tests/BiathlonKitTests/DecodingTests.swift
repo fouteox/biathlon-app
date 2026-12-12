@@ -78,6 +78,16 @@ struct DecodingTests {
 
     /// `SportEvt` of `Results?RaceId=BT2526SWRLCP01SMRL`: the event the race belongs to.
     /// A relay's podium is of teams, not of their legs.
+    /// `Results?RaceId=BT8687SWRLCP01SMSP`, trimmed: an athlete with an ID, one the IBU filed under its
+    /// placeholder, and a row of the placeholder without a name or a nation.
+    @Test func thePlaceholderIsNoAthlete() throws {
+        let results: RaceResults = try fixture("results-placeholder")
+        #expect(results.rows.map(\.name) == ["PASSLER Johann", "IDANOVITCH Anatalij"])
+        #expect(results.rows.map(\.athleteID) == ["BTITA11808196101", nil])
+        #expect(results.rows.map(\.nation) == ["ITA", "URS"])
+        #expect(Set(results.rows.map(\.id)).count == 2)
+    }
+
     @Test func relayPodiumIsOfTeams() throws {
         let results: RaceResults = try fixture("relay-results")
         #expect(results.podium.map(\.name) == ["NORWAY"])
