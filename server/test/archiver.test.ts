@@ -632,6 +632,33 @@ describe("the archiver", { timeout: 15_000 }, () => {
     ]);
   });
 
+  it("neither reads nor indexes the IBU's placeholder, under which old results file athletes without an ID", async () => {
+    const answers = pastSeason();
+    answers[`Results?RaceId=${INDIVIDUAL}`] = results(11, 4, 0, [
+      { IBUId: "BTFRA1", IsTeam: false },
+      { IBUId: "BTNOR2", IsTeam: false, IRM: "DNS" },
+      { IBUId: "BT00000000000000", IsTeam: false, Name: "IDANOVITCH Anatalij", Nat: "URS" },
+    ]);
+    const requested = fakeIBU(answers);
+
+    await crawlAll(requested);
+
+    expect(requested.filter((key) => key.includes("BT00000000000000"))).toEqual([]);
+    expect((await archiver().athletes()).map((athlete) => athlete.id)).toEqual(["BTFRA1", "BTFRA3", "BTNOR2"]);
+  });
+
+  it("leaves out of the index the placeholder it indexed before", async () => {
+    await runInDurableObject(archiver(), async (_, state) => {
+      state.storage.sql.exec(
+        `INSERT INTO athletes (id, family_name, given_name, nation, results) VALUES
+           ('BT00000000000000', '<HISTORICAL RECORD>', '', 'IBU', 1110),
+           ('BTFRA1', 'MARTEL', 'Hugo', 'FRA', 1)`,
+      );
+    });
+
+    expect((await archiver().athletes()).map((athlete) => athlete.id)).toEqual(["BTFRA1"]);
+  });
+
   it("updates an athlete of this season each time it reads them again after a race", async () => {
     const start = NOW - 2 * DAY;
     const pursuit = `${EVENT}SWPU`;

@@ -20,6 +20,7 @@ import {
 import { isPurpose, issueChallenge } from "./challenges";
 import { courseRoute } from "./courses";
 import { authorize, pruneKeys, registerKey } from "./keys";
+import { correctNations, hasNationCorrections } from "./nations";
 import type { RaceStatus } from "./ibu";
 import { channelFor, pruneChannels } from "./live";
 import { TV_COVERAGE } from "./tvCoverage";
@@ -216,7 +217,13 @@ async function archivedIBU(request: Request, url: URL, env: Env, ctx: ExecutionC
 
   const archived = await env.IBU_ARCHIVE.get(archiveKey(path, url.searchParams));
   if (!archived) return new Response("Not found", { status: 404 });
-  const response = archivedResponse(archived, { "cache-control": `public, max-age=${ttl}` });
+  const headers = { "cache-control": `public, max-age=${ttl}` };
+  const raceId = url.searchParams.get("RaceId");
+  // The archive kept some before their nations were corrected at import: corrected here too.
+  const response =
+    path === "Results" && hasNationCorrections(raceId)
+      ? json(correctNations(raceId, await archived.json()), 200, headers)
+      : archivedResponse(archived, headers);
   ctx.waitUntil(cache.put(cacheKey, response.clone()));
   return response;
 }

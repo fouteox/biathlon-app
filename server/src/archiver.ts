@@ -26,6 +26,7 @@ import {
   type IBUEvent,
 } from "./ibu";
 import { archiveKey } from "./archive";
+import { PLACEHOLDER_ATHLETE_ID } from "./nations";
 import { NoSubrequestLeft, SubrequestBudget } from "./subrequests";
 
 /** The one archiver's name (`getByName`). */
@@ -268,12 +269,16 @@ export class IBUArchiver extends DurableObject<Env> {
     void ctx.blockConcurrencyWhile(async () => migrate(ctx.storage.sql));
   }
 
-  /** Every athlete indexed, by id. */
+  /**
+   * Every athlete indexed, by id, but the IBU's placeholder, which the archiver indexed before it
+   * left it out.
+   */
   athletes(): IndexedAthlete[] {
     return this.ctx.storage.sql
       .exec<IndexedAthlete>(
         `SELECT id, family_name AS familyName, given_name AS givenName, nation, results
-         FROM athletes ORDER BY id`,
+         FROM athletes WHERE id <> ? ORDER BY id`,
+        PLACEHOLDER_ATHLETE_ID,
       )
       .toArray();
   }
@@ -450,7 +455,7 @@ class Crawl {
     const failed = await this.readAll(analyses.map((TypeId) => ["AnalyticResults", { RaceId: race, TypeId }]));
 
     for (const row of results.Results ?? []) {
-      if (row.IsTeam === true || !row.IBUId) continue;
+      if (row.IsTeam === true || !row.IBUId || row.IBUId === PLACEHOLDER_ATHLETE_ID) continue;
       if (!current) this.add(`athlete:${row.IBUId}`, priority);
       else if (final) this.reopen(`athlete:${row.IBUId}`, 0, this.now + ATHLETE_REFRESH_DELAY_MS, race);
       else this.add(`athlete:${row.IBUId}`, 0);
