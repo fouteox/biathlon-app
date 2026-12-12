@@ -28,9 +28,6 @@ public struct RaceHighlight: Hashable, Sendable, Identifiable {
     /// When it happened, as the race tells it: the athlete leaving the range, or crossing the line
     /// from their own start in an interval start; failing that, when the race told it (`updatedAt`).
     public let date: Date?
-    /// The athlete's race time then, when the race tells it: at the way out of the range, or the
-    /// finish. Of highlights as dated, the earlier happened first.
-    let raceTime: Duration?
 
     /// Whether it is a shooting with no target left standing.
     public var isClean: Bool {
@@ -54,45 +51,52 @@ extension LiveRace {
             (point: point, gaps: Dictionary(standings(at: point).map { ($0.id, $0.gap) }) { first, _ in first })
         }
         let shootingPoints = points.filter { $0.kind == .shooting }
-        var found: [(highlight: RaceHighlight, order: Int)] = []
+        var found: [(highlight: RaceHighlight, key: (Date, Duration, Int, Int))] = []
         for (order, athlete) in athletes.enumerated() {
+            // The athlete's highlights in race order, each with when the race tells it happened.
+            var theirs: [(highlight: RaceHighlight, date: Date?, time: Duration?)] = []
             let leg = LiveRace.Bib(athlete.bib).leg
             // A leg's ways out of the range, as its shootings count them: from 1 in their leg.
             let wayOuts = leg.map { leg in shootingPoints.filter { $0.leg == leg } } ?? shootingPoints
-            func highlight(_ kind: RaceHighlight.Kind, id: String, date: Date?, time: Duration?) -> RaceHighlight {
+            func highlight(_ kind: RaceHighlight.Kind, id: String, date: Date?) -> RaceHighlight {
                 RaceHighlight(
                     id: "\(athlete.bib)/\(id)", bib: athlete.bib, athleteID: athlete.athleteID, name: athlete.name,
                     shortName: athlete.shortName, nation: athlete.nation, leg: leg, kind: kind,
-                    date: date ?? updatedAt, raceTime: time)
+                    date: date ?? updatedAt)
             }
             for (index, shooting) in athlete.shootings.enumerated() {
                 guard let result = shooting.result(relay: relay) else { continue }
                 let wayOut = wayOuts.indices.contains(index) ? athlete.passing(at: wayOuts[index]) : nil
-                found.append(
+                let date = shooting.done ? shooting.departure : nil
+                theirs.append(
                     (
                         highlight(
                             .shooting(number: index + 1, misses: result.misses, spares: result.spares),
-                            id: "shooting\(index + 1)", date: shooting.done ? shooting.departure : nil,
-                            time: wayOut?.time), order
+                            id: "shooting\(index + 1)", date: date), date, wayOut?.time
                     ))
             }
             for finish in finishes {
                 guard let passing = athlete.passing(at: finish.point) else { continue }
-                found.append(
+                let date = athlete.start.map { $0 + TimeInterval(passing.time.milliseconds) / 1_000 }
+                theirs.append(
                     (
                         highlight(
                             .finish(rank: passing.rank, gap: finish.gaps[athlete.bib] ?? nil),
-                            id: "finish/\(finish.point.id)",
-                            date: athlete.start.map { $0 + TimeInterval(passing.time.milliseconds) / 1_000 },
-                            time: passing.time), order
+                            id: "finish/\(finish.point.id)", date: date), date, passing.time
                     ))
             }
+            // One the race doesn't date, nor time, happened before the athlete's next that it does: sorted
+            // as that one, before it, so that an athlete's highlights keep their race order.
+            var next: (date: Date?, time: Duration?) = (nil, nil)
+            var keys: [(Date, Duration, Int, Int)] = []
+            for (index, told) in theirs.enumerated().reversed() {
+                next = (told.date ?? next.date, told.time ?? next.time)
+                keys.append(
+                    (next.date ?? updatedAt ?? .distantFuture, next.time ?? .seconds(Int64.max), order, index))
+            }
+            found += zip(theirs.map(\.highlight), keys.reversed()).map { ($0, $1) }
         }
-        return found.sorted { a, b in
-            let left = (a.highlight.date ?? .distantFuture, a.highlight.raceTime ?? .seconds(Int64.max), a.order)
-            let right = (b.highlight.date ?? .distantFuture, b.highlight.raceTime ?? .seconds(Int64.max), b.order)
-            return left < right
-        }.map(\.highlight)
+        return found.sorted { $0.key < $1.key }.map(\.highlight)
     }
 
     /// The highlights the race tells that `old`, the race before an update, didn't: in the order they

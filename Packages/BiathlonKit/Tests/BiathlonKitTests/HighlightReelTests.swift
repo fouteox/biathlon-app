@@ -491,4 +491,78 @@ struct HighlightReelTests {
         }
         #expect(shown == queued.map(\.id))
     }
+
+    // MARK: Review
+
+    /// A dwell shortened mid-highlight skips none: the one showing gives way at once if it has shown
+    /// that long already, else at its new end; the others follow at the new dwell.
+    @Test func aShorterDwellSkipsNone() {
+        let favorites = FavoriteSet(athleteIDs: [], nations: ["FRA"])
+        let now = Self.start
+        for shortenedAfter: TimeInterval in [1, 3] {
+            var reel = HighlightReel()
+            reel.note(Self.race(Self.athlete("1"), Self.athlete("2"), Self.athlete("3")), favorites: favorites, at: now)
+            reel.note(Self.leftTheRange(), favorites: favorites, at: now)
+            var shown: [String] = []
+            var date = now
+            while let showing = reel.showing(at: date) {
+                if shown.last != showing.bib { shown.append(showing.bib) }
+                date += 0.25
+                if date == now + shortenedAfter { reel.setDwell(1.5, at: date) }
+            }
+            #expect(shown == ["3", "1", "2"], "shortened after \(shortenedAfter) s")
+            #expect(date == now + max(shortenedAfter, 1.5) + 3)
+        }
+    }
+
+    /// A dwell of none, or of no time, is no dwell: the standard one instead, as `setDwell` refuses it.
+    @Test func aDwellOfNoneIsRefused() {
+        for dwell: TimeInterval in [0, -1, .nan, .infinity] {
+            #expect(HighlightReel(dwell: dwell).dwell == HighlightReel.standardDwell)
+            var reel = HighlightReel(dwell: 2)
+            reel.setDwell(dwell, at: Self.start)
+            #expect(reel.dwell == 2)
+        }
+    }
+
+    /// A relay known from its results alone has a row per team, without its athletes: the results
+    /// tell its legs, through which the team is followed, as the results' favourites are.
+    @Test func aRelayTeamIsFollowedThroughItsLegs() throws {
+        let results = try DecodingTests().fixture("relay-results", as: RaceResults.self)
+        let race = try LiveRaceTests.fixture().fromResults[1].update
+        let before = LiveRace(
+            points: race.points,
+            athletes: race.athletes.map { $0.replacing(irm: nil, outAt: nil, passings: [], shootings: []) })
+        // Uldal runs Norway's first leg; Norway, bib 1, isn't followed.
+        let favorites = FavoriteSet(athleteIDs: ["BTNOR00000000001"], nations: [])
+        var without = HighlightReel()
+        without.note(before, favorites: favorites, at: Self.start)
+        #expect(without.note(race, favorites: favorites, at: Self.start + 1).isEmpty)
+        var reel = HighlightReel()
+        reel.note(before, favorites: favorites, results: results, at: Self.start)
+        let queued = reel.note(race, favorites: favorites, results: results, at: Self.start + 1)
+        #expect(!queued.isEmpty)
+        #expect(Set(queued.map(\.bib)) == ["1"])
+    }
+
+    /// Neither dated nor timed, as from the results, a team's last shooting and its finish told
+    /// together keep their race order: the shooting first.
+    @Test func undatedHighlightsKeepTheirRaceOrder() throws {
+        let race = try LiveRaceTests.fixture().fromResults[1].update
+        let norway = try RaceReplayTests.athlete("1", in: race)
+        let before = LiveRace(
+            points: race.points,
+            athletes: [
+                norway.replacing(irm: nil, outAt: nil, passings: [], shootings: Array(norway.shootings.prefix(1)))
+            ])
+        let after = LiveRace(points: race.points, athletes: [norway], updatedAt: Self.start)
+        #expect(after.highlights(since: before).map(\.id) == ["1/shooting2", "1/finish/finish"])
+        // So too one at a time, its finish dated from its start, its shootings not.
+        let timed = LiveRace.Athlete(
+            bib: "4", athleteID: "ID4", name: "ATHLETE 4", shortName: nil, nation: "FRA", start: Self.start - 1_800,
+            passings: [.init(point: "F", time: .seconds(1_500), rank: 1, behind: .zero)],
+            shootings: [.init(penalties: 1, done: true), .init(penalties: 0, done: true)])
+        #expect(
+            Self.race(timed, at: Self.start).highlights().map(\.id) == ["4/shooting1", "4/shooting2", "4/finish/F"])
+    }
 }

@@ -29,21 +29,29 @@ public struct HighlightReel: Hashable, Sendable {
     /// The bib locked on at the last `note`.
     private var locked: String?
 
+    /// Each highlight showing for `dwell`, the standard one unless positive.
     public init(dwell: TimeInterval = standardDwell) {
-        self.dwell = dwell
+        self.dwell = Self.isValid(dwell) ? dwell : Self.standardDwell
     }
+
+    /// Whether a highlight can show for `dwell`: a time, longer than none.
+    private static func isValid(_ dwell: TimeInterval) -> Bool { dwell > 0 && dwell.isFinite }
 
     /// Notes `race` at `now`, and queues the highlights it tells that no race before did, of the
     /// reader's `favorites` and of the athlete `locked` on, by bib: the latter's first. Returns those
     /// queued, in the order they happened.
+    ///
+    /// `results`, the race's results, tell a relay team's legs, which a race known from its results
+    /// alone doesn't: a team is followed through any of them, as the results' favourites are
+    /// (`RaceResults.isFavorite(_:in:)`).
     ///
     /// `jumps` are the reader's jumps through a replay the race is as of (`ReplaySession.jumps`): at
     /// another, the queue empties, and the race is the first again, as a screen opened then sees it.
     /// `relay` is whether the race is a relay, as its format tells; `nil` reads it from the race.
     @discardableResult
     public mutating func note(
-        _ race: LiveRace, favorites: FavoriteSet, locked: String? = nil, jumps: Int = 0, relay: Bool? = nil,
-        at now: Date
+        _ race: LiveRace, favorites: FavoriteSet, results: RaceResults? = nil, locked: String? = nil, jumps: Int = 0,
+        relay: Bool? = nil, at now: Date
     ) -> [RaceHighlight] {
         if jumps != self.jumps {
             self.jumps = jumps
@@ -61,7 +69,10 @@ public struct HighlightReel: Hashable, Sendable {
             watching = true
             return []
         }
-        let followed = Set(race.athletes.filter { favorites.contains($0) }.map(\.bib))
+        let teams = results.map { results in
+            results.standings.filter { $0.isTeam && results.isFavorite($0, in: favorites) }.compactMap(\.bib)
+        }
+        let followed = Set(race.athletes.filter { favorites.contains($0) }.map(\.bib) + (teams ?? []))
         let queued = fresh.filter { followed.contains($0.bib) || locked.map($0.isOf) ?? false }
         if queue.isEmpty, !queued.isEmpty { headStart = now }
         queue += queued
@@ -77,12 +88,16 @@ public struct HighlightReel: Hashable, Sendable {
         headStart = queue.isEmpty ? nil : start + dwell * TimeInterval(done)
     }
 
-    /// Shows each highlight from `now` on for `dwell`, the one showing as well, from when it began:
-    /// shorter, as when a replay plays faster, to catch up with the race without dropping any.
+    /// Shows each highlight from `now` on for `dwell`, a positive one, the one showing as well, from
+    /// when it began: shorter, to catch up with the race without dropping any. The one showing that
+    /// has shown that long already gives way to the next at `now`.
     public mutating func setDwell(_ dwell: TimeInterval, at now: Date) {
-        guard dwell > 0, dwell != self.dwell else { return }
+        guard Self.isValid(dwell), dwell != self.dwell else { return }
         advance(to: now)
         self.dwell = dwell
+        guard let start = headStart, start + dwell <= now else { return }
+        queue.removeFirst()
+        headStart = queue.isEmpty ? nil : now
     }
 
     /// The highlight showing at `now`, `nil` once the queue is empty.
