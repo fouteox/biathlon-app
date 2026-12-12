@@ -135,17 +135,6 @@ export function loopOf(course: Course, km: number): CourseLoop | undefined {
   return nearest && Math.abs(nearest.km - km) <= 0.25 ? nearest : undefined;
 }
 
-/**
- * Where a point of the race falls: the laps done before it and its metres into the next, from the
- * `MetersFromStart` the IBU's live feed gives each point, which counts every lap at its nominal
- * length (the range's entry of a 2.5 km loop's second lap at 4870 m, 2370 m into it).
- */
-export function lapPosition(loop: CourseLoop, metresFromStart: number): { lap: number; metres: number } {
-  const nominal = loop.km * 1000;
-  const lap = Math.max(Math.floor(metresFromStart / nominal), 0);
-  return { lap, metres: metresFromStart - lap * nominal };
-}
-
 /** Metres along the trace of a point `metres` into the lap by the nominal length, stretched to the trace's. */
 function alongTrace(loop: CourseLoop, metres: number): number {
   return Math.min(Math.max(metres, 0), loop.km * 1000) * (loop.length / (loop.km * 1000));
@@ -159,28 +148,6 @@ export function heightAt(loop: CourseLoop, metres: number): number {
   const end = Math.min(start + loop.step, loop.length);
   const fraction = end > start ? (along - start) / (end - start) : 0;
   return loop.heights[index]! + (loop.heights[index + 1]! - loop.heights[index]!) * fraction;
-}
-
-/**
- * The metres climbed and descended between two points of a lap, `from` and `to` metres into it by
- * the nominal length: what the app weighs the time between two timing points with. A step the
- * points cut counts for the share of it they cover.
- */
-export function reliefBetween(loop: CourseLoop, from: number, to: number): { climb: number; descent: number } {
-  const start = alongTrace(loop, from);
-  const end = alongTrace(loop, to);
-  let climb = 0;
-  let descent = 0;
-  for (let index = 0; index < loop.climbs.length; index++) {
-    const stepStart = index * loop.step;
-    const stepEnd = Math.min(stepStart + loop.step, loop.length);
-    const covered = Math.min(end, stepEnd) - Math.max(start, stepStart);
-    if (covered <= 0) continue;
-    const share = covered / (stepEnd - stepStart);
-    climb += loop.climbs[index]! * share;
-    descent += loop.descents[index]! * share;
-  }
-  return { climb, descent };
 }
 
 /** How long the app may keep the courses: they change only with a deploy. */

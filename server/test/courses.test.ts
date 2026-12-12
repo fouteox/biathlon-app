@@ -1,17 +1,7 @@
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
-import {
-  COURSES,
-  courseOf,
-  courseRoute,
-  heightAt,
-  lapPosition,
-  loopKm,
-  loopOf,
-  reliefBetween,
-  type CourseLoop,
-} from "../src/courses";
+import { COURSES, courseOf, courseRoute, heightAt, loopKm, loopOf } from "../src/courses";
 import worker from "../src/index";
 
 // Event and Competition Rules, 1.4.10: a loop's total climb by its length, and for every loop a
@@ -163,18 +153,6 @@ describe("loopOf", () => {
   });
 });
 
-describe("lapPosition", () => {
-  // The IBU's live feed for a sprint of 3 × 2.5 km: the range's entry at 2370 m and 4870 m, the
-  // point after it at 5000 m.
-  it("places a point of the race in its lap, counted at the nominal length", () => {
-    const loop = hochfilzen();
-    expect(lapPosition(loop, 400)).toEqual({ lap: 0, metres: 400 });
-    expect(lapPosition(loop, 2370)).toEqual({ lap: 0, metres: 2370 });
-    expect(lapPosition(loop, 4870)).toEqual({ lap: 1, metres: 2370 });
-    expect(lapPosition(loop, 5000)).toEqual({ lap: 2, metres: 0 });
-  });
-});
-
 describe("heightAt", () => {
   it("reads the heights at the lap's start and end, stretched to the trace", () => {
     const loop = hochfilzen();
@@ -190,55 +168,6 @@ describe("heightAt", () => {
     expect(heightAt(loop, midway)).toBeCloseTo((loop.heights[0]! + loop.heights[1]!) / 2, 6);
     expect(heightAt(loop, -10)).toBe(loop.heights[0]);
     expect(heightAt(loop, 99_999)).toBeCloseTo(loop.heights.at(-1)!, 6);
-  });
-});
-
-describe("reliefBetween", () => {
-  const SPLITS = [0, 400, 700, 1000, 1500, 1900, 2370, 2500];
-
-  it("gives a whole lap the loop's climb and descent", () => {
-    const loop = hochfilzen();
-    const lap = reliefBetween(loop, 0, loop.km * 1000);
-    expect(lap.climb).toBeCloseTo(sum(loop.climbs), 6);
-    expect(lap.descent).toBeCloseTo(sum(loop.descents), 6);
-  });
-
-  it("adds up between consecutive timing points", () => {
-    const loop = hochfilzen();
-    const legs = SPLITS.slice(1).map((to, index) => reliefBetween(loop, SPLITS[index]!, to));
-    expect(sum(legs.map((leg) => leg.climb))).toBeCloseTo(sum(loop.climbs), 6);
-    expect(sum(legs.map((leg) => leg.descent))).toBeCloseTo(sum(loop.descents), 6);
-  });
-
-  it("climbs at least the height gained, bumps between heights included", () => {
-    const loop = hochfilzen();
-    for (const [index, to] of SPLITS.slice(1).entries()) {
-      const from = SPLITS[index]!;
-      const { climb, descent } = reliefBetween(loop, from, to);
-      const gain = heightAt(loop, to) - heightAt(loop, from);
-      // A cut step counts for its share of its climb, not for the heights it is cut at.
-      expect(climb).toBeGreaterThanOrEqual(gain - 0.5);
-      expect(descent).toBeGreaterThanOrEqual(-gain - 0.5);
-    }
-  });
-
-  it("counts a step cut by the points for the share it covers", () => {
-    const loop: CourseLoop = {
-      km: 0.1,
-      length: 100,
-      step: 50,
-      heights: [0, 4, 0],
-      climbs: [6, 1],
-      descents: [2, 5],
-      climb: 7,
-      heightDifference: 4,
-      maxClimb: 4,
-      maxGrade: 10,
-      verified: false,
-    };
-    expect(reliefBetween(loop, 25, 75)).toEqual({ climb: 3.5, descent: 3.5 });
-    expect(reliefBetween(loop, 0, 100)).toEqual({ climb: 7, descent: 7 });
-    expect(reliefBetween(loop, 60, 60)).toEqual({ climb: 0, descent: 0 });
   });
 });
 
