@@ -173,9 +173,9 @@ enum TrackWords {
         let counts: [String] =
             switch form {
             case .folded:
-                (model.current(.folded)?.packs ?? []).sorted { $0.minX < $1.minX }.map { pack in
+                model.packs.counts.map { count in
                     String(
-                        localized: "\(pack.members.count) in a pack",
+                        localized: "\(count) in a pack",
                         comment: "For VoiceOver, on the live track: how many ski together, the count on their pill.")
                 }
             case .unfolded:

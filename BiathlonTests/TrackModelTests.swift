@@ -1,6 +1,7 @@
 import BiathlonKit
 import CoreGraphics
 import Foundation
+import Observation
 import Testing
 
 @testable import Biathlon
@@ -163,12 +164,9 @@ struct TrackModelTests {
         }
     }
 
-    /// Unfolded, more skiing together than a lap's rows show apart make a pack on that lap's line, as on
-    /// the folded one: a pill on the second lap's line, the leader, the favourite and the athlete tapped
-    /// still dots on its top row, their names clear of it, the others hidden in it, where a tap still
-    /// finds one.
-    @Test func packsADenseGroupOnItsLapsLine() throws {
-        let model = try Self.model()
+    /// Seven athletes side by side on the second lap, more than a line's rows show apart: a pack,
+    /// folded or unfolded.
+    static func denseGroup() throws -> LiveRace {
         let start = Int64((Self.now.timeIntervalSince1970 - 400) * 1_000)
         let athletes = (1...7).map { bib in
             """
@@ -196,6 +194,16 @@ struct TrackModelTests {
             """
         var race = try JSONDecoder().decode(LiveRace.self, from: Data(json.utf8))
         race.updatedAt = Self.now
+        return race
+    }
+
+    /// Unfolded, more skiing together than a lap's rows show apart make a pack on that lap's line, as on
+    /// the folded one: a pill on the second lap's line, the leader, the favourite and the athlete tapped
+    /// still dots on its top row, their names clear of it, the others hidden in it, where a tap still
+    /// finds one.
+    @Test func packsADenseGroupOnItsLapsLine() throws {
+        let model = try Self.model()
+        let race = try Self.denseGroup()
         model.update(race, favorites: FavoriteSet(athleteIDs: [], nations: ["FRA"]), at: Self.now)
         let frame = model.frame(.unfolded, at: Self.now, width: 330, lead: 40, selection: "6", glides: false) { _ in
             CGSize(width: 60, height: 16)
@@ -236,6 +244,42 @@ struct TrackModelTests {
         }
         let folded = TrackWords.summary(of: model, placements: placements, selection: nil, women: false)
         #expect(!folded.contains(String(localized: "\(1) on lap \(1)")), "\(folded)")
+    }
+
+    /// Folded, VoiceOver hears how many each pill stands for as soon as the track draws it: words read
+    /// before, as the card's are after a jump through a paused replay, are read anew then, since
+    /// nothing else would draw the card again while the track stands still.
+    @Test func tellsAPackOnceDrawnToWordsReadBefore() throws {
+        let model = try Self.model()
+        model.update(
+            try Self.denseGroup(), favorites: FavoriteSet(athleteIDs: [], nations: ["FRA"]), jumps: 1, at: Self.now)
+        let placements = model.placements(at: Self.now)
+        let told = Told()
+        let before = withObservationTracking {
+            TrackWords.summary(of: model, placements: placements, selection: nil, women: false)
+        } onChange: {
+            told.raise()
+        }
+        #expect(model.packs.counts.isEmpty, "\(before)")
+
+        _ = model.frame(at: Self.now, width: 330, selection: nil, glides: false) { _ in CGSize(width: 60, height: 16) }
+        let count = try #require(model.packs.counts.first)
+        #expect(model.packs.counts == model.current(.folded)?.packs.map(\.members.count))
+        #expect(told.raised, "The words read before the pack was drawn weren't read anew")
+        let after = TrackWords.summary(of: model, placements: placements, selection: nil, women: false)
+        #expect(after.contains(String(localized: "\(count) in a pack")), "\(after)")
+
+        // Drawn again, the same pill: nothing to read anew.
+        let again = Told()
+        _ = withObservationTracking {
+            model.packs.counts
+        } onChange: {
+            again.raise()
+        }
+        _ = model.frame(at: Self.now + 1, width: 330, selection: nil, glides: false) { _ in
+            CGSize(width: 60, height: 16)
+        }
+        #expect(!again.raised, "The words read anew for the same pill")
     }
 
     /// Once a frame is drawn, a race that puts the athlete on the range is told at once, the count
@@ -368,4 +412,14 @@ struct TrackModelTests {
         let summary = TrackWords.summary(of: model, placements: placements, selection: "2", women: false)
         #expect(summary.hasPrefix("TWO B., "), "\(summary)")
     }
+}
+
+/// Whether an observation saw a change, from whichever thread it tells it on.
+private nonisolated final class Told: @unchecked Sendable {
+    private let lock = NSLock()
+    private var seen = false
+
+    var raised: Bool { lock.withLock { seen } }
+
+    func raise() { lock.withLock { seen = true } }
 }
