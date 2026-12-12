@@ -1578,6 +1578,23 @@
         }
       }
     },
+    "Bib %@": {
+      "comment": "In the sheet of an athlete of a race being run: their bib, \"12\" or a relay leg's \"3-2\".",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startnummer %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dossard %@"
+          }
+        }
+      }
+    },
     "Calendar": {
       "localizations": {
         "de": {
@@ -3174,6 +3191,23 @@
         }
       }
     },
+    "Not in this race": {
+      "comment": "In the sheet of an athlete of a race being run, once the race no longer lists them.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht in diesem Rennen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Absent de cette course"
+          }
+        }
+      }
+    },
     "Not ranked": {
       "localizations": {
         "de": {
@@ -3287,6 +3321,23 @@
         }
       }
     },
+    "On the range": {
+      "comment": "In the sheet of an athlete of a race being run: a shooting under way.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Am Schießstand"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Au tir"
+          }
+        }
+      }
+    },
     "On the track": {
       "comment": "Header of the live track, where every athlete is on the course.",
       "localizations": {
@@ -3333,6 +3384,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sur une ligne"
+          }
+        }
+      }
+    },
+    "Open %@'s race": {
+      "comment": "VoiceOver, an action on an athlete's line in a race being run: opens their sheet, their race as it goes. The argument is the athlete.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rennen von %@ live öffnen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir le direct de %@"
           }
         }
       }
@@ -3616,6 +3684,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ordre de course"
+          }
+        }
+      }
+    },
+    "Range time %@": {
+      "comment": "In the sheet of an athlete of a race being run: the time from a range's entry to its exit. The argument is the time: 28.4, 1:02.3.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schießstandzeit %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temps au pas de tir %@"
+          }
+        }
+      }
+    },
+    "Rank %lld": {
+      "comment": "In the sheet of an athlete of a race being run: their rank now, or at a point they passed.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Platz %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rang %lld"
           }
         }
       }
@@ -4008,6 +4110,23 @@
         }
       }
     },
+    "Shootings": {
+      "comment": "In the sheet of an athlete of a race being run: their shootings.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schießeinlagen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tirs"
+          }
+        }
+      }
+    },
     "Show the range": {
       "comment": "VoiceOver, the button over the standings of a race being run that shows who is on the range above them.",
       "localizations": {
@@ -4038,6 +4157,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Afficher le classement : %1$@, %2$@"
+          }
+        }
+      }
+    },
+    "Show their row in the list": {
+      "comment": "VoiceOver, the arrow of the bar that stands in for the favorite's row of a race being run while the row is off screen, or an action of the bar: brings the row into view.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeile in der Liste anzeigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher sa ligne dans la liste"
           }
         }
       }
@@ -4726,6 +4862,23 @@
         }
       }
     },
+    "Timing points": {
+      "comment": "In the sheet of an athlete of a race being run: the points they passed.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messpunkte"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Points de passage"
+          }
+        }
+      }
+    },
     "Track, one dot per athlete": {
       "comment": "For VoiceOver, the live track, a drawing of the course.",
       "localizations": {
@@ -4952,6 +5105,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Version"
+          }
+        }
+      }
+    },
+    "View %@'s profile": {
+      "comment": "VoiceOver, an action on an athlete's line in a race being run: opens their profile. The argument is the athlete.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profil von %@ anzeigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voir la fiche de %@"
+          }
+        }
+      }
+    },
+    "View profile": {
+      "comment": "In the sheet of an athlete of a race being run: opens their profile.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profil anzeigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voir la fiche"
           }
         }
       }

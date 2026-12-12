@@ -6,7 +6,8 @@ import os
 /// `TrackEstimator` between the timing points, the ranges marked with how many shoot there. Where more
 /// ski together than a line's rows show apart, a numbered pill on that line; the leader and the
 /// favourite furthest along named above. A tap on a dot or a pill tells who it is and how sure their
-/// place is, « estimé · à 20 m près », in the line beneath.
+/// place is, « estimé · à 20 m près », in the line beneath, with a button that opens their sheet over the
+/// race (`openAthleteRace`).
 ///
 /// Folded, as the screen opens, the whole leg on one short line. The button in the header unfolds it to
 /// a line for each lap, each athlete on theirs, with what the marks mean beneath. The card grows under
@@ -209,6 +210,7 @@ private struct TrackCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.openAthleteRace) private var open
     @State private var selection: String?
     @State private var visible = false
 
@@ -372,6 +374,26 @@ private struct TrackCard: View {
                 .accessibilityHidden(athlete == nil)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // The athlete tapped's sheet, over the race; its room kept as the button beside's.
+            if let open {
+                ZStack {
+                    Image(systemName: "info.circle")
+                        .hidden()
+                        .accessibilityHidden(true)
+                    if let athlete {
+                        Button {
+                            open(athlete.bib)
+                        } label: {
+                            Image(systemName: "info.circle")
+                                .symbolRenderingMode(.hierarchical)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(Text.openAthleteRace(athlete.name))
+                        .accessibilityIdentifier("track-open")
+                    }
+                }
+                .font(.title3)
+            }
             // Its room kept, the button there only for an athlete tapped: a button hidden would still
             // be found, and read as the sheet's own "Close".
             ZStack {

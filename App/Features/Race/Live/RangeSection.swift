@@ -25,7 +25,7 @@ struct RangeSection: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(athletes) { athlete in
-                    AthleteLink(id: athlete.athleteID, name: athlete.name) {
+                    RangeAthleteLink(athlete: athlete) {
                         RangeLine(athlete: athlete, highlighted: favorites.contains(athlete), relay: relay)
                     }
                 }
@@ -36,6 +36,37 @@ struct RangeSection: View {
             } else {
                 Text("Range")
             }
+        }
+    }
+}
+
+/// A line of the range that opens the athlete's sheet over the race (`openAthleteRace`), VoiceOver's
+/// actions opening the sheet or their profile; outside a race's screen, their profile, as before.
+private struct RangeAthleteLink<Label: View>: View {
+    let athlete: LiveRace.Athlete
+    @ViewBuilder let label: Label
+    @Environment(\.openAthleteRace) private var open
+
+    var body: some View {
+        if let open {
+            Button {
+                open(athlete.bib)
+            } label: {
+                // A chevron at its end, as the standings' rows and the links it stood for have.
+                HStack(spacing: 8) {
+                    label
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .athleteRaceActions(name: athlete.name, athleteID: athlete.athleteID) { open(athlete.bib) }
+            .accessibilityIdentifier("range-athlete")
+        } else {
+            AthleteLink(id: athlete.athleteID, name: athlete.name) { label }
         }
     }
 }

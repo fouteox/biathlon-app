@@ -135,6 +135,9 @@ struct FavoritePin: Equatable {
     let rank: Int?
     let nation: String?
     let name: String
+    /// The athlete's IBU ID and full name, for their profile: none for a relay team.
+    let athleteID: String?
+    let fullName: String
     let whereabouts: LiveRace.Whereabouts
     /// The shooting under way while they shoot, if the source tells its shots or its targets.
     let shooting: LiveRace.Shooting?
@@ -156,6 +159,8 @@ struct FavoritePin: Equatable {
         self.rank = rank
         nation = athlete.nation
         name = athlete.shortName ?? athlete.name
+        athleteID = athlete.athleteID
+        fullName = athlete.name
         let whereabouts = race.whereabouts(of: athlete)
         self.whereabouts = whereabouts
         relay = LiveRaceOrder.isRelay(race)
@@ -222,38 +227,82 @@ struct FavoritePin: Equatable {
 
 /// The favourite on two lines, as their row shows them: the rank and the flag, the name over where they
 /// are, the targets beside while they shoot, or under the name once the text is too large for them
-/// there; then an arrow toward the row. A button that brings the row, which VoiceOver reads as one
-/// element, a hint saying what it does.
+/// there; then an arrow toward the row. A tap on the line opens their sheet over the race
+/// (`openAthleteRace`), one on the arrow brings the row: VoiceOver reads the line as one element, whose
+/// actions bring the row too or open the athlete's profile. Where no sheet opens, the whole line brings
+/// the row, a hint saying so.
 struct FavoriteLine: View {
     let pin: FavoritePin
     let side: FavoriteInView.Side
     let bring: () -> Void
+    @Environment(\.openAthleteRace) private var open
     @ScaledMetric(relativeTo: .headline) private var rankWidth = 36.0
 
     var body: some View {
-        Button(action: bring) {
-            HStack(spacing: 8) {
-                ViewThatFits(in: .horizontal) {
-                    line(targetsBeside: true)
-                    line(targetsBeside: false)
+        if let open {
+            HStack(spacing: 0) {
+                Button {
+                    open(pin.bib)
+                } label: {
+                    lines
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(.rect)
                 }
-                Image(systemName: side == .above ? "chevron.up" : "chevron.down")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tint)
-                    .accessibilityHidden(true)
+                .buttonStyle(.plain)
+                .athleteRaceActions(name: pin.fullName, athleteID: pin.athleteID) { open(pin.bib) }
+                .accessibilityAction(named: Self.bringWords, bring)
+                .accessibilityIdentifier("favorite-bar")
+                Button(action: bring) {
+                    arrow
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Self.bringWords)
+                .accessibilityIdentifier("favorite-bring")
             }
-            .frame(minHeight: 44)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint(
-            Text(
-                "Shows their row in the list.",
-                comment:
-                    "VoiceOver, the bar that stands in for the favorite's row of a race being run while the row is off screen: what a tap does."
+        } else {
+            Button(action: bring) {
+                HStack(spacing: 8) {
+                    lines
+                    arrow
+                }
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(
+                Text(
+                    "Shows their row in the list.",
+                    comment:
+                        "VoiceOver, the bar that stands in for the favorite's row of a race being run while the row is off screen: what a tap does."
+                )
             )
+            .accessibilityIdentifier("favorite-bar")
+        }
+    }
+
+    /// What the arrow does, for VoiceOver.
+    private static var bringWords: Text {
+        Text(
+            "Show their row in the list",
+            comment:
+                "VoiceOver, the arrow of the bar that stands in for the favorite's row of a race being run while the row is off screen, or an action of the bar: brings the row into view."
         )
-        .accessibilityIdentifier("favorite-bar")
+    }
+
+    private var lines: some View {
+        ViewThatFits(in: .horizontal) {
+            line(targetsBeside: true)
+            line(targetsBeside: false)
+        }
+    }
+
+    private var arrow: some View {
+        Image(systemName: side == .above ? "chevron.up" : "chevron.down")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.tint)
+            .accessibilityHidden(true)
     }
 
     private func line(targetsBeside: Bool) -> some View {

@@ -40,7 +40,10 @@ struct LiveRaceSections: View {
     /// rank some at a point long passed and leave out those yet to reach it. Not a relay, whose
     /// teams' rows are still to come, nor a race whose format can't be told: the standings at a
     /// point, as before.
-    private var showsRaceOrder: Bool {
+    private var showsRaceOrder: Bool { Self.showsRaceOrder(race, format: format) }
+
+    /// Whether `race` shows in race order: a pursuit or a mass start, not a relay.
+    static func showsRaceOrder(_ race: LiveRace, format: RaceFormat?) -> Bool {
         guard let format, format.start != .interval, format.legs == 1 else { return false }
         return !LiveRaceOrder.isRelay(race)
     }
@@ -100,7 +103,9 @@ struct LiveRaceSections: View {
                         timed: Set(standings.filter { $0.passing != nil }.map(\.id)),
                         told: { tell($0, at: point, standings: standings) }
                     ) { standing in
-                        BoardAthleteLink(id: standing.athlete.athleteID, name: standing.athlete.name) {
+                        BoardAthleteLink(
+                            bib: standing.athlete.bib, id: standing.athlete.athleteID, name: standing.athlete.name
+                        ) {
                             ResultLine(standing: standing, highlighted: favorites.contains(standing.athlete))
                         }
                         .accessibilityIdentifier("standing")
@@ -145,36 +150,45 @@ extension ResultLine {
     }
 }
 
-/// A row of a standings board leading to the athlete `id`, when there is one, as a list row does: a
-/// chevron at its end, grey while pressed.
+/// A row of a standings board that opens the athlete's sheet over the race (`openAthleteRace`), as a
+/// list row leads on: a chevron at its end, grey while pressed. VoiceOver reads the row as one element,
+/// whose actions open the sheet or the athlete's profile. Outside a race's screen, where no sheet opens,
+/// it leads to the athlete `id`'s profile, when there is one.
 ///
-/// A button that pushes the athlete's route (`pushRoute`), not a navigation link: the board is one row
-/// of the list, which takes every link in a row for the row's own and follows them all on a tap,
-/// whatever their style. A button with a style of its own takes only its own taps.
+/// A button, not a navigation link: the board is one row of the list, which takes every link in a row
+/// for the row's own and follows them all on a tap, whatever their style. A button with a style of its
+/// own takes only its own taps.
 struct BoardAthleteLink<Label: View>: View {
+    let bib: String
     let id: String?
-    /// The athlete's screen's title until it loads.
+    /// The athlete's full name: the profile's title until it loads.
     let name: String
     @ViewBuilder let label: Label
+    @Environment(\.openAthleteRace) private var open
     @Environment(\.pushRoute) private var push
 
     var body: some View {
-        if let id, let push {
-            Button {
-                push(.athlete(id: id, name: name))
-            } label: {
-                HStack(spacing: 8) {
-                    label
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
-                }
-                .standingsBoardCell()
-            }
-            .buttonStyle(StandingsBoardPress())
+        if let open {
+            button { open(bib) }
+                .athleteRaceActions(name: name, athleteID: id) { open(bib) }
+        } else if let id, let push {
+            button { push(.athlete(id: id, name: name)) }
         } else {
             label.standingsBoardCell()
         }
+    }
+
+    private func button(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                label
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .standingsBoardCell()
+        }
+        .buttonStyle(StandingsBoardPress())
     }
 }

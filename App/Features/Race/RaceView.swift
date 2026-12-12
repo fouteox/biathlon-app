@@ -20,6 +20,8 @@ struct RaceView: View {
     @State private var subtitle = LiveSubtitle()
     /// Where the favourite's row stands while the race is live, for the bar that keeps them in view.
     @State private var sight = FavoriteSight()
+    /// The athlete whose sheet is open over the race being run.
+    @State private var athlete: PresentedAthlete?
     @State private var tvGuide = Loader<TVGuide>()
     /// When the results last loaded, which the list says while the race is live.
     @State private var updatedAt: Date?
@@ -115,7 +117,11 @@ struct RaceView: View {
             .refreshable { await load() }
             .liveRaceBars(
                 held: held, sight: sight, race: live, format: RaceFormat(competition),
-                shown: isLive && live.tellsMoreThanResults)
+                shown: isLive && live.tellsMoreThanResults
+            )
+            .liveAthleteSheet(
+                $athlete, race: live, format: RaceFormat(competition), category: competition.category,
+                favorites: FavoriteSet(favorites))
         }
         .environment(subtitle)
         .navigationTitle(race.title)
