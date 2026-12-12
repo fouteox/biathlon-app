@@ -16,6 +16,10 @@ import SwiftUI
 /// more than once every eight seconds: the subtitle keeps the short one for whoever looks for it, read
 /// as shown, since the system's subtitle takes no label of its own.
 ///
+/// A favourite's highlight in the bar (`HighlightBar`) wins over the subtitle: VoiceOver hears the
+/// subtitle's words only after a short wait, which the highlight of the same update cuts short, and not
+/// at all within a second of one (`yield(at:)`). The subtitle still shows them.
+///
 /// The system's subtitle, with one guard: under iOS 27.2 a subtitle set to a text as long as the one it
 /// shows grows past the bar (`SubtitleText`).
 @Observable final class LiveSubtitle {
@@ -33,11 +37,19 @@ import SwiftUI
     @ObservationIgnored private var heard: (before: Date?, last: Date?) = (nil, nil)
     /// When VoiceOver last heard an update told, by the reader's clock.
     @ObservationIgnored private var spokenAt = Date.distantPast
+    /// When a favourite's highlight last came, by the reader's clock.
+    @ObservationIgnored private var yieldedAt = Date.distantPast
+    /// The words VoiceOver is about to hear, once `yields` is over, unless a highlight comes first.
+    @ObservationIgnored private(set) var pending: String?
+    @ObservationIgnored private var speaking: Task<Void, Never>?
 
     /// How long the subtitle shows an update told, in seconds of the reader's.
     static let holds: TimeInterval = 60
     /// The least time between two updates told VoiceOver hears, in seconds of the reader's.
     static let spokenEvery: TimeInterval = 8
+    /// How long VoiceOver waits before it hears an update told, and how long after a favourite's
+    /// highlight it hears none: the highlight and the board's words of one update come within it.
+    static let yields: TimeInterval = 1
 
     /// Notes an update of the race, at `date` by the feed's clock.
     func hear(_ date: Date?) {
@@ -52,22 +64,45 @@ import SwiftUI
     }
 
     /// Tells `words` from `date`, by the reader's clock: the subtitle shows them for `holds`, and
-    /// VoiceOver hears them unless it heard another less than `spokenEvery` ago.
+    /// VoiceOver hears them `yields` later, unless it heard another less than `spokenEvery` ago, or a
+    /// favourite's highlight comes within `yields` of them (`yield(at:)`).
     func tell(_ words: Words, at date: Date) {
         told = Told(words: words, date: date)
-        guard date.timeIntervalSince(spokenAt) >= Self.spokenEvery else { return }
+        guard date.timeIntervalSince(spokenAt) >= Self.spokenEvery,
+            abs(date.timeIntervalSince(yieldedAt)) >= Self.yields
+        else { return }
         spokenAt = date
-        var announcement = AttributedString(words.spoken)
-        // After what VoiceOver is saying rather than cutting it: the state, not imposed.
-        announcement.accessibilitySpeechAnnouncementPriority = .low
-        AccessibilityNotification.Announcement(announcement).post()
+        pending = words.spoken
+        speaking?.cancel()
+        speaking = Task {
+            try? await Task.sleep(for: .seconds(Self.yields))
+            guard !Task.isCancelled, let pending else { return }
+            self.pending = nil
+            var announcement = AttributedString(pending)
+            // After what VoiceOver is saying rather than cutting it: the state, not imposed.
+            announcement.accessibilitySpeechAnnouncementPriority = .low
+            AccessibilityNotification.Announcement(announcement).post()
+        }
+    }
+
+    /// A favourite's highlight comes at `date`, by the reader's clock, which VoiceOver hears: the words
+    /// of an update told about to be heard are not, nor those told within `yields`.
+    func yield(at date: Date) {
+        yieldedAt = date
+        speaking?.cancel()
+        speaking = nil
+        pending = nil
     }
 
     /// Forgets the updates heard and the one told, as a replay jumps through the race: what they said
-    /// was of another moment, and the time between them no silence of the feed.
+    /// was of another moment, and the time between them no silence of the feed. The words about to be
+    /// heard go too: VoiceOver would say them of a moment the reader has left.
     func forget() {
         told = nil
         heard = (nil, nil)
+        speaking?.cancel()
+        speaking = nil
+        pending = nil
     }
 
     /// Gives the subtitle back to the race's state once the update told is `holds` old at `date`, by

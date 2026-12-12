@@ -1185,6 +1185,108 @@ final class LiveRaceUITests: XCTestCase {
         try app.performAccessibilityAudit(for: Self.auditTypes)
     }
 
+    // MARK: Highlights in the bar
+
+    /// Head to head, a followed athlete's shooting, once fired, shows in the bar under the list, in a
+    /// glass of its own: their name and what they shot. Another's coming meanwhile waits its turn, a
+    /// badge saying how many wait. A tap on the line opens the athlete's sheet.
+    @MainActor func testAFavoritesShootingShowsInTheBarAndTheOthersWait() throws {
+        // Ten times faster (`--sample-speed`): the pack reaches the range within the minute, and shoots
+        // together.
+        let app = XCUIApplication.launchInEnglish(arguments: [
+            "--sample-live", "--sample-format", "mass-start", "--sample-speed", "10",
+        ])
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+        let rows = app.descendants(matching: .any).matching(identifier: "race-order")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        // The leader followed, and the one behind locked on: two of the front of the pack.
+        _ = try follow(rowOf: rows, at: .top, in: app)
+        let window = app.windows.firstMatch.frame
+        let second = try XCTUnwrap(
+            rows.allElementsBoundByIndex.filter { window.contains($0.frame) && $0.isHittable }
+                .sorted { $0.frame.minY < $1.frame.minY }.dropFirst().first)
+        second.tap()
+        _ = try openedSheet(in: app)
+        app.buttons["athlete-race-follow"].tap()
+
+        // Two of the front of the pack shoot within seconds of each other: one's highlight shows, the
+        // other's waits, the badge saying so, which VoiceOver reads as the line's value: "1 more waiting".
+        let waiting = NSPredicate(format: "value MATCHES %@", "[0-9]+ more waiting")
+        let badged = app.buttons.matching(identifier: "highlight-bar").matching(waiting).firstMatch
+        XCTAssertTrue(badged.waitForExistence(timeout: 180), "No highlight with others waiting")
+        keepScreenshot(of: app, named: "Live race, a favourite's highlight in the bar, others waiting")
+        // The line as it is now: the one badged, or the next, each showing 4.5 s.
+        let bar = app.buttons["highlight-bar"]
+        let label = bar.label
+        XCTAssertNotNil(
+            label.range(
+                of: #"(Clean|[0-9]+ penalt(y|ies)) at shooting [0-9]|at the finish"#, options: .regularExpression),
+            label)
+        XCTAssertGreaterThan(bar.frame.midY, app.frame.midY, "The highlight isn't at the foot")
+
+        // A tap opens the athlete's sheet.
+        let name = try XCTUnwrap(label.components(separatedBy: ":").first, label)
+        bar.tap()
+        let sheet = try openedSheet(in: app)
+        XCTAssertTrue(sheet.label.contains(name.components(separatedBy: " ")[0]), "\(name): \(sheet.label)")
+        app.buttons["athlete-race-close"].tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+    }
+
+    /// With an interval start, a followed athlete's highlight takes the first line of the bar, over the
+    /// point held, in the same glass.
+    @MainActor func testOnAnIntervalStartAHighlightTakesTheFirstLineOfTheBar() throws {
+        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live", "--sample-speed", "10"])
+        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
+        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        accessory.tap()
+        let rows = app.descendants(matching: .any).matching(identifier: "standing")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        _ = try follow(rowOf: rows, at: .top, in: app)
+        let bar = app.buttons["highlight-bar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 150), "No highlight after a shooting or the finish")
+        // The point held of the bar, under the list's own.
+        let held = try XCTUnwrap(
+            app.buttons.matching(identifier: "timing-point").allElementsBoundByIndex.max {
+                $0.frame.maxY < $1.frame.maxY
+            })
+        XCTAssertLessThanOrEqual(bar.frame.maxY, held.frame.minY + 1, "The highlight isn't over the point held")
+        XCTAssertLessThan(held.frame.minY - bar.frame.maxY, 8, "The highlight floats apart from the point held")
+        keepScreenshot(of: app, named: "Live race, a favourite's highlight over the point held")
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+    }
+
+    /// Replayed, the athlete locked on's highlight shows as live; a jump through the replay empties the
+    /// queue at once, the highlight gone well before its time.
+    @MainActor func testAReplayJumpClearsTheHighlights() throws {
+        let app = XCUIApplication.launchInEnglish()
+        try openFinishedRace("Men's Sprint", of: "Nordvik", ofSeasonsBack: 1, in: app)
+        let replay = app.buttons["replay"]
+        XCTAssertTrue(replay.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        replay.tap()
+        let play = app.buttons["replay-play"]
+        XCTAssertTrue(play.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        app.buttons["replay-speed"].tap()
+        app.buttons["10 times faster"].tapOnceStill()
+        let rows = app.descendants(matching: .any).matching(identifier: "standing")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
+        rows.firstMatch.tap()
+        _ = try openedSheet(in: app)
+        app.buttons["athlete-race-follow"].tap()
+
+        let bar = app.buttons["highlight-bar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 120), "No highlight of the athlete locked on")
+        let shown = Date.now
+        keepScreenshot(of: app, named: "Replay, the highlight of the athlete locked on")
+        app.buttons.matching(identifier: "replay-chapter")["Start"].tap()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 2), "The highlight stayed after the jump")
+        XCTAssertLessThan(Date.now.timeIntervalSince(shown), 4.5, "Gone only as its time was over")
+        XCTAssertFalse(bar.waitForExistence(timeout: 3), "A highlight from before the jump came back")
+    }
+
     // MARK: Replay
 
     /// A finished sprint the server kept replays from its screen, from the first start: the live

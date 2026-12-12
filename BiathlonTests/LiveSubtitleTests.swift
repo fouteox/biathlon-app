@@ -50,6 +50,47 @@ import UIKit
         #expect(subtitle.told == nil)
     }
 
+    /// The words of an update wait a moment before VoiceOver hears them: a favourite's highlight of the
+    /// same update cuts them short, and keeps those told just after it from being heard. The subtitle
+    /// shows them all the same.
+    @Test func yieldsToAFavoritesHighlight() throws {
+        let race = try Self.race()
+        let told = Date(timeIntervalSinceReferenceDate: 1_000)
+        let words = try #require(
+            LiveSubtitle.Words(
+                .reordered(count: 4, point: "ST1", silence: nil, standout: nil), in: race, names: [:]))
+        let subtitle = LiveSubtitle()
+        subtitle.tell(words, at: told)
+        #expect(subtitle.pending == words.spoken)
+        subtitle.yield(at: told + 0.2)
+        #expect(subtitle.pending == nil)
+        #expect(subtitle.told?.words == words)
+
+        let later = LiveSubtitle()
+        later.yield(at: told)
+        later.tell(words, at: told + 0.5)
+        #expect(later.pending == nil)
+        #expect(later.told?.words == words)
+        // Long after the highlight, heard.
+        later.tell(words, at: told + 20)
+        #expect(later.pending == words.spoken)
+    }
+
+    /// A replay's jump drops the words about to be heard: they were of the moment the reader left.
+    @Test func aJumpDropsTheWordsAboutToBeHeard() throws {
+        let race = try Self.race()
+        let told = Date(timeIntervalSinceReferenceDate: 1_000)
+        let words = try #require(
+            LiveSubtitle.Words(
+                .reordered(count: 4, point: "ST1", silence: nil, standout: nil), in: race, names: [:]))
+        let subtitle = LiveSubtitle()
+        subtitle.tell(words, at: told)
+        #expect(subtitle.pending == words.spoken)
+        subtitle.forget()
+        #expect(subtitle.pending == nil)
+        #expect(subtitle.told == nil)
+    }
+
     /// How long the feed said nothing, by its own clock, from one update of the race to the next.
     @Test func hearsHowLongTheFeedSaidNothing() {
         let subtitle = LiveSubtitle()

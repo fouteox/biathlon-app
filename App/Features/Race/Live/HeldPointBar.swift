@@ -7,13 +7,13 @@ import SwiftUI
 /// and goes over the rows: only the reader changes the point (`HeldPointSection`).
 ///
 /// While the favourite's row is below the screen, their line comes over the point, in the same glass:
-/// one bar under the list rather than two floating one over the other. The glass grows to take it, at
-/// once under Reduce Motion.
+/// one bar under the list rather than two floating one over the other; while a favourite's highlight
+/// shows, the highlight does (`LiveLine`). The glass grows to take it, at once under Reduce Motion.
 struct HeldPointBar: View {
     let race: LiveRace
     let held: HeldPoint
-    /// The favourite, while their row is below the screen (`FavoriteSight`).
-    var favorite: FavoritePin? = nil
+    /// A favourite's highlight, or the favourite while their row is below the screen (`FavoriteSight`).
+    var line: LiveBarLine = .none
     /// Brings the favourite's row, at a tap on their line.
     var bring: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -21,14 +21,14 @@ struct HeldPointBar: View {
     var body: some View {
         GlassEffectContainer {
             VStack(spacing: 0) {
-                if let favorite {
-                    FavoriteLine(pin: favorite, side: .below, bring: bring)
+                if line != .none {
+                    LiveLine(line: line, bring: bring)
                         .padding(.top, 2)
                         .transition(.opacity)
                     Divider()
                 }
                 HeldPointControls(race: race, held: held)
-                    .frame(minHeight: favorite == nil ? 48 : 44)
+                    .frame(minHeight: line == .none ? 48 : 44)
             }
             .padding(.horizontal, 20)
             // A capsule while alone, its corners the same once the favourite's line is over it.
@@ -36,7 +36,7 @@ struct HeldPointBar: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 4)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: favorite == nil)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: line == .none)
         // A bar of one line, two with the favourite's: at the largest sizes, its words would leave no
         // room for the rows.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)

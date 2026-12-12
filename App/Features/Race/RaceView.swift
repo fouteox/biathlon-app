@@ -24,6 +24,8 @@ struct RaceView: View {
     @State private var athlete: PresentedAthlete?
     /// The athlete the screen is locked on, by bib, from their sheet: for as long as the screen is open.
     @State private var locked: String?
+    /// The highlights of the favourites and of the athlete locked on, in the bar.
+    @State private var highlights = HighlightBar()
     @State private var tvGuide = Loader<TVGuide>()
     /// When the results last loaded, which the list says while the race is live.
     @State private var updatedAt: Date?
@@ -119,7 +121,10 @@ struct RaceView: View {
             .refreshable { await load() }
             .liveRaceBars(
                 held: held, sight: sight, race: live, format: RaceFormat(competition),
-                shown: isLive && live.tellsMoreThanResults
+                shown: isLive && live.tellsMoreThanResults,
+                highlights: LiveHighlights(
+                    bar: highlights, favorites: FavoriteSet(favorites), results: results,
+                    relay: RaceFormat(competition).map { $0.legs > 1 })
             )
             .liveAthleteSheet(
                 $athlete, locked: $locked, race: live, format: RaceFormat(competition),
