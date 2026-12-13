@@ -28,10 +28,7 @@ final class LiveRaceUITests: LiveRaceTestCase {
         let point = app.buttons["timing-point"]
         XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
         point.tap()
-        let split = try app.splitInMenu(0)
-        let first = split.label
-        split.tap()
-        XCTAssertTrue(app.heldPoint(first).waitForExistence(timeout: 5))
+        let first = try app.pickSplitInMenu(0)
         XCTAssertTrue(app.staticTexts["Standings · \(first)"].waitForExistence(timeout: 5))
         keepScreenshot(of: app, named: "Live race, standings at the first split")
 
@@ -66,10 +63,7 @@ final class LiveRaceUITests: LiveRaceTestCase {
         let point = app.buttons["timing-point"]
         XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
         point.tap()
-        let third = try app.splitInMenu(2)
-        let held = third.label
-        third.tap()
-        XCTAssertTrue(app.heldPoint(held).waitForExistence(timeout: 5))
+        let held = try app.pickSplitInMenu(2)
 
         let list = app.collectionViews.containing(.any, identifier: "held-point").firstMatch
         var last: LiveBoard?
@@ -487,10 +481,7 @@ final class LiveRaceUITests: LiveRaceTestCase {
         let point = app.buttons["timing-point"]
         XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
         point.tap()
-        let third = try app.splitInMenu(2)
-        let held = third.label
-        third.tap()
-        XCTAssertTrue(app.heldPoint(held).waitForExistence(timeout: 5))
+        let held = try app.pickSplitInMenu(2)
         // The split's name, any space in it as the subtitle may space it.
         let name = NSRegularExpression.escapedPattern(for: Self.plain(held)).replacing(" ", with: ".")
         let told = app.navigationBars.staticTexts.matching(
@@ -578,10 +569,7 @@ final class LiveRaceUITests: LiveRaceTestCase {
         let point = app.buttons["timing-point"]
         XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
         point.tap()
-        let split = try app.splitInMenu(0)
-        let held = split.label
-        split.tap()
-        XCTAssertTrue(app.heldPoint(held).waitForExistence(timeout: 5))
+        try app.pickSplitInMenu(0)
         let list = app.collectionViews.containing(.any, identifier: "held-point").firstMatch
         try checkNoShift(in: list, rows: "standing", anchor: "held-point", leaving: true)
     }
@@ -793,12 +781,18 @@ final class LiveRaceUITests: LiveRaceTestCase {
         XCTAssertTrue(app.liveSubtitle(beginning: "Replay").exists, "A jump told as the race going on")
         XCTAssertFalse(atFinish.contains { $0.contains(" places") }, "\(atFinish)")
         keepScreenshot(of: app, named: "Replay, a mass start at its finish")
-        // The folded track, a pack of eight by the finish, tells VoiceOver the pill it draws, though the
-        // player, paused after the jump, never draws the card again.
-        let track = app.descendants(matching: .any).matching(identifier: "track").firstMatch
-        XCTAssertTrue(track.exists)
-        let told = try XCTUnwrap(track.value as? String)
-        XCTAssertTrue(told.contains("8 in a pack"), told)
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+
+        // At the second shooting the ten are within a few metres, one pill on the folded track however
+        // wide the card: by the finish, spread out, they make one or not to a point of its width, which
+        // the system's margins set (`ReplayTests.packsTheSamplesMassStart`). The track tells VoiceOver
+        // the pill it draws, though the player, paused after the jump, never draws the card again.
+        chapters["Shooting 2"].tap()
+        XCTAssertTrue(chapters["Shooting 2"].isSelected)
+        let track = app.descendants(matching: .any).matching(identifier: "track")
+            .matching(NSPredicate(format: "value ENDSWITH %@", ", 10 in a pack")).firstMatch
+        XCTAssertTrue(track.waitForExistence(timeout: 5), "The track doesn't tell the pill of ten it draws")
+        keepScreenshot(of: app, named: "Replay, a mass start's pack on the track")
         try app.performAccessibilityAudit(for: Self.auditTypes)
 
         // At the last shooting, the last, followed: from the list's top, their row is below the screen,

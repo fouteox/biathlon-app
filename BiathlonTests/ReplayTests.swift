@@ -227,6 +227,36 @@ struct ReplayTests {
         #expect(model.placement(of: bib, at: Self.real + 3) == fresh.placement(of: bib, at: back + 2))
     }
 
+    /// At its second shooting, the sample's mass start of 60 makes one pill of ten on the folded track,
+    /// on the venue's relief or on a flat course, whatever the card's width: the replay's UI test reads
+    /// it there, where the system's margins decide nothing.
+    @Test(arguments: [false, true]) func packsTheSamplesMassStart(flat: Bool) async throws {
+        let now = Date.now
+        let client = IBUClient.sample(now: now)
+        let events = try await client.events(season: SeasonID.containing(now).previous, circuit: .ibuCup)
+        let event = try #require(events.first { $0.organizer == "Skogheim" })
+        let competition = try #require(
+            try await client.competitions(eventID: event.id).first { $0.title == "Men's Mass Start 60" })
+        let kept = try #require(try await StoredRaceSource.sample(now: now).race(raceID: competition.id))
+        let results = try await client.results(raceID: competition.id)
+        let replay = try #require(KeptRace(competition, state: .finished, kept: kept, results: results)?.replay)
+        let format = try #require(RaceFormat(competition))
+        let loop = flat ? nil : try #require(CourseRelief.sample(venue: "Skogheim")?.verifiedLoop(for: format))
+        let date = try #require(replay.chapters.first { $0.kind == .shooting(2) }?.date)
+        let clock = ReplayClock(bounds: replay.bounds, at: date, playing: false, now: Self.real)
+        for width in stride(from: 300.0, through: 440, by: 10) {
+            let model = try #require(
+                TrackModel(
+                    format: format, scheduledStart: competition.startTime, relief: loop,
+                    playback: TrackPlayback(replay: replay, clock: clock)))
+            model.update(replay.race(at: date), favorites: FavoriteSet(athleteIDs: [], nations: []), at: Self.real)
+            let frame = model.frame(at: Self.real, width: width, selection: nil, glides: false) { _ in
+                CGSize(width: 60, height: 16)
+            }
+            #expect(frame.packs.map(\.members.count) == [10], "At \(width) points")
+        }
+    }
+
     /// Replayed, a place between two passings comes from the times at both: the track's words say so,
     /// "between timing points", and never "estimated". Past the last passing of one who gave up, the
     /// replay still guesses, and the words say "estimated", as live, where a place is always estimated.

@@ -1,7 +1,7 @@
 import XCTest
 
-/// What the tests of a race being run share (`LiveRaceUITests`, `LiveAthleteUITests`). It has no test of
-/// its own: each would run in both.
+/// What the tests of a race being run or replayed share (`LiveRaceUITests`, `LiveAthleteUITests`,
+/// `ReplayedAthleteUITests`). It has no test of its own: each would run in all of them.
 class LiveRaceTestCase: XCTestCase {
     /// The head of the athlete's sheet just opened over the race, once it shows.
     @MainActor func openedSheet(in app: XCUIApplication) throws -> XCUIElement {
@@ -9,6 +9,52 @@ class LiveRaceTestCase: XCTestCase {
         XCTAssertTrue(header.waitForExistence(timeout: 5), "No athlete's sheet")
         XCTAssertTrue(app.buttons["athlete-race-close"].exists)
         return header
+    }
+
+    /// Brings the athlete's sheet just opened to its full height, and checks that it got there: an audit
+    /// at its medium one reads the race going on behind its glass as text no element says. On a busy
+    /// machine the sheet can miss a swipe, which a second one makes up for.
+    @MainActor func raiseSheet(in app: XCUIApplication) throws {
+        let header = try openedSheet(in: app)
+        let top = app.frame.height * 0.35
+        XCTAssertGreaterThan(header.frame.minY, top, "The sheet opened at its full height")
+        for _ in 0..<3 {
+            header.swipeUp()
+            let end = Date.now + 4
+            while Date.now < end {
+                if header.frame.minY < top { return }
+            }
+        }
+        XCTFail("The sheet never took its full height")
+    }
+
+    /// The first row of the standings, clear of the bar whose top is `glass`'s: at the largest sizes
+    /// the cards above push it off screen, and the list moves up a little at a time until it shows.
+    @MainActor func firstRow(above glass: XCUIElement, in app: XCUIApplication) throws -> XCUIElement {
+        let row = app.descendants(matching: .any).matching(identifier: "standing").firstMatch
+        let end = Date.now + XCUIApplication.dataTimeout
+        while !row.exists, Date.now < end {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(
+                forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -200)), withVelocity: 300,
+                thenHoldForDuration: 0.5)
+        }
+        XCTAssertTrue(row.exists, "No row of the standings")
+        try bring(row, above: glass, in: app)
+        return row
+    }
+
+    /// `element`'s label once it matches `pattern`, read twice a second for a minute and a half at most:
+    /// the track's line in a sheet reads the track once a second.
+    @MainActor func waitForLabel(of element: XCUIElement, matching pattern: String) throws -> String {
+        let deadline = Date.now + 90
+        var label = element.label
+        while label.range(of: pattern, options: .regularExpression) == nil, Date.now < deadline {
+            Thread.sleep(forTimeInterval: 0.5)
+            label = element.label
+        }
+        XCTAssertNotNil(label.range(of: pattern, options: .regularExpression), label)
+        return label
     }
 
     /// The labels of the rows `identifier` on screen, from the top, from one snapshot: read one by one, as
@@ -204,17 +250,22 @@ extension XCUIApplication {
         buttons.matching(identifier: "timing-point").matching(NSPredicate(format: "value == %@", point)).firstMatch
     }
 
-    /// The split `index` along the leg, from 0, in the menu of points, open: a split reads as its
-    /// distance, "8.3 km", "8,3 km", which the race's format tells, and the menu, opening upwards from
-    /// the bar, lists the points from the finish.
-    @MainActor func splitInMenu(_ index: Int) throws -> XCUIElement {
+    /// Picks the split `index` along the leg, from 0, in the menu of points just opened, once the menu
+    /// holds still, waits until the bar holds it, and returns its name. A split reads as its distance,
+    /// "8.3 km", "8,3 km", which the race's format tells, and the menu, opening upwards from the bar,
+    /// lists the points from the finish.
+    @discardableResult @MainActor func pickSplitInMenu(_ index: Int) throws -> String {
         func km(_ split: XCUIElement) -> Double {
             Double(split.label.prefix { $0.isNumber || $0 == "." || $0 == "," }.replacing(",", with: ".")) ?? .infinity
         }
         let query = buttons.matching(NSPredicate(format: "label MATCHES %@", #"[0-9]+([.,][0-9]+)?.km"#))
         XCTAssertTrue(query.firstMatch.waitForExistence(timeout: 5))
         let splits = query.allElementsBoundByIndex.sorted { km($0) < km($1) }
-        return try XCTUnwrap(splits.indices.contains(index) ? splits[index] : nil, "\(splits.map(\.label))")
+        let split = try XCTUnwrap(splits.indices.contains(index) ? splits[index] : nil, "\(splits.map(\.label))")
+        let name = split.label
+        split.tapOnceStill()
+        XCTAssertTrue(heldPoint(name).waitForExistence(timeout: 5), "The bar never held \(name)")
+        return name
     }
 
     /// The navigation bar's subtitle, once it begins with `words`.

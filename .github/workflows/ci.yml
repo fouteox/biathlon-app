@@ -262,17 +262,18 @@ jobs:
   # job's tests failed, to show every UI test that fails.
   #
   # In three jobs side by side, each on a simulator of its own: the live race's tests in two, the
-  # race (LiveRaceUITests) and its athletes (LiveAthleteUITests), some 20 minutes each on the
-  # runner, and all the others, 17.5. In one job, the live race's 36 tests took 49 minutes, second
-  # attempts included, and the job 57 of its 60, or ran into them. A test class added to the suite
-  # runs with the others, whose part skips the classes of the parts before it: a class given a part
-  # of its own joins that list. A part that nears 35 minutes is to be split in turn.
+  # race (LiveRaceUITests) and its athletes (LiveAthleteUITests), and all the others, the sheet
+  # over a replay (ReplayedAthleteUITests) among them: some 21 minutes of tests each on the runner.
+  # In one job, the live race's 36 tests took 49 minutes, second attempts included, and the job 57
+  # of its 60, or ran into them. A test class added to the suite runs with the others, whose part
+  # skips the classes of the parts before it: a class given a part of its own joins that list. A
+  # part that nears 35 minutes is to be split in turn.
   app-ui-tests:
     name: App UI tests (${{ matrix.part }})
     needs: app-ios
     if: ${{ !cancelled() && needs.app-ios.outputs.build != '' }}
     runs-on: xcode-27
-    # Under 30 minutes a part, 8 of them before the first test: a simulator that hangs frees one of
+    # About 30 minutes a part, 6 to 9 of them outside the tests: a simulator that hangs frees one of
     # the account's five macOS runners after an hour.
     timeout-minutes: 60
     strategy:
