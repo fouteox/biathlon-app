@@ -70,6 +70,18 @@ struct AppDelegateTests {
         #expect(AppDelegate.liveRaceSpeed(arguments: ["Biathlon", "--sample-speed", "0.5"]) == 0.5)
     }
 
+    /// `--sample-dwell` keeps each highlight of the race being run in its bar for that many seconds, up to a
+    /// minute, the standard time without it or with any other.
+    @Test func sampleHighlightsCanShowLonger() {
+        #expect(AppDelegate.highlightDwell(arguments: ["Biathlon", "--sample-live", "--sample-dwell", "30"]) == 30)
+        for arguments in [
+            [], ["--sample-dwell"], ["--sample-dwell", "long"], ["--sample-dwell", "0"], ["--sample-dwell", "nan"],
+            ["--sample-dwell", "inf"], ["--sample-dwell", "61"],
+        ] {
+            #expect(AppDelegate.highlightDwell(arguments: ["Biathlon"] + arguments) == HighlightReel.standardDwell)
+        }
+    }
+
     /// `--sample-format` runs the sample's live race head to head, as a mass start or a pursuit, and one
     /// at a time without it or with a format it doesn't know.
     @Test func sampleLiveRaceCanBeHeadToHead() async throws {

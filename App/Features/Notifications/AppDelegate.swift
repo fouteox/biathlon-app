@@ -33,7 +33,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// `IBUClient.sample`, without a server, and keeps its favorites in memory: nothing it shows depends
     /// on the network or on an earlier launch. With `--sample-live` as well, one of its races is being run,
     /// to see the live screens on any day, and `--sample-speed 10` runs it ten times faster;
-    /// `--sample-format mass-start` or `pursuit` runs it head to head.
+    /// `--sample-format mass-start` or `pursuit` runs it head to head; `--sample-dwell 30` keeps each
+    /// highlight in its bar for 30 seconds.
     let runsOnSampleData: Bool
 
     private var preferenceChanges: Task<Void, Never>?
@@ -96,6 +97,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             }
         #endif
         return 1
+    }
+
+    /// How long each highlight of the race being run shows in its bar: the number of seconds after
+    /// `--sample-dwell`, up to a minute, for a UI test to read one then tap it on a slow machine; the
+    /// standard time without it or with any other.
+    static func highlightDwell(arguments: [String]) -> TimeInterval {
+        #if DEBUG
+            if let flag = arguments.firstIndex(of: "--sample-dwell"), flag + 1 < arguments.count,
+                let dwell = TimeInterval(arguments[flag + 1]), (1...60).contains(dwell)
+            {
+                return dwell
+            }
+        #endif
+        return HighlightReel.standardDwell
     }
 
     /// How the sample's race starts: head to head after `--sample-format mass-start` or `pursuit`, one

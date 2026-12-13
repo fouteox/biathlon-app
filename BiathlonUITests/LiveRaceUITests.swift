@@ -2,8 +2,9 @@ import XCTest
 
 /// A race being run, shot by shot: where everyone is on the track, then the standings at the timing
 /// point held, or head to head the race order, each athlete's row showing their shooting while they are
-/// on the range.
-final class LiveRaceUITests: XCTestCase {
+/// on the range; then the same race replayed. The athletes one by one, their sheet, the lock and the
+/// highlights, are `LiveAthleteUITests`': each class is a job of its own on CI, about as long as the other.
+final class LiveRaceUITests: LiveRaceTestCase {
     @MainActor func testRaceShowsWhoShootsOnTheirRowAndTheStandingsAtThePointPicked() throws {
         // The sample's race being run (`--sample-live`), with someone on its range as the app starts
         // and within seconds afterwards (`SampleLiveRace`).
@@ -27,10 +28,7 @@ final class LiveRaceUITests: XCTestCase {
         let point = app.buttons["timing-point"]
         XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
         point.tap()
-        let split = try app.splitInMenu(0)
-        let first = split.label
-        split.tap()
-        XCTAssertTrue(app.heldPoint(first).waitForExistence(timeout: 5))
+        let first = try app.pickSplitInMenu(0)
         XCTAssertTrue(app.staticTexts["Standings · \(first)"].waitForExistence(timeout: 5))
         keepScreenshot(of: app, named: "Live race, standings at the first split")
 
@@ -65,10 +63,7 @@ final class LiveRaceUITests: XCTestCase {
         let point = app.buttons["timing-point"]
         XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
         point.tap()
-        let third = try app.splitInMenu(2)
-        let held = third.label
-        third.tap()
-        XCTAssertTrue(app.heldPoint(held).waitForExistence(timeout: 5))
+        let held = try app.pickSplitInMenu(2)
 
         let list = app.collectionViews.containing(.any, identifier: "held-point").firstMatch
         var last: LiveBoard?
@@ -486,10 +481,7 @@ final class LiveRaceUITests: XCTestCase {
         let point = app.buttons["timing-point"]
         XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
         point.tap()
-        let third = try app.splitInMenu(2)
-        let held = third.label
-        third.tap()
-        XCTAssertTrue(app.heldPoint(held).waitForExistence(timeout: 5))
+        let held = try app.pickSplitInMenu(2)
         // The split's name, any space in it as the subtitle may space it.
         let name = NSRegularExpression.escapedPattern(for: Self.plain(held)).replacing(" ", with: ".")
         let told = app.navigationBars.staticTexts.matching(
@@ -562,118 +554,6 @@ final class LiveRaceUITests: XCTestCase {
     /// U+200B, which the subtitle may end with: see `SubtitleText`.
     private static let zeroWidthSpace = "\u{200B}"
 
-    /// A tap on a row of a mass start's race order opens that athlete's sheet over the race, and no
-    /// other's, whose button leads to their profile: one step back is the race. The board is one row of
-    /// the list, which would follow every link in it on a tap.
-    @MainActor func testARowOfTheRaceOrderOpensItsAthletesSheetThenProfile() throws {
-        // A hundred times slower (`--sample-speed`): the rows stay where they are while one is tapped.
-        let app = XCUIApplication.launchInEnglish(arguments: [
-            "--sample-live", "--sample-format", "mass-start", "--sample-speed", "0.01",
-        ])
-        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
-        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        accessory.tap()
-        try checkARowOpensItsAthletesSheetThenProfile(
-            app.descendants(matching: .any).matching(identifier: "race-order"), in: app, format: "mass start")
-    }
-
-    /// As in an interval start's standings at the point held.
-    @MainActor func testARowOfTheStandingsOpensItsAthletesSheetThenProfile() throws {
-        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live", "--sample-speed", "0.01"])
-        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
-        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        accessory.tap()
-        // Everyone has passed the first split, halfway round the first lap.
-        let point = app.buttons["timing-point"]
-        XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        point.tap()
-        let split = try app.splitInMenu(0)
-        let first = split.label
-        split.tap()
-        XCTAssertTrue(app.heldPoint(first).waitForExistence(timeout: 5))
-        try checkARowOpensItsAthletesSheetThenProfile(
-            app.descendants(matching: .any).matching(identifier: "standing"), in: app, format: "sprint")
-    }
-
-    /// Taps the second of `rows` on screen: the athlete's sheet opens over the race, headed with their
-    /// name, with the points they passed; VoiceOver's actions on the row name it. Its button closes it
-    /// for their profile, titled with their name, and one step back the board shows again.
-    @MainActor private func checkARowOpensItsAthletesSheetThenProfile(
-        _ rows: XCUIElementQuery, in app: XCUIApplication, format: String
-    ) throws {
-        XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: XCUIApplication.dataTimeout))
-        let window = app.windows.firstMatch.frame
-        let shown = rows.allElementsBoundByIndex.filter { window.contains($0.frame) }.sorted {
-            $0.frame.minY < $1.frame.minY
-        }
-        XCTAssertGreaterThan(shown.count, 2, "\(shown.map(\.label))")
-        let row = shown[1]
-        // "FERRATI" of "FERRATI M.", which the athlete's screen's title has: "FERRATI Marco".
-        let family = try XCTUnwrap(LiveBoard.name(in: row.label).components(separatedBy: " ").first, row.label)
-        row.tap()
-
-        let sheet = try openedSheet(in: app)
-        XCTAssertTrue(sheet.label.contains(family), "Not \(family)'s sheet: \(sheet.label)")
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "athlete-passing").firstMatch.exists)
-        keepScreenshot(of: app, named: "Live race, an athlete's sheet (\(format))")
-        sheet.swipeUp()
-        keepScreenshot(of: app, named: "Live race, an athlete's sheet at its full height (\(format))")
-        // At its full height: at its medium one, the audit reads the race shown behind the sheet as text
-        // no element says, naming none, though VoiceOver rightly leaves the screen under a sheet alone.
-        try app.performAccessibilityAudit(for: Self.auditTypes)
-        app.buttons["athlete-profile"].tap()
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "The sheet stayed over the profile")
-
-        let title = app.navigationBars.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", family))
-            .firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 5), "Not \(family)'s screen")
-        app.navigationBars.buttons["BackButton"].tap()
-        XCTAssertTrue(title.waitForNonExistence(timeout: 5), "Still \(family)'s screen")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), "Not back to the race")
-        XCTAssertFalse(app.navigationBars.buttons["BackButton"].exists, "Another screen above the race")
-        XCTAssertTrue(app.buttons["Close"].firstMatch.isHittable, "Not back to the race")
-
-        try app.performAccessibilityAudit(for: Self.auditTypes)
-    }
-
-    /// The head of the athlete's sheet just opened over the race, once it shows.
-    @MainActor private func openedSheet(in app: XCUIApplication) throws -> XCUIElement {
-        let header = app.descendants(matching: .any).matching(identifier: "athlete-race-header").firstMatch
-        XCTAssertTrue(header.waitForExistence(timeout: 5), "No athlete's sheet")
-        XCTAssertTrue(app.buttons["athlete-race-close"].exists)
-        return header
-    }
-
-    /// A tap on the row of whoever shoots opens their sheet, which tells their shootings: the one under
-    /// way, its lane and its targets as they fall. VoiceOver reads the row as one element, with the
-    /// shooting under way, whose actions open the sheet or the profile.
-    @MainActor func testTheRowOfWhoShootsOpensTheirSheet() throws {
-        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live", "--sample-speed", "0.5"])
-        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
-        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        accessory.tap()
-        let rows = app.descendants(matching: .any).matching(identifier: "standing")
-        let shooting = rows.matching(NSPredicate(format: "label CONTAINS %@", "at shooting")).firstMatch
-        XCTAssertTrue(shooting.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        XCTAssertTrue(shooting.label.contains(", lane "), shooting.label)
-        if !shooting.isHittable { app.collectionViews.firstMatch.swipeUp(velocity: 300) }
-        shooting.tap()
-
-        let sheet = try openedSheet(in: app)
-        XCTAssertTrue(sheet.label.contains("Shooting"), sheet.label)
-        // At its full height, its shootings under the points passed.
-        sheet.swipeUp()
-        let shootings = app.descendants(matching: .any).matching(identifier: "athlete-shooting")
-        XCTAssertTrue(shootings.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(shootings.firstMatch.label.contains("Lane"), shootings.firstMatch.label)
-        XCTAssertTrue(app.staticTexts["Shootings"].exists)
-        keepScreenshot(of: app, named: "Live race, the sheet of an athlete on the range")
-        try app.performAccessibilityAudit(for: Self.auditTypes)
-        app.buttons["athlete-race-close"].tap()
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), "Not back to the race")
-    }
-
     /// An athlete's shooting shows on their own row of the standings at the point held, the shots as they
     /// fall, then the result a moment once they leave the range, in the room of the line under the name:
     /// nothing moves. Held at the first split, which everyone has passed, the order never changes: each
@@ -689,10 +569,7 @@ final class LiveRaceUITests: XCTestCase {
         let point = app.buttons["timing-point"]
         XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
         point.tap()
-        let split = try app.splitInMenu(0)
-        let held = split.label
-        split.tap()
-        XCTAssertTrue(app.heldPoint(held).waitForExistence(timeout: 5))
+        try app.pickSplitInMenu(0)
         let list = app.collectionViews.containing(.any, identifier: "held-point").firstMatch
         try checkNoShift(in: list, rows: "standing", anchor: "held-point", leaving: true)
     }
@@ -701,8 +578,11 @@ final class LiveRaceUITests: XCTestCase {
     /// shoots, each row keeping its frame, and the list its place. Leaving the range times the athlete
     /// at the shooting, which may move their row as any time does: the rows keep their height then.
     @MainActor func testAShootingOnItsRowShiftsNothingInTheRaceOrder() throws {
+        // Five times faster (`--sample-speed`): each athlete is on the range for some eight seconds, a
+        // dozen snapshots on the CI's runner, from 40 s after the launch, then from over two minutes
+        // (`SampleLiveRace`).
         let app = XCUIApplication.launchInEnglish(arguments: [
-            "--sample-live", "--sample-format", "mass-start", "--sample-speed", "10",
+            "--sample-live", "--sample-format", "mass-start", "--sample-speed", "5",
         ])
         let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
         XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
@@ -711,560 +591,6 @@ final class LiveRaceUITests: XCTestCase {
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
         let list = app.collectionViews.containing(.any, identifier: "race-order").firstMatch
         try checkNoShift(in: list, rows: "race-order", anchor: "Race order", leaving: false)
-    }
-
-    /// Reads `list` from one snapshot at a time, once it stands still and whole, as
-    /// `testStandingsRowsKeepTheirPlaceAsTheOrderChangesElsewhere` reads it, and compares each screen with
-    /// the one that stood still before it. Whatever changed, each row keeps the height it first had. With
-    /// the same rows in the same order, out of the race alike, every row keeps its frame and `anchor`, the
-    /// header that tells where the list is scrolled, its own: so does a row whose athlete came onto the
-    /// range, fired or, if `leaving`, left it. Until athletes have done each, and one followed throughout,
-    /// whose frames before, during and after its shooting the run keeps.
-    @MainActor private func checkNoShift(in list: XCUIElement, rows: String, anchor: String, leaving: Bool) throws {
-        var last: ShootingScreen?
-        var still: ShootingScreen?
-        var heights: [String: CGFloat] = [:]
-        var entered = false
-        var fired = false
-        var left = false
-        var compared = 0
-        /// The athlete followed, and their row's frames: before the range, then on it, then after.
-        var followed: String?
-        var frames: [(String, CGRect)] = []
-        var done: Bool { entered && fired && (left || !leaving) && frames.last?.0 == "after" }
-        let end = Date.now + 150
-        while Date.now < end, !done {
-            let screen = try ShootingScreen(list.snapshot(), rows: rows, anchor: anchor)
-            defer { last = screen }
-            guard screen == last, screen.isWhole else { continue }
-            defer { still = screen }
-            for row in screen.rows where !row.isOut {
-                let height = heights[row.name, default: row.frame.height]
-                heights[row.name] = height
-                XCTAssertEqual(row.frame.height, height, "\(row.name)'s row changed height: \(row.label)")
-            }
-            guard let before = still, screen.order == before.order else {
-                // A time moved the rows: the athlete followed is after the range, whose row may have moved.
-                if let followed, let row = screen.row(followed), frames.last?.0 == "during", !row.isShooting {
-                    frames.append(("after", row.frame))
-                }
-                continue
-            }
-            compared += 1
-            XCTAssertEqual(screen.anchor, before.anchor, "The list moved")
-            for (row, was) in zip(screen.rows, before.rows) {
-                XCTAssertEqual(row.frame, was.frame, "\(row.name) moved: \(was.label) → \(row.label)")
-                if row.isShooting, !was.isShooting { entered = true }
-                if row.isShooting, was.isShooting, row.label != was.label { fired = true }
-                if !row.isShooting, was.isShooting { left = true }
-            }
-            let entering = zip(screen.rows, before.rows).first { $0.isShooting && !$1.isShooting }
-            if followed == nil, let (row, was) = entering {
-                followed = row.name
-                frames = [("before", was.frame), ("during", row.frame)]
-            } else if let followed, let row = screen.row(followed), frames.last?.0 == "during" {
-                frames.append((row.isShooting ? "during" : "after", row.frame))
-            }
-        }
-        XCTAssertTrue(entered, "No athlete came onto the range on screen")
-        XCTAssertTrue(fired, "No shot fired on screen")
-        if leaving { XCTAssertTrue(left, "No athlete left the range on screen") }
-        XCTAssertGreaterThan(compared, 0, "No two screens to compare")
-        let followedFrames = frames.map { "\($0.0) \($0.1)" }.joined(separator: "\n")
-        XCTAssertEqual(frames.last?.0, "after", "Not followed to the end of the shooting: \(followedFrames)")
-        let record = XCTAttachment(
-            string: "\(followed ?? "nobody"), \(compared) screens compared\n\(followedFrames)\nheights \(heights)")
-        record.name = "No shift (\(rows))"
-        record.lifetime = .keepAlways
-        add(record)
-    }
-
-    /// Head to head, the best placed favourite's row off screen leaves a bar in its place at the edge it
-    /// left by, a glass of its own, one element for VoiceOver: a tap brings the row back into view, and
-    /// the bar goes.
-    @MainActor func testTheBestPlacedFavoriteStaysInViewAtTheEdgeTheirRowLeftBy() throws {
-        // A mass start (`--sample-format`): every row in race order, three lines each, more than the
-        // screen holds.
-        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live", "--sample-format", "mass-start"])
-        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
-        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        accessory.tap()
-        let rows = app.descendants(matching: .any).matching(identifier: "race-order")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        let bar = app.buttons["favorite-bar"]
-        XCTAssertFalse(bar.exists, "A bar without a favorite")
-        let list = app.collectionViews.containing(.any, identifier: "race-order").firstMatch
-
-        // The last, followed: from the list's top, their row is below the screen, and the bar under it.
-        let last = try follow(rowOf: rows, at: .bottom, in: app)
-        list.swipeDown(velocity: .fast)
-        list.swipeDown(velocity: .fast)
-        XCTAssertTrue(bar.waitForExistence(timeout: 5), "No bar once the favorite's row left the screen")
-        XCTAssertGreaterThan(bar.frame.midY, app.frame.midY, "The bar isn't at the foot")
-        XCTAssertEqual(bar.elementType, .button)
-        XCTAssertTrue(bar.label.contains(last), bar.label)
-        XCTAssertTrue(bar.label.contains("Favorite"), bar.label)
-        XCTAssertFalse(app.buttons["timing-point"].exists)
-        keepScreenshot(of: app, named: "Live race, the favorite's bar at the foot")
-        try app.performAccessibilityAudit(for: Self.auditTypes)
-
-        // A tap on the line opens the favourite's sheet over the race.
-        bar.tap()
-        let sheet = try openedSheet(in: app)
-        XCTAssertTrue(sheet.label.contains(last.components(separatedBy: " ")[0]), sheet.label)
-        app.buttons["athlete-race-close"].tap()
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
-
-        // A tap on its arrow brings the row over where the bar stood, and the bar goes.
-        let foot = bar.frame.maxY
-        app.buttons["favorite-bring"].tap()
-        let first = try brought(in: app, rows: "race-order")
-        XCTAssertTrue(first.label.contains(last), first.label)
-        XCTAssertLessThanOrEqual(first.row.maxY, foot, "The row is still under the bar")
-
-        // The leader, followed too, is the best placed: their row on screen, no bar.
-        let leader = try follow(rowOf: rows, at: .top, in: app)
-        XCTAssertNotEqual(leader, last)
-        XCTAssertFalse(bar.exists, "A bar while the best placed favorite's row shows")
-
-        // Scrolled to the list's foot, the leader's row leaves the screen by its top: the bar stands there.
-        list.swipeUp(velocity: .fast)
-        list.swipeUp(velocity: .fast)
-        XCTAssertTrue(bar.waitForExistence(timeout: 5), "No bar once the favorite's row left the screen")
-        XCTAssertLessThan(bar.frame.midY, app.frame.midY, "The bar isn't at the top")
-        XCTAssertTrue(bar.label.contains(leader), bar.label)
-        keepScreenshot(of: app, named: "Live race, the favorite's bar at the top")
-        try app.performAccessibilityAudit(for: Self.auditTypes)
-
-        // A tap on its arrow brings the row back into view, below where the bar stood, and the bar goes.
-        let top = bar.frame.minY
-        app.buttons["favorite-bring"].tap()
-        let best = try brought(in: app, rows: "race-order")
-        XCTAssertTrue(best.label.contains(leader), best.label)
-        XCTAssertGreaterThanOrEqual(best.row.minY, top, "The row is still under the navigation bar")
-        XCTAssertLessThan(best.row.maxY, app.frame.maxY * 0.75, "The row is still low on screen")
-    }
-
-    /// With an interval start, the favourite's row below the screen puts their line over the point held,
-    /// in the same glass as the bar under the list: one bar there, never two. A tap brings the row, and
-    /// the line leaves the bar.
-    @MainActor func testOnAnIntervalStartTheFavoriteJoinsTheBarOfThePointHeld() throws {
-        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live"])
-        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
-        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        accessory.tap()
-        // At the first split, halfway round the first lap, which everyone has passed: the standings there
-        // hold still.
-        let point = app.buttons["timing-point"]
-        XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        point.tap()
-        let split = try app.splitInMenu(0)
-        let first = split.label
-        split.tap()
-        XCTAssertTrue(app.heldPoint(first).waitForExistence(timeout: 5))
-        let rows = app.descendants(matching: .any).matching(identifier: "standing")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
-
-        // The last at the first split, followed: from the list's top, their row is below the screen.
-        let name = try follow(rowOf: rows, at: .bottom, in: app)
-        let list = app.collectionViews.containing(.any, identifier: "standing").firstMatch
-        list.swipeDown(velocity: .fast)
-        list.swipeDown(velocity: .fast)
-        let bar = app.buttons["favorite-bar"]
-        XCTAssertTrue(bar.waitForExistence(timeout: 5), "No bar once the favorite's row left the screen")
-        XCTAssertEqual(bar.elementType, .button)
-        XCTAssertTrue(bar.label.contains(name), bar.label)
-        XCTAssertTrue(bar.label.contains("Favorite"), bar.label)
-        // Right over the point held, in the same glass: a divider between them, no gap.
-        let held = app.heldPoint(first)
-        XCTAssertTrue(held.exists)
-        XCTAssertLessThanOrEqual(bar.frame.maxY, held.frame.minY + 1, "The favorite's line isn't over the point")
-        XCTAssertLessThan(held.frame.minY - bar.frame.maxY, 8, "The favorite's line floats apart from the point")
-        keepScreenshot(of: app, named: "Live race, the favorite's line over the point held")
-        try app.performAccessibilityAudit(for: Self.auditTypes)
-
-        // A tap on its arrow brings the row into view, over the bar, which gives the line back.
-        app.buttons["favorite-bring"].tap()
-        let shown = try brought(in: app, rows: "standing")
-        XCTAssertTrue(shown.label.contains(name), shown.label)
-        let menu = try XCTUnwrap(shown.held, "No point held under the list")
-        XCTAssertGreaterThan(shown.row.minY, app.frame.maxY * 0.25, "The row is still high on screen")
-        XCTAssertLessThanOrEqual(shown.row.maxY, menu.minY, "The row is still under the bar")
-    }
-
-    /// The favourite's row, of those identified as `rows`, and the menu of the point held, as the first
-    /// snapshot of the app with no bar standing in for the row shows them, once a tap brought it: the
-    /// race goes on, and an update may move the row off the screen again a moment later, the bar back.
-    @MainActor private func brought(in app: XCUIApplication, rows: String) throws -> Brought {
-        let deadline = Date.now.addingTimeInterval(5)
-        var shown: [any XCUIElementSnapshot]?
-        while shown == nil, Date.now < deadline {
-            let elements = Self.elements(of: try app.snapshot())
-            if !elements.contains(where: { $0.identifier == "favorite-bar" }) { shown = elements }
-        }
-        let elements = try XCTUnwrap(shown, "The bar stayed once the row was brought")
-        let row = try XCTUnwrap(
-            elements.first { $0.identifier == rows && $0.label.contains("Favorite") }, "No favorite's row")
-        let held = elements.first { $0.identifier == "timing-point" }
-        return Brought(row: row.frame, label: row.label, held: held?.frame)
-    }
-
-    /// The favourite's row and the menu of the point held, as `brought(in:rows:)` found them.
-    private struct Brought {
-        let row: CGRect
-        let label: String
-        let held: CGRect?
-    }
-
-    /// Every element of `snapshot`, in the order VoiceOver reads them.
-    @MainActor private static func elements(of snapshot: any XCUIElementSnapshot) -> [any XCUIElementSnapshot] {
-        [snapshot] + snapshot.children.flatMap(elements(of:))
-    }
-
-    /// Follows the athlete of the row at `edge` of `rows`, the list scrolled to that end: on their screen,
-    /// the star, then back to the race. Returns their name, as their row names them.
-    @MainActor private func follow(
-        rowOf rows: XCUIElementQuery, at edge: ListEnd, in app: XCUIApplication
-    ) throws -> String {
-        let list = app.collectionViews.containing(.any, identifier: rows.firstMatch.identifier).firstMatch
-        if edge == .bottom {
-            list.swipeUp(velocity: .fast)
-            list.swipeUp(velocity: .fast)
-        } else {
-            list.swipeDown(velocity: .fast)
-            list.swipeDown(velocity: .fast)
-        }
-        let all = rows.allElementsBoundByIndex.filter { $0.isHittable }.sorted { $0.frame.minY < $1.frame.minY }
-        let row = try XCTUnwrap(edge == .top ? all.first : all.last)
-        // "FERRATI M.": their screen's title begins with the family name.
-        let name = LiveBoard.name(in: row.label)
-        let theirs = app.navigationBars.matching(
-            NSPredicate(format: "identifier BEGINSWITH %@", "\(name.split(separator: " ")[0]) "))
-        row.tap()
-        // Their sheet, then their screen from it.
-        let profile = app.buttons["athlete-profile"]
-        XCTAssertTrue(profile.waitForExistence(timeout: 5), "No athlete's sheet")
-        profile.tap()
-        // Back to the race, starring their screen on the way.
-        let add = app.navigationBars.buttons["Add to favorites"]
-        let remove = app.navigationBars.buttons["Remove from favorites"]
-        let star = app.navigationBars.buttons.matching(
-            NSPredicate(format: "label IN %@", ["Add to favorites", "Remove from favorites"]))
-        var starred = false
-        for _ in 0..<12 {
-            XCTAssertTrue(star.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
-            if !starred, theirs.firstMatch.exists {
-                add.tap()
-                XCTAssertTrue(remove.waitForExistence(timeout: 5))
-                starred = true
-            }
-            app.navigationBars.buttons.matching(identifier: "BackButton").firstMatch.tap()
-            if rows.firstMatch.waitForExistence(timeout: 2) { break }
-        }
-        XCTAssertTrue(starred, "\(name) wasn't followed")
-        XCTAssertTrue(rows.firstMatch.exists, "Not back to the race")
-        return name
-    }
-
-    // MARK: Locked on an athlete
-
-    /// From an athlete's sheet, « Follow live » locks the screen on them and closes the sheet: their row
-    /// says « Followed », and the standings hold the point they last passed, then, as they leave the
-    /// range, the shooting they were at: the point held follows them.
-    @MainActor func testLockingOnAnAthleteHoldsThePointTheyPass() throws {
-        // Twice as fast (`--sample-speed`): someone on the range as the app starts, who leaves it within
-        // a minute (`SampleLiveRace`).
-        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live", "--sample-speed", "2"])
-        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
-        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        accessory.tap()
-        let rows = app.descendants(matching: .any).matching(identifier: "standing")
-        let shooting = rows.matching(NSPredicate(format: "label CONTAINS %@", "at shooting")).firstMatch
-        XCTAssertTrue(shooting.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        let label = shooting.label
-        let name = LiveBoard.name(in: label)
-        let number = try XCTUnwrap(
-            label.firstMatch(of: /at shooting (\d+)/).map { String($0.1) }, "No shooting in \(label)")
-        if !shooting.isHittable { app.collectionViews.firstMatch.swipeUp(velocity: 300) }
-        shooting.tap()
-
-        let sheet = try openedSheet(in: app)
-        XCTAssertTrue(sheet.label.contains(name.components(separatedBy: " ")[0]), sheet.label)
-        let follow = app.buttons["athlete-race-follow"]
-        XCTAssertTrue(follow.exists, "No button to follow the athlete live")
-        XCTAssertEqual(follow.label, "Follow live")
-        keepScreenshot(of: app, named: "Live race, an athlete's sheet with its button to follow them live")
-        follow.tap()
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "The sheet stayed open")
-
-        // Their row says it follows them.
-        let followed = rows.matching(NSPredicate(format: "label CONTAINS %@", "Followed")).firstMatch
-        XCTAssertTrue(followed.waitForExistence(timeout: 5), "No row marked as followed")
-        XCTAssertEqual(LiveBoard.name(in: followed.label), name)
-        let shot = "Shooting \(number)"
-        let before = try XCTUnwrap(app.buttons["timing-point"].value as? String)
-        XCTAssertNotEqual(before, shot, "Timed at the shooting before the test could see the point move")
-        keepScreenshot(of: app, named: "Live race, locked on an athlete")
-
-        // Off the range, timed at the shooting: the standings hold it.
-        XCTAssertTrue(app.heldPoint(shot).waitForExistence(timeout: 120), "The point held stayed at \(before)")
-        XCTAssertTrue(app.staticTexts["Standings · \(shot)"].waitForExistence(timeout: 5))
-        XCTAssertTrue(followed.waitForExistence(timeout: 5))
-        XCTAssertEqual(LiveBoard.name(in: followed.label), name)
-        keepScreenshot(of: app, named: "Live race, the point held follows the athlete locked on")
-        try app.performAccessibilityAudit(for: Self.auditTypes)
-
-        // Their sheet now lets them go.
-        if !followed.isHittable { app.collectionViews.firstMatch.swipeDown(velocity: 300) }
-        followed.tap()
-        _ = try openedSheet(in: app)
-        let unfollow = app.buttons["athlete-race-unfollow"]
-        XCTAssertTrue(unfollow.exists)
-        XCTAssertEqual(unfollow.label, "Stop following")
-        unfollow.tap()
-        XCTAssertTrue(followed.waitForNonExistence(timeout: 5), "A row still marked as followed")
-    }
-
-    /// Head to head, locking on an athlete leaves the race order as it is, their row marked in its
-    /// place, as tall as before: nothing moves. Their row off screen, their line stands in for it in a
-    /// bar, which says it follows them, and whose button lets them go: the bar goes with them.
-    @MainActor func testTheBarLetsGoOfTheAthleteLockedOn() throws {
-        // A hundred times slower (`--sample-speed`): the rows stay where they are.
-        let app = XCUIApplication.launchInEnglish(arguments: [
-            "--sample-live", "--sample-format", "mass-start", "--sample-speed", "0.01",
-        ])
-        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
-        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        accessory.tap()
-        let rows = app.descendants(matching: .any).matching(identifier: "race-order")
-        XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: XCUIApplication.dataTimeout))
-        let list = app.collectionViews.containing(.any, identifier: "race-order").firstMatch
-        let shownBefore = try stillOrder(list)
-        // The leader, whose row leaves the screen by its top once the list is scrolled to its foot.
-        let window = app.windows.firstMatch.frame
-        let row = try XCTUnwrap(
-            rows.allElementsBoundByIndex.filter { window.contains($0.frame) }.min { $0.frame.minY < $1.frame.minY })
-        let name = LiveBoard.name(in: row.label)
-        row.tap()
-        _ = try openedSheet(in: app)
-        app.buttons["athlete-race-follow"].tap()
-
-        let followed = rows.matching(NSPredicate(format: "label CONTAINS %@", "Followed")).firstMatch
-        XCTAssertTrue(followed.waitForExistence(timeout: 5), "No row marked as followed")
-        XCTAssertEqual(LiveBoard.name(in: followed.label), name)
-        let shownAfter = try stillOrder(list)
-        XCTAssertEqual(shownAfter.main.map(\.name), shownBefore.main.map(\.name), "The race order changed")
-        XCTAssertEqual(
-            shownAfter.main.indices.map(shownAfter.frame(of:)), shownBefore.main.indices.map(shownBefore.frame(of:)),
-            "A row moved")
-        XCTAssertFalse(app.buttons["favorite-bar"].exists, "A bar while the row shows")
-        keepScreenshot(of: app, named: "Live race, a mass start locked on an athlete")
-
-        // Off screen by the top: the bar there says who it follows.
-        list.swipeUp(velocity: .fast)
-        list.swipeUp(velocity: .fast)
-        let bar = app.buttons["favorite-bar"]
-        XCTAssertTrue(bar.waitForExistence(timeout: 5), "No bar once the row left the screen")
-        XCTAssertLessThan(bar.frame.midY, app.frame.midY, "The bar isn't at the top")
-        XCTAssertTrue(bar.label.hasPrefix("Followed"), bar.label)
-        XCTAssertTrue(bar.label.contains(name), bar.label)
-        XCTAssertFalse(bar.label.contains("Favorite"), bar.label)
-        let release = app.buttons["lock-release"]
-        XCTAssertTrue(release.exists, "No button to let the athlete go")
-        XCTAssertEqual(release.label, "Stop following")
-        keepScreenshot(of: app, named: "Live race, the bar of the athlete locked on")
-        try app.performAccessibilityAudit(for: Self.auditTypes)
-
-        // Let go, and followed by no one: no bar, no row marked.
-        release.tap()
-        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "The bar stayed once the athlete was let go")
-        list.swipeDown(velocity: .fast)
-        list.swipeDown(velocity: .fast)
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(followed.exists, "A row still marked as followed")
-    }
-
-    /// The race order of `list` once two snapshots in a row agree, as a sheet closing leaves it.
-    @MainActor private func stillOrder(_ list: XCUIElement) throws -> RaceOrderScreen {
-        var last: RaceOrderScreen?
-        let end = Date.now + 5
-        while Date.now < end {
-            let screen = RaceOrderScreen(try list.snapshot())
-            if screen == last, screen.isWhole { return screen }
-            last = screen
-        }
-        return try XCTUnwrap(last)
-    }
-
-    /// In a mass start, the row of the athlete locked on keeps its height and the others their places
-    /// as athletes come onto the range, shoot and leave it, as `testAShootingOnItsRowShiftsNothingInTheRaceOrder`
-    /// checks without a lock.
-    @MainActor func testTheRowLockedOnShiftsNothingInTheRaceOrder() throws {
-        let app = XCUIApplication.launchInEnglish(arguments: [
-            "--sample-live", "--sample-format", "mass-start", "--sample-speed", "10",
-        ])
-        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
-        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        accessory.tap()
-        let rows = app.descendants(matching: .any).matching(identifier: "race-order")
-        XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: XCUIApplication.dataTimeout))
-        rows.element(boundBy: 2).tap()
-        _ = try openedSheet(in: app)
-        app.buttons["athlete-race-follow"].tap()
-        let followed = rows.matching(NSPredicate(format: "label CONTAINS %@", "Followed")).firstMatch
-        XCTAssertTrue(followed.waitForExistence(timeout: 5), "No row marked as followed")
-        let list = app.collectionViews.containing(.any, identifier: "race-order").firstMatch
-        try checkNoShift(in: list, rows: "race-order", anchor: "Race order", leaving: false)
-        XCTAssertTrue(followed.exists, "The row followed lost its mark")
-    }
-
-    /// Replayed, the lock follows the player: the standings hold the athlete's latest point, then the
-    /// next one as the replay takes them through it.
-    @MainActor func testAReplayLockedOnAnAthleteHoldsThePointTheyPass() throws {
-        let app = XCUIApplication.launchInEnglish()
-        try openFinishedRace("Men's Sprint", of: "Nordvik", ofSeasonsBack: 1, in: app)
-        let replay = app.buttons["replay"]
-        XCTAssertTrue(replay.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        replay.tap()
-        let play = app.buttons["replay-play"]
-        XCTAssertTrue(play.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        app.buttons["replay-speed"].tap()
-        app.buttons["10 times faster"].tapOnceStill()
-        let chapters = app.buttons.matching(identifier: "replay-chapter")
-        chapters["Shooting 1"].tap()
-        XCTAssertTrue(chapters["Shooting 1"].isSelected)
-
-        let rows = app.descendants(matching: .any).matching(identifier: "standing")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        rows.firstMatch.tap()
-        _ = try openedSheet(in: app)
-        app.buttons["athlete-race-follow"].tap()
-        let followed = rows.matching(NSPredicate(format: "label CONTAINS %@", "Followed")).firstMatch
-        XCTAssertTrue(followed.waitForExistence(timeout: 5), "No row marked as followed")
-        let name = LiveBoard.name(in: followed.label)
-        // The point they last passed, once the standings hold it.
-        let held = app.buttons["timing-point"]
-        var first = ""
-        let settled = Date.now + 5
-        while Date.now < settled {
-            let value = held.value as? String ?? ""
-            if !value.isEmpty, app.staticTexts["Standings · \(value)"].exists {
-                first = value
-                break
-            }
-        }
-        XCTAssertFalse(first.isEmpty, "No point held")
-        keepScreenshot(of: app, named: "Replay, locked on an athlete")
-
-        // Their next point, as the replay plays on.
-        let next = app.buttons.matching(identifier: "timing-point").matching(NSPredicate(format: "value != %@", first))
-            .firstMatch
-        XCTAssertTrue(next.waitForExistence(timeout: 90), "The point held stayed at \(first)")
-        XCTAssertTrue(followed.waitForExistence(timeout: 5))
-        XCTAssertEqual(LiveBoard.name(in: followed.label), name)
-        try app.performAccessibilityAudit(for: Self.auditTypes)
-    }
-
-    // MARK: Highlights in the bar
-
-    /// Head to head, a followed athlete's shooting, once fired, shows in the bar under the list, in a
-    /// glass of its own: their name and what they shot. Another's coming meanwhile waits its turn, a
-    /// badge saying how many wait. A tap on the line opens the athlete's sheet.
-    @MainActor func testAFavoritesShootingShowsInTheBarAndTheOthersWait() throws {
-        // Ten times faster (`--sample-speed`): the pack reaches the range within the minute, and shoots
-        // together.
-        let app = XCUIApplication.launchInEnglish(arguments: [
-            "--sample-live", "--sample-format", "mass-start", "--sample-speed", "10",
-        ])
-        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
-        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        accessory.tap()
-        let rows = app.descendants(matching: .any).matching(identifier: "race-order")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        // The leader followed, and the one behind locked on: two of the front of the pack.
-        _ = try follow(rowOf: rows, at: .top, in: app)
-        let window = app.windows.firstMatch.frame
-        let second = try XCTUnwrap(
-            rows.allElementsBoundByIndex.filter { window.contains($0.frame) && $0.isHittable }
-                .sorted { $0.frame.minY < $1.frame.minY }.dropFirst().first)
-        second.tap()
-        _ = try openedSheet(in: app)
-        app.buttons["athlete-race-follow"].tap()
-
-        // Two of the front of the pack shoot within seconds of each other: one's highlight shows, the
-        // other's waits, the badge saying so, which VoiceOver reads as the line's value: "1 more waiting".
-        let waiting = NSPredicate(format: "value MATCHES %@", "[0-9]+ more waiting")
-        let badged = app.buttons.matching(identifier: "highlight-bar").matching(waiting).firstMatch
-        XCTAssertTrue(badged.waitForExistence(timeout: 180), "No highlight with others waiting")
-        keepScreenshot(of: app, named: "Live race, a favourite's highlight in the bar, others waiting")
-        // The line as it is now: the one badged, or the next, each showing 4.5 s.
-        let bar = app.buttons["highlight-bar"]
-        let label = bar.label
-        XCTAssertNotNil(
-            label.range(
-                of: #"(Clean|[0-9]+ penalt(y|ies)) at shooting [0-9]|at the finish"#, options: .regularExpression),
-            label)
-        XCTAssertGreaterThan(bar.frame.midY, app.frame.midY, "The highlight isn't at the foot")
-
-        // A tap opens the athlete's sheet.
-        let name = try XCTUnwrap(label.components(separatedBy: ":").first, label)
-        bar.tap()
-        let sheet = try openedSheet(in: app)
-        XCTAssertTrue(sheet.label.contains(name.components(separatedBy: " ")[0]), "\(name): \(sheet.label)")
-        app.buttons["athlete-race-close"].tap()
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
-        try app.performAccessibilityAudit(for: Self.auditTypes)
-    }
-
-    /// With an interval start, a followed athlete's highlight takes the first line of the bar, over the
-    /// point held, in the same glass.
-    @MainActor func testOnAnIntervalStartAHighlightTakesTheFirstLineOfTheBar() throws {
-        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live", "--sample-speed", "10"])
-        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
-        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        accessory.tap()
-        let rows = app.descendants(matching: .any).matching(identifier: "standing")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        _ = try follow(rowOf: rows, at: .top, in: app)
-        let bar = app.buttons["highlight-bar"]
-        XCTAssertTrue(bar.waitForExistence(timeout: 150), "No highlight after a shooting or the finish")
-        // The point held of the bar, under the list's own.
-        let held = try XCTUnwrap(
-            app.buttons.matching(identifier: "timing-point").allElementsBoundByIndex.max {
-                $0.frame.maxY < $1.frame.maxY
-            })
-        XCTAssertLessThanOrEqual(bar.frame.maxY, held.frame.minY + 1, "The highlight isn't over the point held")
-        XCTAssertLessThan(held.frame.minY - bar.frame.maxY, 8, "The highlight floats apart from the point held")
-        keepScreenshot(of: app, named: "Live race, a favourite's highlight over the point held")
-        try app.performAccessibilityAudit(for: Self.auditTypes)
-    }
-
-    /// Replayed, the athlete locked on's highlight shows as live; a jump through the replay empties the
-    /// queue at once, the highlight gone well before its time.
-    @MainActor func testAReplayJumpClearsTheHighlights() throws {
-        let app = XCUIApplication.launchInEnglish()
-        try openFinishedRace("Men's Sprint", of: "Nordvik", ofSeasonsBack: 1, in: app)
-        let replay = app.buttons["replay"]
-        XCTAssertTrue(replay.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        replay.tap()
-        let play = app.buttons["replay-play"]
-        XCTAssertTrue(play.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        app.buttons["replay-speed"].tap()
-        app.buttons["10 times faster"].tapOnceStill()
-        let rows = app.descendants(matching: .any).matching(identifier: "standing")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        rows.firstMatch.tap()
-        _ = try openedSheet(in: app)
-        app.buttons["athlete-race-follow"].tap()
-
-        let bar = app.buttons["highlight-bar"]
-        XCTAssertTrue(bar.waitForExistence(timeout: 120), "No highlight of the athlete locked on")
-        let shown = Date.now
-        keepScreenshot(of: app, named: "Replay, the highlight of the athlete locked on")
-        app.buttons.matching(identifier: "replay-chapter")["Start"].tap()
-        XCTAssertTrue(bar.waitForNonExistence(timeout: 2), "The highlight stayed after the jump")
-        XCTAssertLessThan(Date.now.timeIntervalSince(shown), 4.5, "Gone only as its time was over")
-        XCTAssertFalse(bar.waitForExistence(timeout: 3), "A highlight from before the jump came back")
     }
 
     // MARK: Replay
@@ -1342,175 +668,27 @@ final class LiveRaceUITests: XCTestCase {
         try app.performAccessibilityAudit(for: Self.auditTypes)
     }
 
-    /// Replayed, an athlete's sheet follows the player's date, as the screen behind it does: opened at
-    /// the first shooting, it takes the points the athlete passes as the replay plays on.
-    @MainActor func testAReplayedAthletesSheetFollowsThePlayer() throws {
-        let app = XCUIApplication.launchInEnglish()
-        try openFinishedRace("Men's Sprint", of: "Nordvik", ofSeasonsBack: 1, in: app)
-        let replay = app.buttons["replay"]
-        XCTAssertTrue(replay.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        replay.tap()
-        let play = app.buttons["replay-play"]
-        XCTAssertTrue(play.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        app.buttons["replay-speed"].tap()
-        app.buttons["10 times faster"].tapOnceStill()
-        let chapters = app.buttons.matching(identifier: "replay-chapter")
-        chapters["Shooting 1"].tap()
-        XCTAssertTrue(chapters["Shooting 1"].isSelected)
-        XCTAssertEqual(play.label, "Pause", "The replay doesn't play")
-
-        let rows = app.descendants(matching: .any).matching(identifier: "standing")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        rows.firstMatch.tap()
-        // At its full height, room for every point.
-        try openedSheet(in: app).swipeUp()
-        let passings = app.descendants(matching: .any).matching(identifier: "athlete-passing")
-        XCTAssertTrue(passings.firstMatch.waitForExistence(timeout: 5))
-        let opened = passings.count
-        keepScreenshot(of: app, named: "Replay, an athlete's sheet")
-        let deadline = Date.now + 90
-        while passings.count <= opened, Date.now < deadline {
-            Thread.sleep(forTimeInterval: 0.5)
-        }
-        XCTAssertGreaterThan(passings.count, opened, "The sheet stayed where it opened")
-        try app.performAccessibilityAudit(for: Self.auditTypes)
-        app.buttons["athlete-race-close"].tap()
-    }
-
-    /// An athlete's sheet says where they are on the track, under their head, as the track places them
-    /// on the venue's relief: "Lap 1 · 2.3 km · estimated, within 20 m". The leader at the first split
-    /// is on the course past it: the line shows once they ski on from a timing point.
-    @MainActor func testAnAthletesSheetSaysWhereTheyAreOnTheTrack() throws {
-        try checkTheSheetSaysWhereOnTheTrack(arguments: [], named: "Live race, an athlete's sheet and the track")
-    }
-
-    /// The same at the largest text size, the line whole under the rank.
-    @MainActor func testAnAthletesSheetSaysWhereTheyAreOnTheTrackAtTheLargestTextSize() throws {
-        try checkTheSheetSaysWhereOnTheTrack(
-            arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"],
-            named: "Live race, an athlete's sheet and the track at the largest text size")
-    }
-
-    @MainActor private func checkTheSheetSaysWhereOnTheTrack(arguments: [String], named name: String) throws {
-        let app = XCUIApplication.launchInEnglish(arguments: ["--sample-live"] + arguments)
-        let accessory = app.descendants(matching: .any).matching(identifier: "live-accessory").firstMatch
-        XCTAssertTrue(accessory.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        accessory.tap()
-        XCTAssertTrue(
-            app.descendants(matching: .any).matching(identifier: "track").firstMatch
-                .waitForExistence(timeout: XCUIApplication.dataTimeout))
-        let point = app.buttons["timing-point"]
-        XCTAssertTrue(point.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        point.tap()
-        let split = try app.splitInMenu(0)
-        let first = split.label
-        split.tap()
-        XCTAssertTrue(app.heldPoint(first).waitForExistence(timeout: 5))
-        try firstRow(above: point, in: app).tap()
-
-        let sheet = try openedSheet(in: app)
-        let label = try waitForLabel(of: sheet, matching: #"Lap \d · \d+\.\d km · estimated, within \d+ m"#)
-        XCTAssertFalse(label.contains("between timing points"), label)
-        keepScreenshot(of: app, named: name)
-        // At its full height, where the largest sizes show the line.
-        sheet.swipeUp()
-        keepScreenshot(of: app, named: "\(name), at its full height")
-        try app.performAccessibilityAudit(for: Self.auditTypes)
-        app.buttons["athlete-race-close"].tap()
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
-    }
-
-    /// Replayed, the sheet's line says the place is drawn between two timing points, never estimated.
-    @MainActor func testAReplayedAthletesSheetSaysTheyAreBetweenTimingPoints() throws {
-        try checkTheReplayedSheetSaysWhereOnTheTrack(arguments: [], named: "Replay, an athlete's sheet and the track")
-    }
-
-    /// The same at the largest text size.
-    @MainActor func testAReplayedAthletesSheetSaysTheyAreBetweenTimingPointsAtTheLargestTextSize() throws {
-        try checkTheReplayedSheetSaysWhereOnTheTrack(
-            arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"],
-            named: "Replay, an athlete's sheet and the track at the largest text size")
-    }
-
-    /// The sprint replayed ten times faster from its first shooting: the first row's sheet tells their
-    /// place between two timing points once they ski on from the range.
-    @MainActor private func checkTheReplayedSheetSaysWhereOnTheTrack(arguments: [String], named name: String) throws {
-        let app = XCUIApplication.launchInEnglish(arguments: arguments)
-        try openFinishedRace("Men's Sprint", of: "Nordvik", ofSeasonsBack: 1, in: app)
-        let replay = app.buttons["replay"]
-        XCTAssertTrue(replay.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        replay.tap()
-        let play = app.buttons["replay-play"]
-        XCTAssertTrue(play.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        app.buttons["replay-speed"].tap()
-        app.buttons["10 times faster"].tapOnceStill()
-        let chapters = app.buttons.matching(identifier: "replay-chapter")
-        chapters["Shooting 1"].tap()
-        XCTAssertTrue(chapters["Shooting 1"].isSelected)
-
-        let held = app.buttons["timing-point"]
-        XCTAssertTrue(held.waitForExistence(timeout: 5))
-        try firstRow(above: held, in: app).tap()
-        let sheet = try openedSheet(in: app)
-        let label = try waitForLabel(
-            of: sheet, matching: #"Lap \d · \d+\.\d km · between timing points, within \d+ m"#)
-        XCTAssertFalse(label.contains("estimated"), label)
-        keepScreenshot(of: app, named: name)
-        // At its full height, where the largest sizes show the line.
-        sheet.swipeUp()
-        keepScreenshot(of: app, named: "\(name), at its full height")
-        try app.performAccessibilityAudit(for: Self.auditTypes)
-        app.buttons["athlete-race-close"].tap()
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
-    }
-
-    /// The first row of the standings, clear of the bar whose top is `glass`'s: at the largest sizes
-    /// the cards above push it off screen, and the list moves up a little at a time until it shows.
-    @MainActor private func firstRow(above glass: XCUIElement, in app: XCUIApplication) throws -> XCUIElement {
-        let row = app.descendants(matching: .any).matching(identifier: "standing").firstMatch
-        let end = Date.now + XCUIApplication.dataTimeout
-        while !row.exists, Date.now < end {
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            start.press(
-                forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -200)), withVelocity: 300,
-                thenHoldForDuration: 0.5)
-        }
-        XCTAssertTrue(row.exists, "No row of the standings")
-        try bring(row, above: glass, in: app)
-        return row
-    }
-
-    /// `element`'s label once it matches `pattern`, read twice a second for a minute and a half at most:
-    /// the track's line in a sheet reads the track once a second.
-    @MainActor private func waitForLabel(of element: XCUIElement, matching pattern: String) throws -> String {
-        let deadline = Date.now + 90
-        var label = element.label
-        while label.range(of: pattern, options: .regularExpression) == nil, Date.now < deadline {
-            Thread.sleep(forTimeInterval: 0.5)
-            label = element.label
-        }
-        XCTAssertNotNil(label.range(of: pattern, options: .regularExpression), label)
-        return label
-    }
-
     /// Replayed, the track knows the race: a dot between two timing points is placed from the times at
     /// both, never estimated. Paused at the first shooting, a dot tapped tells where it is "between
     /// timing points · within 10 m", where live it says "estimated" (`assertTrackTellsTheMarginOfADotTapped`);
     /// the legend unfolded calls the pale dot not timed.
     @MainActor func testAReplayedTrackSaysTheDotsAreBetweenTimingPointsNeverEstimated() throws {
-        try checkReplayedTrackWords(arguments: [], named: "Replay, the track's words")
+        try checkReplayedTrackWords(arguments: [], rises: [30, 40, 50, 20, 60], named: "Replay, the track's words")
     }
 
     /// The same at the largest text size, its words whole.
     @MainActor func testAReplayedTrackSaysTheDotsAreBetweenTimingPointsAtTheLargestTextSize() throws {
         try checkReplayedTrackWords(
             arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"],
-            named: "Replay, the track's words at the largest text size")
+            rises: [60, 50, 40, 30, 20], named: "Replay, the track's words at the largest text size")
     }
 
     /// The sprint replayed, paused at its first shooting: a dot tapped, then the track unfolded, its
-    /// words read. The line tapped along is 30 points over the line beneath the track, as live.
-    @MainActor private func checkReplayedTrackWords(arguments: [String], named name: String) throws {
+    /// words read. The line tapped along is one of `rises` points over the line beneath the track, the
+    /// likeliest first: each is forty taps, a minute on the CI's runner.
+    @MainActor private func checkReplayedTrackWords(
+        arguments: [String], rises: [CGFloat], named name: String
+    ) throws {
         let app = XCUIApplication.launchInEnglish(arguments: arguments)
         try openFinishedRace("Men's Sprint", of: "Nordvik", ofSeasonsBack: 1, in: app)
         let replay = app.buttons["replay"]
@@ -1533,13 +711,13 @@ final class LiveRaceUITests: XCTestCase {
         // At the largest sizes the card above pushes the track under the player's glass.
         try bring(selection, above: held, in: app)
         // The line beneath reserves its room, so the track's line is 30 points over it at the default
-        // size and a little further at the largest: a few heights are tried.
+        // size, as live, and 60 at the largest: a few heights are tried.
         let below = selection.frame.minY
         let origin = app.coordinate(withNormalizedOffset: .zero)
         var told: String?
         let end = Date.now + 60
         search: while Date.now < end {
-            for rise in [30.0, 40, 50, 20, 60] {
+            for rise in rises {
                 for step in 1..<40 {
                     let x = track.frame.minX + track.frame.width * Double(step) / 40
                     origin.withOffset(CGVector(dx: x, dy: below - rise)).tap()
@@ -1573,19 +751,6 @@ final class LiveRaceUITests: XCTestCase {
         keepScreenshot(of: app, named: name)
     }
 
-    /// Moves the list up until `element` is clear of the glass over it, `glass` its top.
-    @MainActor private func bring(_ element: XCUIElement, above glass: XCUIElement, in app: XCUIApplication) throws {
-        let end = Date.now + 20
-        while element.frame.maxY > glass.frame.minY - 8, Date.now < end {
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            let rise = min(250, element.frame.maxY - glass.frame.minY + 40)
-            start.press(
-                forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -rise)), withVelocity: 300,
-                thenHoldForDuration: 0.5)
-        }
-        XCTAssertLessThanOrEqual(element.frame.maxY, glass.frame.minY - 8, "\(element) under the glass")
-    }
-
     /// Head to head, a mass start replays in race order, no point to hold; the favourite's line comes
     /// into the player's glass while their row is off screen, one bar under the list, never two.
     @MainActor func testAFinishedMassStartReplaysInRaceOrder() throws {
@@ -1616,12 +781,18 @@ final class LiveRaceUITests: XCTestCase {
         XCTAssertTrue(app.liveSubtitle(beginning: "Replay").exists, "A jump told as the race going on")
         XCTAssertFalse(atFinish.contains { $0.contains(" places") }, "\(atFinish)")
         keepScreenshot(of: app, named: "Replay, a mass start at its finish")
-        // The folded track, a pack of eight by the finish, tells VoiceOver the pill it draws, though the
-        // player, paused after the jump, never draws the card again.
-        let track = app.descendants(matching: .any).matching(identifier: "track").firstMatch
-        XCTAssertTrue(track.exists)
-        let told = try XCTUnwrap(track.value as? String)
-        XCTAssertTrue(told.contains("8 in a pack"), told)
+        try app.performAccessibilityAudit(for: Self.auditTypes)
+
+        // At the second shooting the ten are within a few metres, one pill on the folded track however
+        // wide the card: by the finish, spread out, they make one or not to a point of its width, which
+        // the system's margins set (`ReplayTests.packsTheSamplesMassStart`). The track tells VoiceOver
+        // the pill it draws, though the player, paused after the jump, never draws the card again.
+        chapters["Shooting 2"].tap()
+        XCTAssertTrue(chapters["Shooting 2"].isSelected)
+        let track = app.descendants(matching: .any).matching(identifier: "track")
+            .matching(NSPredicate(format: "value ENDSWITH %@", ", 10 in a pack")).firstMatch
+        XCTAssertTrue(track.waitForExistence(timeout: 5), "The track doesn't tell the pill of ten it draws")
+        keepScreenshot(of: app, named: "Replay, a mass start's pack on the track")
         try app.performAccessibilityAudit(for: Self.auditTypes)
 
         // At the last shooting, the last, followed: from the list's top, their row is below the screen,
@@ -1661,27 +832,6 @@ final class LiveRaceUITests: XCTestCase {
         XCTAssertFalse(app.buttons["replay"].waitForExistence(timeout: 3))
     }
 
-    /// Opens `race` of the event at `place` of the season `back` seasons before this one, from the
-    /// calendar on the circuit it shows: over whatever today's date.
-    @MainActor private func openFinishedRace(
-        _ race: String, of place: String, ofSeasonsBack back: Int, in app: XCUIApplication
-    ) throws {
-        app.openTab("Calendar")
-        let picker = app.seasonPicker
-        XCTAssertTrue(picker.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        // The label ends with the season shown, "2026-27": its first year, `back` years before.
-        let start = try XCTUnwrap(Int(picker.label.suffix(7).prefix(4)), picker.label)
-        let season = "\(start - back)-\(String(start - back + 1).suffix(2))"
-        picker.tap()
-        app.buttons.matching(NSPredicate(format: "label == %@", season)).firstMatch.tapOnceStill()
-        let event = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", place)).firstMatch
-        XCTAssertTrue(event.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        event.tap()
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", race)).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: XCUIApplication.dataTimeout))
-        row.tap()
-    }
-
     /// An interval start's standings replayed, by label from the top, once they hold still.
     @MainActor private func replayedStandings(in app: XCUIApplication) throws -> [String] {
         let rows = app.descendants(matching: .any).matching(identifier: "standing")
@@ -1694,245 +844,5 @@ final class LiveRaceUITests: XCTestCase {
             last = read
         }
         return try XCTUnwrap(last)
-    }
-
-    /// As `AccessibilityUITests` audits: the text sizes, clipping and contrast are the system's.
-    private static let auditTypes = XCUIAccessibilityAuditType.all.subtracting([
-        .dynamicType, .textClipped, .contrast,
-    ])
-
-    /// A screenshot the CI keeps among the run's artifacts, to see the screen without a Mac.
-    @MainActor private func keepScreenshot(of app: XCUIApplication, named name: String) {
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = name
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
-    }
-
-    /// An end of the list.
-    private enum ListEnd {
-        case top
-        case bottom
-    }
-}
-
-extension XCUIApplication {
-    /// The bar's menu of the point held, once it holds `point`, as the menu names it.
-    @MainActor func heldPoint(_ point: String) -> XCUIElement {
-        buttons.matching(identifier: "timing-point").matching(NSPredicate(format: "value == %@", point)).firstMatch
-    }
-
-    /// The split `index` along the leg, from 0, in the menu of points, open: a split reads as its
-    /// distance, "8.3 km", "8,3 km", which the race's format tells, and the menu, opening upwards from
-    /// the bar, lists the points from the finish.
-    @MainActor func splitInMenu(_ index: Int) throws -> XCUIElement {
-        func km(_ split: XCUIElement) -> Double {
-            Double(split.label.prefix { $0.isNumber || $0 == "." || $0 == "," }.replacing(",", with: ".")) ?? .infinity
-        }
-        let query = buttons.matching(NSPredicate(format: "label MATCHES %@", #"[0-9]+([.,][0-9]+)?.km"#))
-        XCTAssertTrue(query.firstMatch.waitForExistence(timeout: 5))
-        let splits = query.allElementsBoundByIndex.sorted { km($0) < km($1) }
-        return try XCTUnwrap(splits.indices.contains(index) ? splits[index] : nil, "\(splits.map(\.label))")
-    }
-
-    /// The navigation bar's subtitle, once it begins with `words`.
-    @MainActor func liveSubtitle(beginning words: String) -> XCUIElement {
-        navigationBars.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
-    }
-
-    /// The bar's button that holds a later point, once one has times.
-    @MainActor var offeredPoint: XCUIElement {
-        buttons.matching(identifier: "next-point")
-            .matching(NSPredicate(format: "isEnabled == true AND label BEGINSWITH %@", "Show the standings: "))
-            .firstMatch
-    }
-}
-
-extension String {
-    /// Whether a label tells a shooting's shots as VoiceOver says them, "3 hits, 1 miss, 1 to shoot",
-    /// or its targets when the source tells only them, "2 of 5 targets hit".
-    var holdsShots: Bool { range(of: NSPredicate.shotsPattern, options: .regularExpression) != nil }
-}
-
-extension NSPredicate {
-    fileprivate static let shotsPattern = #"\b[0-9]+ (hits?|miss(es)?|to shoot|of 5 targets hit)\b"#
-
-    /// An element whose label tells a shooting's shots (`String.holdsShots`).
-    static var holdsShots: NSPredicate {
-        NSPredicate(format: "label MATCHES %@", "(?s).*" + shotsPattern + ".*")
-    }
-}
-
-/// The live race's list as one snapshot shows it: the standings' header and the point it names, their
-/// rows and how many of them are on the range.
-private struct LiveBoard: Equatable {
-    struct Row: Equatable {
-        /// The athlete, as the row's label names them after the flag.
-        let name: String
-        let frame: CGRect
-    }
-
-    let header: CGRect
-    /// "Standings · Shooting 2".
-    let point: String
-    /// From the top: the accessibility tree keeps the order rows came in.
-    let rows: [Row]
-    let range: Int
-
-    @MainActor init(_ list: any XCUIElementSnapshot) throws {
-        var header: CGRect?
-        var point = ""
-        var rows: [Row] = []
-        var range = 0
-        func walk(_ element: any XCUIElementSnapshot) {
-            if element.identifier == "held-point" {
-                header = element.frame
-                point = element.label
-            } else if element.identifier == "standing" {
-                rows.append(Row(name: Self.name(in: element.label), frame: element.frame))
-                if element.label.contains("at shooting") { range += 1 }
-            }
-            element.children.forEach(walk)
-        }
-        walk(list)
-        self.header = try XCTUnwrap(header)
-        self.point = point
-        self.rows = rows.sorted { $0.frame.minY < $1.frame.minY }
-        self.range = range
-    }
-
-    /// The point the bar's button offers: "Shooting 2" in "Show the standings: Shooting 2, 3 timed".
-    static func point(offeredBy label: String) -> String? {
-        guard let colon = label.range(of: ": "), let comma = label.range(of: ", ", options: .backwards) else {
-            return nil
-        }
-        return String(label[colon.upperBound..<comma.lowerBound])
-    }
-
-    /// Whether each row starts where the one above it ends.
-    var isWhole: Bool {
-        zip(rows, rows.dropFirst()).allSatisfy { abs($1.frame.minY - $0.frame.maxY) < 0.5 }
-    }
-
-    /// Where the row at `place` lies under the standings' header, to a hundredth of a point.
-    func offset(of place: Int) -> CGRect {
-        let frame = rows[place].frame.offsetBy(dx: -header.minX, dy: -header.minY)
-        func rounded(_ value: CGFloat) -> CGFloat { (value * 100).rounded() / 100 }
-        return CGRect(
-            x: rounded(frame.minX), y: rounded(frame.minY), width: rounded(frame.width), height: rounded(frame.height))
-    }
-
-    /// "1, 🇳🇴, VANGEN A., 0+1, 30:40.0": the part after the flag.
-    static func name(in label: String) -> String {
-        let parts = label.components(separatedBy: ", ")
-        let flag = parts.firstIndex { part in
-            !part.isEmpty && part.unicodeScalars.allSatisfy { (0x1F1E6...0x1F1FF).contains($0.value) }
-        }
-        guard let flag, flag + 1 < parts.count else { return label }
-        return parts[flag + 1]
-    }
-}
-
-/// The race order as one snapshot of the list shows it: its rows. The "Out of the race" card below it
-/// shows only once scrolled to: the list lays out its rows on screen.
-private struct RaceOrderScreen: Equatable {
-    struct Row: Equatable {
-        let label: String
-        let frame: CGRect
-
-        /// The athlete, as the row's label names them after the flag.
-        var name: String { LiveBoard.name(in: label) }
-        var gaveUp: Bool { label.contains("Did not finish") }
-        var isLapped: Bool { label.contains("Lapped") }
-        /// Whether the row tells the athlete out of the race.
-        var isOut: Bool {
-            ["Did not finish", "Lapped", "Disqualified", "Did not start"].contains { label.contains($0) }
-        }
-    }
-
-    /// From the top.
-    let main: [Row]
-
-    @MainActor init(_ list: any XCUIElementSnapshot) {
-        var main: [Row] = []
-        func walk(_ element: any XCUIElementSnapshot) {
-            if element.identifier == "race-order" {
-                main.append(Row(label: element.label, frame: element.frame))
-            } else {
-                element.children.forEach(walk)
-            }
-        }
-        walk(list)
-        self.main = main.sorted { $0.frame.minY < $1.frame.minY }
-    }
-
-    /// Whether each row starts where the one above it ends.
-    var isWhole: Bool {
-        zip(main, main.dropFirst()).allSatisfy { abs($1.frame.minY - $0.frame.maxY) < 0.5 }
-    }
-
-    /// The frame of the row at `place` on screen, to a hundredth of a point.
-    func frame(of place: Int) -> CGRect {
-        let frame = main[place].frame
-        func rounded(_ value: CGFloat) -> CGFloat { (value * 100).rounded() / 100 }
-        return CGRect(
-            x: rounded(frame.minX), y: rounded(frame.minY), width: rounded(frame.width), height: rounded(frame.height))
-    }
-}
-
-/// The live race's list as one snapshot shows it, for the shootings on the rows: the rows, from the top,
-/// and the frame of the header that tells where the list is scrolled.
-private struct ShootingScreen: Equatable {
-    struct Row: Equatable {
-        let label: String
-        let frame: CGRect
-
-        /// The athlete, as the row's label names them after the flag.
-        var name: String { LiveBoard.name(in: label) }
-        /// Whether the row tells its athlete on the range: "at shooting 2, lane 4, 3 hits".
-        var isShooting: Bool { label.contains("at shooting") }
-        /// Whether the row tells the athlete out of the race, which folds it.
-        var isOut: Bool {
-            ["Did not finish", "Lapped", "Disqualified", "Did not start"].contains { label.contains($0) }
-        }
-    }
-
-    let rows: [Row]
-    let anchor: CGRect?
-
-    /// `rows`: the identifier of the rows; `anchor`: the identifier or the label of the header.
-    @MainActor init(_ list: any XCUIElementSnapshot, rows identifier: String, anchor: String) throws {
-        var rows: [Row] = []
-        var header: CGRect?
-        func walk(_ element: any XCUIElementSnapshot) {
-            if element.identifier == identifier {
-                rows.append(Row(label: element.label, frame: Self.rounded(element.frame)))
-                return
-            }
-            if element.identifier == anchor || (element.elementType == .staticText && element.label == anchor) {
-                header = Self.rounded(element.frame)
-            }
-            element.children.forEach(walk)
-        }
-        walk(list)
-        self.rows = rows.sorted { $0.frame.minY < $1.frame.minY }
-        self.anchor = header
-    }
-
-    /// The rows' athletes in their order, and whether each is out of the race.
-    var order: [String] { rows.map { "\($0.name)\($0.isOut ? " (out)" : "")" } }
-
-    func row(_ name: String) -> Row? { rows.first { $0.name == name } }
-
-    /// Whether each row starts where the one above it ends.
-    var isWhole: Bool {
-        zip(rows, rows.dropFirst()).allSatisfy { abs($1.frame.minY - $0.frame.maxY) < 0.5 }
-    }
-
-    /// To a hundredth of a point.
-    private static func rounded(_ frame: CGRect) -> CGRect {
-        func rounded(_ value: CGFloat) -> CGFloat { (value * 100).rounded() / 100 }
-        return CGRect(
-            x: rounded(frame.minX), y: rounded(frame.minY), width: rounded(frame.width), height: rounded(frame.height))
     }
 }

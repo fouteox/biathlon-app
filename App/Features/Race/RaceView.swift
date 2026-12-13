@@ -25,7 +25,8 @@ struct RaceView: View {
     /// The athlete the screen is locked on, by bib, from their sheet: for as long as the screen is open.
     @State private var locked: String?
     /// The highlights of the favourites and of the athlete locked on, in the bar.
-    @State private var highlights = HighlightBar()
+    @State private var highlights = HighlightBar(
+        dwell: AppDelegate.highlightDwell(arguments: ProcessInfo.processInfo.arguments))
     @State private var tvGuide = Loader<TVGuide>()
     /// When the results last loaded, which the list says while the race is live.
     @State private var updatedAt: Date?

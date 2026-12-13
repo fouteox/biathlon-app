@@ -261,17 +261,20 @@ jobs:
   # it, and nothing waits for it. It runs whenever the build was uploaded, even when the required
   # job's tests failed, to show every UI test that fails.
   #
-  # In two jobs side by side, each on a simulator of its own: the live race's tests, 21 of the 55
-  # but 25 of the suite's 42 minutes on the runner, and all the others. In one job, the tests took
-  # 46 minutes, a stalled test and its second attempt included, and the job 56 of its 60 (#242).
-  # A test class added to the suite runs with the others.
+  # In three jobs side by side, each on a simulator of its own: the live race's tests in two, the
+  # race (LiveRaceUITests) and its athletes (LiveAthleteUITests), and all the others, the sheet
+  # over a replay (ReplayedAthleteUITests) among them: some 21 minutes of tests each on the runner.
+  # In one job, the live race's 36 tests took 49 minutes, second attempts included, and the job 57
+  # of its 60, or ran into them. A test class added to the suite runs with the others, whose part
+  # skips the classes of the parts before it: a class given a part of its own joins that list. A
+  # part that nears 35 minutes is to be split in turn.
   app-ui-tests:
     name: App UI tests (${{ matrix.part }})
     needs: app-ios
     if: ${{ !cancelled() && needs.app-ios.outputs.build != '' }}
     runs-on: xcode-27
-    # About 35 minutes for the live race and 27 for the others, 8 of them before the first test: a
-    # simulator that hangs frees one of the account's five macOS runners after an hour.
+    # About 30 minutes a part, 6 to 9 of them outside the tests: a simulator that hangs frees one of
+    # the account's five macOS runners after an hour.
     timeout-minutes: 60
     strategy:
       # Each part goes to its end, to show every test of its own that fails.
@@ -281,9 +284,12 @@ jobs:
           - part: live race
             slug: live-race
             tests: -only-testing:BiathlonUITests/LiveRaceUITests
+          - part: live athletes
+            slug: live-athletes
+            tests: -only-testing:BiathlonUITests/LiveAthleteUITests
           - part: other screens
             slug: other-screens
-            tests: -skip-testing:BiathlonUITests/LiveRaceUITests
+            tests: -skip-testing:BiathlonUITests/LiveRaceUITests -skip-testing:BiathlonUITests/LiveAthleteUITests
     steps:
       - name: Boot the simulator
         run: |
@@ -316,8 +322,8 @@ jobs:
             || echo "::warning::dasd still runs on the simulator: its background tasks can stall the UI tests"
       # The required job's .xctestrun is its own plan's. From the scheme and this plan, xcodebuild
       # finds the same bundles in build/Build/Products, and builds nothing. Each part picks its
-      # tests: the live race's class alone, or every class but it. Time limit and retry as in that
-      # job.
+      # tests: one of the live race's classes alone, or every class but those. Time limit and retry
+      # as in that job.
       - name: Test
         run: |
           xcodebuild test-without-building \
