@@ -24,7 +24,7 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.11.2",
     "@msw/cloudflare": "^0.2.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "json5": "^2.2.3",
     "msw": "^3.0.10",
     "vite-plus": "^1.8.0",
